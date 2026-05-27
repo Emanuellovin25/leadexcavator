@@ -58,6 +58,8 @@ window.Config = Object.freeze({
   SCAN_MODE_STORAGE_KEY: 'le_scan_mode',
   SCAN_MODE_DEFAULT:     'smart',
   SCAN_MODES: Object.freeze(['current', 'smart', 'full']),
+  /** OCR + embedded PDF enrichment on Scan Page (OFF by default — slower). */
+  DEEP_SCAN_STORAGE_KEY: 'le_deep_scan',
   /** Total pages per scan session (including the active tab). */
   SCAN_PAGE_CAPS: Object.freeze({
     current: Object.freeze({ free: 1, paid: 1 }),

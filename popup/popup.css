@@ -942,6 +942,23 @@ p      { margin: 0; }
   pointer-events: none;
 }
 
+.scan-deep-bar {
+  display: flex;
+  align-items: center;
+  padding: 6px 14px 0;
+  flex-shrink: 0;
+}
+.scan-deep-toggle {
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.scan-deep-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
 .prog-area {
   flex: 1;
   display: flex;

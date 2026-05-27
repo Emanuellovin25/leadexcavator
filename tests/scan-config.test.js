@@ -24,4 +24,8 @@ describe('Config scan modes', () => {
     expect(Config.resolveScanMode('full', true)).toBe('full');
     expect(Config.resolveScanMode('bogus', false)).toBe('smart');
   });
+
+  it('deep scan storage key is le_deep_scan (OFF by default in UI)', () => {
+    expect(Config.DEEP_SCAN_STORAGE_KEY).toBe('le_deep_scan');
+  });
 });

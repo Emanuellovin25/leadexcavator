@@ -2208,6 +2208,29 @@ function initScanModeSelector() {
   refreshScanModeUI();
 }
 
+function initDeepScanToggle() {
+  const toggle = document.getElementById('scan-deep-toggle');
+  if (!toggle || toggle.dataset.bound) return;
+  toggle.dataset.bound = '1';
+
+  const storageKey = window.Config?.DEEP_SCAN_STORAGE_KEY || 'le_deep_scan';
+
+  _storageGet([storageKey], data => {
+    toggle.checked = data[storageKey] === true;
+  });
+
+  toggle.addEventListener('change', () => {
+    _storageSet({ [storageKey]: toggle.checked });
+  });
+}
+
+function _getDeepScanEnabled() {
+  const storageKey = window.Config?.DEEP_SCAN_STORAGE_KEY || 'le_deep_scan';
+  return new Promise(resolve => {
+    _storageGet([storageKey], data => resolve(data[storageKey] === true));
+  });
+}
+
 function refreshScanModeUI() {
   const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
   _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
@@ -2272,10 +2295,11 @@ function _resolveScanSettings() {
 async function _finishCurrentPageScan(tab, hostname) {
   if (_scanAborted) { _stopBarAnimation(); return; }
 
-  const stat = document.getElementById('prog-status');
-  if (stat) stat.textContent = 'Enriching page…';
-
-  await _asyncScanPromise;
+  if (_deepScanEnabled) {
+    const stat = document.getElementById('prog-status');
+    if (stat) stat.textContent = 'Deep scan: images & PDFs…';
+    await _asyncScanPromise;
+  }
 
   if (_scanAborted) return;
 
@@ -2533,6 +2557,8 @@ let _pendingScanRelevantPages = [];
 // Promise for the async OCR+PDF phase on the first page.
 // Multi-page fetch starts immediately; OCR merges at end of _scanAdditionalPages.
 let _asyncScanPromise         = Promise.resolve();
+/** Set at scan start from le_deep_scan — OCR/PDF only when true. */
+let _deepScanEnabled          = false;
 let _appendMode               = false;
 let _totalSitesScanned        = 0;
 /** Per-scan session fetch dedup — one network fetch per normalized URL. */
@@ -3000,12 +3026,15 @@ async function _startManualScan() {
   _pendingScanResults = results;
   _pendingScanTab     = tab;
 
-  // ── Phase B: async enrichment (PDF + OCR) in background ──
-  // Runs in parallel with discovery + multi-page fetch. _pendingScanResults
-  // is updated when done; _scanAdditionalPages merges OCR at the end.
-  _asyncScanPromise = extractor.scanPageAsync(doc).then(enriched => {
-    if (!_scanAborted) _pendingScanResults = enriched;
-  }).catch(() => {});
+  // ── Phase B: async enrichment (PDF + OCR) — only when deep scan ON ──
+  _deepScanEnabled = await _getDeepScanEnabled();
+  if (_deepScanEnabled) {
+    _asyncScanPromise = extractor.scanPageAsync(doc).then(enriched => {
+      if (!_scanAborted) _pendingScanResults = enriched;
+    }).catch(() => {});
+  } else {
+    _asyncScanPromise = Promise.resolve();
+  }
 
   const scanSettings = await _resolveScanSettings();
 
@@ -3656,9 +3685,13 @@ async function _scanAdditionalPages(opts) {
 
   if (_scanAborted) return;
 
-  // Merge Phase B (PDF + OCR on page 1) — ran in parallel with multi-page fetch
-  await _asyncScanPromise;
-  if (_pendingScanResults) {
+  // Merge Phase B (PDF + OCR on page 1) — only when deep scan was enabled
+  if (_deepScanEnabled) {
+    const stat = document.getElementById('prog-status');
+    if (stat) stat.textContent = 'Deep scan: images & PDFs…';
+    await _asyncScanPromise;
+  }
+  if (_deepScanEnabled && _pendingScanResults) {
     _pendingScanResults.emails.forEach(e => merged._addEmail(e.email, e.source));
     _pendingScanResults.phones.forEach(p => merged._addPhone(p.phone));
     if (_pendingScanResults.businessName && !merged._businessName) {
@@ -3696,6 +3729,7 @@ async function _scanAdditionalPages(opts) {
   function init() {
     initManualScan();
     initScanModeSelector();
+    initDeepScanToggle();
     document.getElementById('btn-rescan')?.addEventListener('click', triggerRescan);
     document.getElementById('btn-scan-empty-yes')?.addEventListener('click', () => {
       document.getElementById('scan-empty')?.classList.remove('visible');
