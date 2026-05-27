@@ -21,7 +21,8 @@ Plan de îmbunătățire în faze independente.
 | 2 | Tooling (lint/format) | ✅ done |
 | 2.5 | Productizare Free vs Unlimited | ✅ done |
 | 3 | Split popup.js | ✅ done |
-| 4 | Teste + bundler (opțional) | 🔄 in progress |
+| 4 | Teste + bundler (opțional) | ✅ done |
+| 5 | Lead Graph — knowledge graph complet | ✅ done |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
 Pentru task-uri individuale: marchează `[x]` doar după implementare + test/check relevant trecut.
@@ -368,8 +369,34 @@ popup/
 - [x] **4.2** Teste pentru `utils/subscription.js` (`computeAccess`)
 - [x] **4.3** Teste pentru `utils/deduplicator.js`
 - [ ] **4.4** (Opțional) esbuild — bundle `popup/modules/*` → 1–2 fișiere
-- [ ] **4.5** Script `npm test` + documentare
-- [ ] **4.6** Marchează Faza 4 ✅
+- [x] **4.5** Script `npm test` + documentare
+- [x] **4.6** Marchează Faza 4 ✅
+
+---
+
+## Faza 5 — Lead Graph improvements
+
+**Scop:** graf util pentru prospectare — noduri per business/domain, relații complete, filtre, panel bogat.  
+**Estimare:** 1–2 zile (1 task per chat)  
+**Risc:** mic–mediu (doar `pages/graphify.*`, fără backend)  
+**Dependențe:** Faza 4 ✅
+
+### Taskuri
+
+- [x] **5.1** Model graf: hub per contact — GMaps → `gmapsData.name`, CSV/manual → hostname din `sourceUrl`; extrage `utils/graph-builder.js`
+- [x] **5.2** Legături `has_website` + `shared_phone` + legendă status bar
+- [x] **5.3** Social links ca noduri + filter chip Social
+- [x] **5.4** Paritate retention Free vs Pro (`Subscription.filterSessionsByRetention`) + badge plan în topbar
+- [x] **5.5** Search: găsește și focalizează nod (select + zoom)
+- [x] **5.6** Filtre: perioadă, sursă (manual/csv/gmaps), status verificare email
+- [x] **5.7** Panel detalii bogat: address, website, social, copy, open website
+- [x] **5.8** Link Lead Graph din Dashboard + UX polish (remove layout btn mort, legend, empty state)
+- [x] **5.9** Vitest `tests/graphify.test.js` pentru `buildGraph`
+- [x] **5.10** Smoke test `docs/PHASE5_SMOKE_TEST.md` + marchează Faza 5 ✅
+
+### Fișiere principale
+
+`utils/graph-builder.js`, `pages/graphify.js`, `pages/graphify.html`, `pages/graphify.css`, `pages/dashboard.html`, `pages/dashboard.js`, `pages/dashboard.css`, `tests/graphify.test.js`, `manifest.json`
 
 ---
 
@@ -409,6 +436,9 @@ popup/
 | 2026-05-27 | 3 | 3.7: extracted `history-bridge.js` + `account.js` — history screen, plan badge, referral, ZB widget |
 | 2026-05-27 | 3 | 3.8: slim `popup.js` (~246 lines) — `core`, `onboarding`, `lead-meta`, `recent-activity` modules |
 | 2026-05-27 | 3 | 3.9: `popup.html` — all scripts at end of body; module order (history-bridge before features); automated smoke → `docs/PHASE3_SMOKE_TEST.md` |
+| 2026-05-27 | 4 | 4.6: Faza 4 ✅ — automated closure PASS → `PHASE4_SMOKE_TEST.md`; 4.4 esbuild skipped |
+| 2026-05-27 | 4 | 4.5: `npm test` / `test:watch`, README + `PHASE4_TESTS.md`, CI runs lint + 46 Vitest tests |
 | 2026-05-27 | 4 | 4.3: Vitest — `tests/deduplicator.test.js` (16 tests: phone canonicalization, annotateSessions/Bulk, stats, checkContact) |
 | 2026-05-27 | 4 | 4.2: Vitest — `tests/subscription.test.js` (16 tests: computeAccess paths, isUnlimited) |
 | 2026-05-27 | 4 | 4.1: Vitest + jsdom — `tests/extractor.test.js` (14 tests: email/phone regex, dedup, blacklist) |
+| 2026-05-27 | 5 | 5.1–5.10: Lead Graph — hub per contact, website/shared-phone/social edges, retention, search/filters, rich panel, dashboard entry, 7 Vitest tests → `PHASE5_SMOKE_TEST.md` |

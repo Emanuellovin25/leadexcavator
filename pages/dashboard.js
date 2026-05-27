@@ -48,6 +48,12 @@ document.addEventListener('DOMContentLoaded', () => {
     loadAndRender();
   });
 
+  document.getElementById('btn-open-graph')?.addEventListener('click', () => {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+      chrome.tabs.create({ url: chrome.runtime.getURL('pages/graphify.html') });
+    }
+  });
+
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);

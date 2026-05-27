@@ -29,9 +29,16 @@
       </div>
       <span class="gfy-topbar-title">Lead Graph</span>
     </div>
+    <span class="gfy-plan-badge badge-free" id="plan-badge">Free</span>
     <span class="gfy-badge" id="gfy-badge">0 leads</span>
   </div>
   <div class="gfy-topbar-right">
+    <select class="gfy-period-select" id="period-select" title="Time period">
+      <option value="7">Last 7 days</option>
+      <option value="30" selected>Last 30 days</option>
+      <option value="90">Last 90 days</option>
+      <option value="0">All time</option>
+    </select>
     <button class="gfy-btn-outline" id="btn-export-json" title="Export as JSON">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       JSON
@@ -48,35 +55,60 @@
 
 <!-- ── Filter & Controls Bar ──────────────────────────────── -->
 <div class="gfy-controls">
-  <div class="gfy-filters">
-    <span class="gfy-filter-label">Show:</span>
-    <button class="gfy-chip active" data-type="domain" title="Website domains">
-      <span class="chip-dot dot-domain"></span> Domains
-    </button>
-    <button class="gfy-chip active" data-type="email" title="Email addresses">
-      <span class="chip-dot dot-email"></span> Emails
-    </button>
-    <button class="gfy-chip active" data-type="phone" title="Phone numbers">
-      <span class="chip-dot dot-phone"></span> Phones
-    </button>
-    <button class="gfy-chip active" data-type="business" title="Google Maps businesses">
-      <span class="chip-dot dot-business"></span> Businesses
-    </button>
+  <div class="gfy-controls-row">
+    <div class="gfy-search-wrap">
+      <svg class="gfy-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="search" class="gfy-search-input" id="gfy-search" placeholder="Search nodes…" autocomplete="off">
+      <div class="gfy-search-results" id="gfy-search-results" hidden></div>
+    </div>
+    <div class="gfy-zoom-controls">
+      <button class="btn-icon" id="btn-zoom-in" title="Zoom in">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-zoom-out" title="Zoom out">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-zoom-fit" title="Fit to screen (F)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      </button>
+    </div>
   </div>
-  <div class="gfy-zoom-controls">
-    <button class="btn-icon" id="btn-zoom-in" title="Zoom in">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-    </button>
-    <button class="btn-icon" id="btn-zoom-out" title="Zoom out">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-    </button>
-    <button class="btn-icon" id="btn-zoom-fit" title="Fit to screen">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-    </button>
-    <div class="gfy-divider"></div>
-    <button class="btn-icon" id="btn-layout-force" title="Force layout" class="active">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><line x1="12" y1="7" x2="7" y2="17"/><line x1="12" y1="7" x2="17" y2="17"/><line x1="7" y1="19" x2="17" y2="19"/></svg>
-    </button>
+  <div class="gfy-controls-row gfy-controls-row--filters">
+    <div class="gfy-filters">
+      <span class="gfy-filter-label">Show:</span>
+      <button class="gfy-chip active" data-type="domain" title="Website domains">
+        <span class="chip-dot dot-domain"></span> Domains
+      </button>
+      <button class="gfy-chip active" data-type="business" title="Google Maps businesses">
+        <span class="chip-dot dot-business"></span> Businesses
+      </button>
+      <button class="gfy-chip active" data-type="email" title="Email addresses">
+        <span class="chip-dot dot-email"></span> Emails
+      </button>
+      <button class="gfy-chip active" data-type="phone" title="Phone numbers">
+        <span class="chip-dot dot-phone"></span> Phones
+      </button>
+      <button class="gfy-chip active" data-type="social" title="Social profiles">
+        <span class="chip-dot dot-social"></span> Social
+      </button>
+    </div>
+    <div class="gfy-divider-v"></div>
+    <div class="gfy-filters">
+      <span class="gfy-filter-label">Source:</span>
+      <button class="gfy-chip active" data-source="manual" title="Manual scans">Manual</button>
+      <button class="gfy-chip active" data-source="csv" title="Bulk CSV">CSV</button>
+      <button class="gfy-chip active" data-source="gmaps" title="Google Maps">Maps</button>
+    </div>
+    <div class="gfy-divider-v"></div>
+    <div class="gfy-filters gfy-filters--verif">
+      <span class="gfy-filter-label">Email:</span>
+      <button class="gfy-chip active" data-verif="valid" title="ZeroBounce valid">Valid</button>
+      <button class="gfy-chip active" data-verif="invalid" title="Invalid">Invalid</button>
+      <button class="gfy-chip active" data-verif="unverified" title="Not verified">Unverified</button>
+      <button class="gfy-chip active" data-verif="basic_valid" title="Basic check valid">Basic ✓</button>
+      <button class="gfy-chip active" data-verif="basic_invalid" title="Basic check invalid">Basic ✗</button>
+      <button class="gfy-chip active" data-verif="bounce" title="Bounce">Bounce</button>
+    </div>
   </div>
 </div>
 
@@ -85,20 +117,17 @@
 
 <!-- ── Main Canvas ─────────────────────────────────────────── -->
 <div class="gfy-main">
-  <!-- Graph SVG -->
   <div class="gfy-canvas-wrap" id="gfy-canvas">
-    <!-- D3 renders here -->
     <div class="gfy-empty" id="gfy-empty">
       <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.3">
         <circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="19" r="2"/>
         <line x1="7" y1="5" x2="17" y2="5"/><line x1="5" y1="7" x2="11" y2="17"/><line x1="19" y1="7" x2="13" y2="17"/>
       </svg>
       <p class="gfy-empty-title">No data to display</p>
-      <p class="gfy-empty-sub">Scan some websites or Google Maps results first, then come back here.</p>
+      <p class="gfy-empty-sub">Scan websites or Google Maps from the side panel — results save to History automatically, then open Lead Graph here.</p>
     </div>
   </div>
 
-  <!-- Details Side Panel -->
   <div class="gfy-panel" id="gfy-panel">
     <div class="gfy-panel-header">
       <span class="gfy-panel-title" id="panel-title">Node Details</span>
@@ -106,9 +135,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="gfy-panel-body" id="panel-body">
-      <!-- Populated by JS -->
-    </div>
+    <div class="gfy-panel-body" id="panel-body"></div>
   </div>
 </div>
 
@@ -116,12 +143,14 @@
 <div class="gfy-statusbar">
   <div class="gfy-legend">
     <div class="legend-item"><span class="legend-dot dot-domain"></span><span>Domain</span></div>
-    <div class="legend-item"><span class="legend-dot dot-business"></span><span>Business (Maps)</span></div>
+    <div class="legend-item"><span class="legend-dot dot-business"></span><span>Business</span></div>
+    <div class="legend-item"><span class="legend-dot dot-social"></span><span>Social</span></div>
     <div class="legend-item"><span class="legend-dot dot-email dot-valid"></span><span>Email · valid</span></div>
     <div class="legend-item"><span class="legend-dot dot-email dot-invalid"></span><span>Email · invalid</span></div>
     <div class="legend-item"><span class="legend-dot dot-email dot-unverified"></span><span>Email · unverified</span></div>
     <div class="legend-item"><span class="legend-dot dot-phone"></span><span>Phone</span></div>
     <div class="legend-item legend-item--line"><span class="legend-line legend-line--shared"></span><span>Shared email</span></div>
+    <div class="legend-item legend-item--line"><span class="legend-line legend-line--shared-phone"></span><span>Shared phone</span></div>
   </div>
   <div class="gfy-stats" id="gfy-stats">
     <span id="stat-nodes">0 nodes</span>
@@ -134,6 +163,9 @@
   </div>
 </div>
 
+<script src="../utils/config.js"></script>
+<script src="../utils/subscription.js"></script>
+<script src="../utils/graph-builder.js"></script>
 <script src="../libs/d3/d3.min.js"></script>
 <script src="graphify.js"></script>
 </body>
