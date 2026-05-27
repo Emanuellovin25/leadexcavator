@@ -21,7 +21,7 @@ Plan de îmbunătățire în faze independente.
 | 2 | Tooling (lint/format) | ✅ done |
 | 2.5 | Productizare Free vs Unlimited | ✅ done |
 | 3 | Split popup.js | ✅ done |
-| 4 | Teste + bundler (opțional) | ⬜ pending |
+| 4 | Teste + bundler (opțional) | 🔄 in progress |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
 Pentru task-uri individuale: marchează `[x]` doar după implementare + test/check relevant trecut.
@@ -364,7 +364,7 @@ popup/
 
 ### Taskuri
 
-- [ ] **4.1** Vitest + jsdom pentru `utils/extractor.js` (email/phone regex, dedup, blacklist)
+- [x] **4.1** Vitest + jsdom pentru `utils/extractor.js` (email/phone regex, dedup, blacklist)
 - [ ] **4.2** Teste pentru `utils/subscription.js` (`computeAccess`)
 - [ ] **4.3** Teste pentru `utils/deduplicator.js`
 - [ ] **4.4** (Opțional) esbuild — bundle `popup/modules/*` → 1–2 fișiere
@@ -409,4 +409,4 @@ popup/
 | 2026-05-27 | 3 | 3.7: extracted `history-bridge.js` + `account.js` — history screen, plan badge, referral, ZB widget |
 | 2026-05-27 | 3 | 3.8: slim `popup.js` (~246 lines) — `core`, `onboarding`, `lead-meta`, `recent-activity` modules |
 | 2026-05-27 | 3 | 3.9: `popup.html` — all scripts at end of body; module order (history-bridge before features); automated smoke → `docs/PHASE3_SMOKE_TEST.md` |
-| 2026-05-27 | 3 | 3.10: Faza 3 ✅ — lint 0 errors, syntax check 12 modules + popup.js, 57/57 script refs |
+| 2026-05-27 | 4 | 4.1: Vitest + jsdom — `tests/extractor.test.js` (14 tests: email/phone regex, dedup, blacklist) |

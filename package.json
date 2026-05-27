@@ -7,10 +7,13 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "vitest run"
   },
   "devDependencies": {
     "eslint": "^8.57.1",
-    "prettier": "^3.5.3"
+    "jsdom": "^26.1.0",
+    "prettier": "^3.5.3",
+    "vitest": "^3.2.4"
   }
 }

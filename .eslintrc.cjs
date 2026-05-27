@@ -58,6 +58,16 @@ module.exports = {
   },
   overrides: [
     {
+      files: ['tests/**/*.js', 'vitest.config.js'],
+      env: { node: true },
+      parserOptions: { sourceType: 'module' },
+      globals: {
+        LeadExtractor: 'readonly',
+        DEFAULT_BLACKLIST_DOMAINS: 'readonly',
+        EMAIL_RE: 'readonly',
+      },
+    },
+    {
       files: ['popup/popup.js'],
       globals: {
         showToast: 'readonly',
