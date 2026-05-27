@@ -307,6 +307,44 @@ class LeadExtractor {
     return `${local}@${domain}`;
   }
 
+  /** Preferred business inboxes — shown first in scan cards (task 6.35). */
+  static EMAIL_PRIORITY_LOCALS = ['info', 'contact', 'office'];
+
+  /**
+   * Lower rank = higher priority. Non-priority locals share rank EMAIL_PRIORITY_LOCALS.length.
+   * @param {string|{ email?: string }} email
+   */
+  static emailPriorityRank(email) {
+    const addr = (typeof email === 'string' ? email : email?.email || '').toLowerCase();
+    const at = addr.indexOf('@');
+    if (at < 1) return 999;
+    const local = addr.slice(0, at);
+    for (let i = 0; i < LeadExtractor.EMAIL_PRIORITY_LOCALS.length; i++) {
+      const prefix = LeadExtractor.EMAIL_PRIORITY_LOCALS[i];
+      if (
+        local === prefix ||
+        local.startsWith(prefix + '.') ||
+        local.startsWith(prefix + '-') ||
+        local.startsWith(prefix + '_')
+      ) {
+        return i;
+      }
+    }
+    return LeadExtractor.EMAIL_PRIORITY_LOCALS.length;
+  }
+
+  /** Sort email contact objects: info → contact → office → others (alphabetical). */
+  static sortEmailsByPriority(emails) {
+    return [...emails].sort((a, b) => {
+      const ra = LeadExtractor.emailPriorityRank(a);
+      const rb = LeadExtractor.emailPriorityRank(b);
+      if (ra !== rb) return ra - rb;
+      const ea = (a.email || '').toLowerCase();
+      const eb = (b.email || '').toLowerCase();
+      return ea.localeCompare(eb);
+    });
+  }
+
   _decodeObfuscatedText(text) {
     if (!text) return text;
     const entities = LeadExtractor.normalizeHomoglyphText(
@@ -2769,14 +2807,16 @@ class LeadExtractor {
       }
     }
 
-    const emails = Array.from(this._emails.values()).map(e => {
-      const person = this._personsByEmail.get(e.email);
-      if (!person) return e;
-      return Object.assign({}, e, {
-        personName:  person.name  || '',
-        personTitle: person.title || '',
-      });
-    });
+    const emails = LeadExtractor.sortEmailsByPriority(
+      Array.from(this._emails.values()).map(e => {
+        const person = this._personsByEmail.get(e.email);
+        if (!person) return e;
+        return Object.assign({}, e, {
+          personName:  person.name  || '',
+          personTitle: person.title || '',
+        });
+      })
+    );
     const phones = Array.from(this._phones.values());
     const faxes = Array.from(this._faxes.values());
 

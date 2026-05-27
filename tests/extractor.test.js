@@ -806,6 +806,46 @@ describe('LeadExtractor — punycode/IDN domains (6.34)', () => {
   });
 });
 
+describe('LeadExtractor — email priority sort', () => {
+  it('sortEmailsByPriority puts info, contact, office before other locals', () => {
+    const ext = makeExtractor();
+    ext._addEmail('sales@acme.co', 'a');
+    ext._addEmail('hello@acme.co', 'b');
+    ext._addEmail('office@acme.co', 'c');
+    ext._addEmail('info@acme.co', 'd');
+    ext._addEmail('contact@acme.co', 'e');
+    expect(ext.getResults().emails.map((e) => e.email)).toEqual([
+      'info@acme.co',
+      'contact@acme.co',
+      'office@acme.co',
+      'hello@acme.co',
+      'sales@acme.co',
+    ]);
+  });
+
+  it('emailPriorityRank treats info., contact-, office_ variants as priority', () => {
+    expect(LeadExtractor.emailPriorityRank('info.desk@co.com')).toBe(0);
+    expect(LeadExtractor.emailPriorityRank('contact-us@co.com')).toBe(1);
+    expect(LeadExtractor.emailPriorityRank('office_1@co.com')).toBe(2);
+    expect(LeadExtractor.emailPriorityRank('ceo@co.com')).toBe(3);
+  });
+
+  it('sortEmailsByPriority orders info before contact before office', () => {
+    const sorted = LeadExtractor.sortEmailsByPriority([
+      { email: 'office@x.com' },
+      { email: 'sales@x.com' },
+      { email: 'contact@x.com' },
+      { email: 'info@x.com' },
+    ]);
+    expect(sorted.map((e) => e.email)).toEqual([
+      'info@x.com',
+      'contact@x.com',
+      'office@x.com',
+      'sales@x.com',
+    ]);
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();
