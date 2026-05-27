@@ -81,12 +81,13 @@ const HistoryStorage = (() => {
         const data     = result[HISTORY_KEY] || { sessions: [] };
         const sessions = Array.isArray(data.sessions) ? data.sessions : [];
         if (!maxDays) return resolve({ sessions });
-        const cutoff = Date.now() - maxDays * 24 * 60 * 60 * 1000;
-        const filtered = sessions.filter(s => {
-          const t = s.createdAt ? new Date(s.createdAt).getTime() : 0;
-          return t >= cutoff;
+        resolve({ sessions: window.Subscription?.filterSessionsByRetention
+          ? window.Subscription.filterSessionsByRetention(sessions, maxDays)
+          : sessions.filter(s => {
+              const t = s.createdAt ? new Date(s.createdAt).getTime() : 0;
+              return t >= Date.now() - maxDays * 24 * 60 * 60 * 1000;
+            })
         });
-        resolve({ sessions: filtered });
       });
     });
   }
@@ -262,7 +263,9 @@ function srcIconClass(sourceType) {
    STATE
 ═══════════════════════════════════════════════════════════ */
 
-let _allSessions       = [];   // full loaded list
+let _allSessions       = [];   // visible sessions (plan retention applied)
+let _storedSessionCount = 0;   // total sessions in chrome.storage (before retention filter)
+let _historyMaxDays    = 0;    // 0 = unlimited local retention
 let _currentSession    = null; // session open in detail view
 let _historyIsPremium  = false; // Subscription.hasAccess at page load
 let _searchQuery    = '';   // current search string
@@ -394,13 +397,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     chrome.storage.local.get(window.Subscription.STORAGE_KEYS, r)
   );
   _historyIsPremium = window.Subscription.computeAccess(_planData).hasAccess;
-  const _maxDays = window.Subscription.getHistoryRetentionDays(_historyIsPremium);
+  _historyMaxDays   = window.Subscription.getHistoryRetentionDays(_historyIsPremium);
 
   // Pre-load lead meta
   await _loadLeadMeta();
 
-  const data      = await HistoryStorage.load(_maxDays);
-  _allSessions    = data.sessions || [];
+  const allData           = await HistoryStorage.load();
+  const allSessions       = allData.sessions || [];
+  _storedSessionCount     = allSessions.length;
+  _allSessions            = window.Subscription.filterSessionsByRetention(allSessions, _historyMaxDays);
+
+  _renderRetentionBanner();
 
   // ── Annotate cross-session & intra-session duplicates ──
   if (window.DuplicateDetector) {
@@ -427,6 +434,43 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
 /* ═══════════════════════════════════════════════════════════
+   RETENTION BANNER (Free plan)
+═══════════════════════════════════════════════════════════ */
+
+function _renderRetentionBanner() {
+  const banner = document.getElementById('hist-retention-banner');
+  if (!banner) return;
+
+  if (_historyIsPremium) {
+    banner.classList.remove('visible');
+    banner.innerHTML = '';
+    return;
+  }
+
+  const freeDays = window.Config?.HISTORY_FREE_DAYS ?? 14;
+  const hidden   = Math.max(0, _storedSessionCount - _allSessions.length);
+  let html = `Showing the last <strong>${freeDays} days</strong> of scans stored on this device. History is not synced to the cloud.`;
+
+  if (hidden > 0) {
+    html += ` <span class="hist-retention-hidden">${hidden} older session${hidden !== 1 ? 's' : ''} hidden on Free.</span>`;
+  }
+
+  html += ` <button type="button" class="hist-retention-upgrade" id="hist-retention-upgrade">Upgrade for unlimited local history</button>`;
+  banner.innerHTML = html;
+  banner.classList.add('visible');
+
+  document.getElementById('hist-retention-upgrade')?.addEventListener('click', () => {
+    const url = window.Config?.UPGRADE_URL || 'https://leadexcavator.com/upgrade';
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+      chrome.tabs.create({ url });
+    } else {
+      window.open(url, '_blank');
+    }
+  });
+}
+
+
+/* ═══════════════════════════════════════════════════════════
    LIST VIEW — RENDERING
 ═══════════════════════════════════════════════════════════ */
 
@@ -444,6 +488,16 @@ function renderList(query) {
   if (!_allSessions.length) {
     emptyEl.classList.add('visible');
     statsEl.textContent = '';
+    const titleEl = emptyEl.querySelector('.hist-empty-title');
+    const descEl  = emptyEl.querySelector('.hist-empty-desc');
+    if (titleEl && descEl && !_historyIsPremium && _storedSessionCount > 0) {
+      const freeDays = window.Config?.HISTORY_FREE_DAYS ?? 14;
+      titleEl.textContent = 'No recent history';
+      descEl.textContent = `You have ${_storedSessionCount} older session${_storedSessionCount !== 1 ? 's' : ''} outside the Free plan’s last ${freeDays} days. Upgrade to view unlimited local history.`;
+    } else if (titleEl && descEl) {
+      titleEl.textContent = 'No history yet';
+      descEl.textContent = 'Your past scans will appear here once you start extracting contacts.';
+    }
     return;
   }
 
@@ -857,8 +911,9 @@ function bindListEvents() {
 
   // Clear all
   document.getElementById('btn-clear-all')?.addEventListener('click', () => {
-    if (!_allSessions.length) return;
-    document.getElementById('confirm-count').textContent = plural(_allSessions.length, 'session');
+    const count = _storedSessionCount || _allSessions.length;
+    if (!count) return;
+    document.getElementById('confirm-count').textContent = plural(count, 'session');
     document.getElementById('modal-confirm').classList.add('open');
   });
 }
@@ -1506,6 +1561,8 @@ function bindModalEvents() {
     document.getElementById('modal-confirm').classList.remove('open');
     await HistoryStorage.clearAll();
     _allSessions = [];
+    _storedSessionCount = 0;
+    _renderRetentionBanner();
     renderList();
     showToast('History cleared');
   });

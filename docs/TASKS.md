@@ -221,7 +221,7 @@ Rezumat rapid:
   - CSV Unlimited exportă complet
   - Google Sheets Free afișează preview/locked state
   - Google Sheets Unlimited exportă real prin OAuth
-- [ ] **2.5.9** Ajustează History:
+- [x] **2.5.9** Ajustează History:
   - Free păstrează/arată 14 zile
   - Unlimited păstrează nelimitat local sau definește explicit perioada maximă
   - copy-ul nu promite cloud sync dacă nu există
@@ -393,4 +393,4 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.5: quota Outreach Builder — 25 generări/lună Free (`le_outreach_count`), quota bar main + screen, lockout generate/regenerate |
 | 2026-05-27 | 2.5 | 2.5.6: quota Google Maps — 25 business-uri/lună Free (`le_gmaps_count`), oprire curată mid-scan + rezultate parțiale, quota bar + lockout |
 | 2026-05-27 | 2.5 | 2.5.7: quota Bulk CSV — 10 URL-uri/lună Free (`le_bulk_urls`), cap upload + resume, carduri locked, oprire mid-scan, quota bar + lockout |
-| 2026-05-27 | 2.5 | 2.5.8: export CSV max 25 rânduri Free, Sheets preview locked + OAuth Unlimited, `capExportContacts` + `showSheetsPreviewModal` |
+| 2026-05-27 | 2.5 | 2.5.9: History retention — Free 14 zile local, Unlimited fără cap zile, banner + empty state, `filterSessionsByRetention`, copy fără cloud sync |

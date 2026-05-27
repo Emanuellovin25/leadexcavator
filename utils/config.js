@@ -49,9 +49,9 @@ window.Config = Object.freeze({
   REFERRAL_MAX_REWARDS: 10,   // max referral rewards per account
   STATS_CACHE_TTL_MS:  60 * 1000,  // 1-minute local stats cache
 
-  // ─── History retention ───────────────────────────────────
-  HISTORY_FREE_DAYS:  14,   // Free plan local history window
-  HISTORY_PAID_DAYS:  90,   // Unlimited plan (revisit in quota tasks if needed)
+  // ─── History retention (local chrome.storage only — no cloud sync) ─
+  HISTORY_FREE_DAYS:  14,   // Free plan: show/keep last 14 days on this device
+  HISTORY_PAID_DAYS:   0,   // Unlimited: 0 = no day cap (still capped at 500 sessions)
 
   // ─── ZeroBounce (Unlimited / paid only) ─────────────────
   EMAIL_VERIF_FREE_LIMIT:    50,   // legacy Free cap — reworked in quota tasks

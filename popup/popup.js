@@ -1479,11 +1479,19 @@ let _historyWriteQueue = Promise.resolve();
 
 function _appendSession(session) {
   _historyWriteQueue = _historyWriteQueue.then(() => new Promise(resolve => {
-    chrome.storage.local.get(['le_history'], stored => {
+    chrome.storage.local.get([...window.Subscription.STORAGE_KEYS, 'le_history'], stored => {
+      const { hasAccess: isPremium } = window.Subscription.computeAccess(stored);
+      const maxDays  = window.Subscription.getHistoryRetentionDays(isPremium);
       const hist     = stored.le_history || { sessions: [] };
-      const sessions = Array.isArray(hist.sessions) ? hist.sessions : [];
+      let sessions   = Array.isArray(hist.sessions) ? hist.sessions : [];
+
+      if (window.DuplicateDetector && session.contacts && session.contacts.length) {
+        window.DuplicateDetector.annotateBulkContacts(session.contacts, sessions);
+      }
+
       sessions.unshift(session);
-      if (sessions.length > 500) sessions.splice(500);
+      sessions = window.Subscription.filterSessionsByRetention(sessions, maxDays);
+      if (sessions.length > 500) sessions = sessions.slice(0, 500);
 
       // Check storage quota before writing — chrome.storage.local is capped at 10 MB.
       // Warn if we're over 8 MB so the user can clear history before data loss occurs.
@@ -2840,37 +2848,7 @@ function _saveToHistory(entry) {
     },
   };
 
-  // Read subscription plan to compute retention window, then write via queue
-  chrome.storage.local.get(window.Subscription.STORAGE_KEYS, (subData) => {
-    const { hasAccess: isPremium } = window.Subscription.computeAccess(subData);
-    const maxDays = window.Subscription.getHistoryRetentionDays(isPremium);
-    const cutoff  = Date.now() - maxDays * 24 * 60 * 60 * 1000;
-
-    _historyWriteQueue = _historyWriteQueue.then(() => new Promise(resolve => {
-      chrome.storage.local.get(['le_history'], stored => {
-        const hist     = stored.le_history || { sessions: [] };
-        const sessions = Array.isArray(hist.sessions) ? hist.sessions : [];
-
-        // Annotate duplicates on the session's contacts before saving
-        if (window.DuplicateDetector && session.contacts && session.contacts.length) {
-          window.DuplicateDetector.annotateBulkContacts(session.contacts, sessions);
-        }
-
-        sessions.unshift(session);
-        const pruned = sessions.filter(s => {
-          const t = s.createdAt ? new Date(s.createdAt).getTime() : Date.now();
-          return t >= cutoff;
-        }).slice(0, 500);
-        chrome.storage.local.set({ le_history: { sessions: pruned } }, () => {
-          if (chrome.runtime.lastError) {
-            showToast('⚠ Storage full — consider clearing History to free space');
-            console.error('[history] bulk set failed:', chrome.runtime.lastError.message);
-          }
-          resolve();
-        });
-      });
-    }));
-  });
+  _appendSession(session);
 }
 
 function _loadHistory(cb) {
@@ -3290,10 +3268,13 @@ function statsScreenInit() {
   empty.style.display    = 'none';
 
   try {
-    chrome.storage.local.get(['le_history'], stored => {
+    chrome.storage.local.get([...window.Subscription.STORAGE_KEYS, 'le_history'], stored => {
       try {
+        const { hasAccess: isPremium } = window.Subscription.computeAccess(stored);
+        const maxDays  = window.Subscription.getHistoryRetentionDays(isPremium);
         const hist     = stored.le_history || { sessions: [] };
-        const sessions = Array.isArray(hist.sessions) ? hist.sessions : [];
+        const allSessions = Array.isArray(hist.sessions) ? hist.sessions : [];
+        const sessions = window.Subscription.filterSessionsByRetention(allSessions, maxDays);
 
         // Filter by period
         const period = _statsActivePeriod;

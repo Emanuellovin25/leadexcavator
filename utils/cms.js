@@ -26,7 +26,7 @@ window.CMS = (() => {
   const DEFAULTS = {
     'pricing.monthly_price':       '$9.99/mo',
     'pricing.headline':            'Unlock Unlimited Leads',
-    'pricing.subheadline':         'Extract unlimited contacts, export to CSV, verify emails, and access 90 days of history.',
+    'pricing.subheadline':         'Extract unlimited contacts, export to CSV, verify emails, and keep unlimited local history on this device.',
     'pricing.cta_button':          'Upgrade to Unlimited',
     'pricing.free_plan_label':     'Free',
     'pricing.paid_plan_label':     'Unlimited',
@@ -52,7 +52,7 @@ window.CMS = (() => {
     'features.extraction':         'Extract emails, phones, websites, addresses, ratings, and more from any Google Maps search.',
     'features.csv_export':         'Export all your leads to CSV with one click. Compatible with Excel, Google Sheets, and any CRM.',
     'features.email_verify':       'Verify email addresses instantly — know which contacts are real before you reach out.',
-    'features.history':            'Access up to 90 days of extraction history and re-download any past export.',
+    'features.history':            'Keep unlimited local scan history on this device and re-download any past export.',
 
     'general.app_name':            'Lead Excavator',
     'general.support_email':       'support@leadexcavator.com',

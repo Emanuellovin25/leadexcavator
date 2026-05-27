@@ -214,6 +214,35 @@ p      { margin: 0; }
   flex-shrink: 0;
 }
 
+.hist-retention-banner {
+  display: none;
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+.hist-retention-banner.visible { display: block; }
+.hist-retention-hidden { color: var(--text-dim); }
+.hist-retention-upgrade {
+  display: inline;
+  margin-left: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.hist-retention-upgrade:hover { opacity: 0.85; }
+
 
 /* ═══════════════════════════════════════════════════════════
    FILTER BUTTON (inside search wrap)

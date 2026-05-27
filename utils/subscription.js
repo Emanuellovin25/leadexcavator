@@ -159,16 +159,35 @@ window.Subscription = (() => {
   /**
    * Local history retention window (days) for Free vs Unlimited.
    * Reads HISTORY_*_DAYS from window.Config when available.
+   * Returns 0 for Unlimited (no day-based cap).
    *
    * @param {boolean} hasAccess  From AccessStatus.hasAccess
-   * @returns {number}
+   * @returns {number}  Days to keep, or 0 = unlimited local retention
    */
   function getHistoryRetentionDays(hasAccess) {
     const cfg = typeof window !== 'undefined' ? window.Config : null;
     if (cfg) {
       return hasAccess ? cfg.HISTORY_PAID_DAYS : cfg.HISTORY_FREE_DAYS;
     }
-    return hasAccess ? 90 : 14;
+    return hasAccess ? 0 : 14;
+  }
+
+  /**
+   * Filter history sessions to the plan retention window.
+   * maxDays 0 or negative = no date filter (Unlimited local history).
+   *
+   * @param {object[]} sessions
+   * @param {number}   maxDays  From getHistoryRetentionDays()
+   * @returns {object[]}
+   */
+  function filterSessionsByRetention(sessions, maxDays) {
+    const list = Array.isArray(sessions) ? sessions : [];
+    if (!maxDays || maxDays <= 0) return list;
+    const cutoff = Date.now() - maxDays * 24 * 60 * 60 * 1000;
+    return list.filter(s => {
+      const t = s.createdAt ? new Date(s.createdAt).getTime() : 0;
+      return t >= cutoff;
+    });
   }
 
   /**
@@ -332,6 +351,8 @@ window.Subscription = (() => {
     isUnlimited,
     /** History retention days — Free vs Unlimited (uses Config.HISTORY_*_DAYS) */
     getHistoryRetentionDays,
+    /** Filter le_history sessions to the plan window (0 = no cap) */
+    filterSessionsByRetention,
     /** Cap export row count for Free plan (CSV / HubSpot) */
     capExportContacts,
     /** Async — reads storage and returns full AccessStatus */

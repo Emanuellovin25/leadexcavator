@@ -84,15 +84,16 @@ async function loadAndRender() {
     badge.className   = `dash-plan-badge ${isPremium ? 'badge-paid' : 'badge-free'}`;
   }
 
-  // Sessions
-  const hist     = data.le_history || { sessions: [] };
+  // Sessions — apply plan retention, then optional period filter
+  const hist        = data.le_history || { sessions: [] };
   const allSessions = Array.isArray(hist.sessions) ? hist.sessions : [];
+  const maxDays     = window.Subscription.getHistoryRetentionDays(isPremium);
+  const retained    = window.Subscription.filterSessionsByRetention(allSessions, maxDays);
 
-  // Filter by period
   const cutoff  = periodDays > 0 ? Date.now() - periodDays * 86400000 : 0;
   const sessions = cutoff
-    ? allSessions.filter(s => new Date(s.createdAt || 0).getTime() >= cutoff)
-    : allSessions;
+    ? retained.filter(s => new Date(s.createdAt || 0).getTime() >= cutoff)
+    : retained;
 
   // Aggregate
   const agg = aggregate(sessions);
