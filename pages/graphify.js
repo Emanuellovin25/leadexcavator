@@ -114,7 +114,6 @@ function buildGraph(sessions) {
         addNode(emailId, {
           type:               'email',
           label:              emailId,
-          emailType:          contact.emailType || 'generic',
           verificationStatus: contact.verificationStatus || 'unverified',
           socialLinks:        contact.socialLinks || [],
         });
@@ -172,7 +171,7 @@ let _svg        = null;
 let _zoomBeh    = null;
 let _gMain      = null;  // main g element that gets zoomed
 let _selectedId = null;
-let _hiddenTypes = new Set();
+const _hiddenTypes = new Set();
 
 // ─── D3 Rendering ──────────────────────────────────────────
 function renderGraph(nodes, links) {
@@ -414,13 +413,6 @@ function showPanel(node, allNodes, allLinks) {
       <span class="panel-field-val mono">${esc(node.label)}</span>
     </div>`;
 
-  if (node.emailType) {
-    html += `<div class="panel-field">
-      <span class="panel-field-label">Email type</span>
-      <span class="panel-field-val">${esc(node.emailType)}</span>
-    </div>`;
-  }
-
   if (node.createdAt) {
     html += `<div class="panel-field">
       <span class="panel-field-label">First seen</span>
@@ -558,7 +550,6 @@ function exportJSON() {
       id:                 n.id,
       type:               n.type,
       label:              n.label,
-      emailType:          n.emailType          || null,
       verificationStatus: n.verificationStatus || null,
       createdAt:          n.createdAt          || null,
     })),
@@ -574,7 +565,7 @@ function exportJSON() {
 }
 
 function exportCSV() {
-  const rows = ['id,type,label,emailType,verificationStatus,connections'];
+  const rows = ['id,type,label,verificationStatus,connections'];
   const degMap = computeDegrees(_allNodes, _allLinks);
 
   for (const n of _allNodes) {
@@ -582,7 +573,6 @@ function exportCSV() {
       csvEsc(n.id),
       csvEsc(n.type),
       csvEsc(n.label),
-      csvEsc(n.emailType || ''),
       csvEsc(n.verificationStatus || ''),
       degMap.get(n.id) || 0,
     ].join(','));

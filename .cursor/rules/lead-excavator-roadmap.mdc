@@ -1,0 +1,61 @@
+---
+description: Lead Excavator improvement roadmap — follow when user says "Continuă cu Faza X"
+alwaysApply: true
+---
+
+# Lead Excavator — Roadmap Tasks
+
+Project path: `/Users/lovinemanuel/Desktop/Lead Excavator`  
+Full task list: `docs/TASKS.md`  
+Architecture guide: `CURSOR.md`
+
+## How to continue in a new chat
+
+When the user says **"Continuă cu Faza N"** (or "continue with phase N"):
+
+1. Read `docs/TASKS.md` — check global status and sub-tasks for that phase
+2. Execute **only that phase** (or the next unchecked sub-task in that phase)
+3. After each implemented task, run the most relevant test/check before marking it complete
+4. Mark the task checkbox in `docs/TASKS.md` only after the test/check passes
+5. **Git commit** — if the test/check passes, commit immediately (one commit per task). Include `docs/TASKS.md` in the commit. Message format: `feat(scope): short why` (e.g. `feat(quota): outreach builder 25/mo Free limit`)
+6. Update the phase status table in `docs/TASKS.md` when the whole phase changes status
+7. Run smoke test from Faza 0 before marking a phase complete
+8. Do NOT start the next phase unless explicitly asked
+
+When the user says **"Continuă cu următorul task"** (or "continue with the next task"):
+
+1. Read `docs/TASKS.md`
+2. Find the first phase marked `🔄 in progress`; if none exists, find the earliest phase marked `⬜ pending`
+3. Inside that phase, continue with the first unchecked implementation task
+4. Implement only that task unless the task explicitly requires a small grouped change
+5. Run the relevant test/check for that task
+6. Mark that task checkbox `[x]` only if the test/check passes
+7. **Git commit** — if the test/check passes, commit immediately (one commit per task). Include `docs/TASKS.md`. Message: `feat(scope): short why`
+8. Leave a short note in the response with what was changed, what test/check passed, and the commit hash
+
+## Phases summary
+
+| Phase | Goal |
+|-------|------|
+| **0** | Baseline: inventory, legacy audit, smoke test checklist |
+| **1** | Quick wins: naming, centralize Config constants, remove ZB legacy, README |
+| **2** | Tooling: package.json, ESLint, Prettier, npm scripts |
+| **2.5** | Productize Free vs Unlimited: quotas, pricing, verification UX |
+| **3** | Split popup.js into popup/modules/*.js (one sub-phase per chat) |
+| **4** | Optional: Vitest for extractor/subscription/deduplicator; esbuild |
+
+## Faza 3 sub-phases (one per session)
+
+3.1 export-ui.js → 3.2 stats.js → 3.3 gmaps.js → 3.4 csv-bulk.js → 3.5 scan.js → 3.6 outreach-ui.js → 3.7 history-bridge + account → 3.8 slim popup.js
+
+## Code constraints (all phases)
+
+- Chrome MV3, vanilla JS, no ES modules unless bundler added in Faza 4
+- Export on `window.*`; script load order in popup.html matters
+- Config only in `utils/config.js`
+- Minimal diffs; no unrelated refactors
+- **Commit after each task** when its test/check passes (see workflow above); never commit secrets (`.env`, keys)
+
+## Out of scope unless requested
+
+`<all_urls>` permission changes, full TypeScript migration, extractor rewrite, Supabase backend changes

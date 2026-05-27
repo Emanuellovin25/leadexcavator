@@ -2,9 +2,7 @@
    LEAD EXCAVATOR — pages/settings.js  (Step 7)
 
    Full settings logic:
-   ─ Section 1: ZeroBounce API key + test
-   ─ Section 1: Google Account OAuth connect / disconnect
-   ─ Section 1: Usage counter + plan badge
+   ─ Section 1: Email verification usage, Google Account OAuth, plan badge
    ─ Section 2: Phone format segmented control
    ─ Section 3: Domain blacklist CRUD
    ─ Section 4: Dark / Light theme toggle
@@ -19,18 +17,18 @@
    STORAGE KEYS
 ═══════════════════════════════════════════════════════════ */
 
+const _planKeys = window.Subscription.KEYS;
 const KEYS = {
-  ZB_KEY:       'zerobounce_api_key',
   GOOGLE_EMAIL: 'le_google_email',
   GOOGLE_TOKEN: 'le_google_token',
   USAGE:        'le_usage',                  // { count, month: 'YYYY-MM', limit }
   PHONE_FMT:    'le_phone_format',           // 'international' | 'local'
   BLACKLIST:    'le_blacklist',              // string[]
   THEME:        'le_theme',                  // 'dark' | 'light'
-  PLAN:         'le_plan',                   // 'free' | 'unlimited' | 'unlimited_paid'
-  PLAN_EXP:     'le_plan_expires',           // ISO string — referral bonus expiry
-  SUB_STATUS:   'le_subscription_status',    // 'active' | 'past_due' | 'canceled' | null
-  SUB_ENDS_AT:  'le_subscription_ends_at',   // ISO string — Stripe period end
+  PLAN:         _planKeys.PLAN,
+  PLAN_EXP:     _planKeys.BONUS_EXP,
+  SUB_STATUS:   _planKeys.SUB_STATUS,
+  SUB_ENDS_AT:  _planKeys.SUB_ENDS_AT,
   CSV_DELIM:    'le_csv_delimiter',          // ';' (EU default) | ','
 };
 
@@ -39,10 +37,11 @@ const DEFAULT_BLACKLIST = [
   'test.com', 'mailinator.com', 'tempmail.com',
 ];
 
-const FREE_LIMIT         = window.Config?.FREE_MONTHLY_LIMIT ?? 10;
-const ZEROBOUNCE_CREDITS = 'https://api.zerobounce.net/v2/getcredits';
+const FREE_LIMIT              = window.Config.FREE_MONTHLY_LIMIT;
+const EMAIL_VERIF_FREE_LIMIT  = window.Config.EMAIL_VERIF_FREE_LIMIT;
+const EMAIL_VERIF_PAID_LIMIT  = window.Config.EMAIL_VERIF_PAID_LIMIT;
 // Fallback upgrade URL: used when Supabase is not configured or checkout fails
-const PAYMENT_URL        = window.Config?.UPGRADE_URL ?? 'https://leadexcavator.com/upgrade';
+const PAYMENT_URL             = window.Config.UPGRADE_URL;
 const OAUTH_SCOPES      = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file',
@@ -162,13 +161,9 @@ function initEmailVerification(premiumStatus) {
   const fillEl       = document.getElementById('verif-bar-fill');
   const resetEl      = document.getElementById('verif-reset-note');
 
-  const isPremium = (typeof premiumStatus === 'object')
-    ? premiumStatus.hasAccess
-    : (premiumStatus === 'unlimited' || premiumStatus === 'unlimited_paid');
+  const isPremium = window.Subscription.isUnlimited(premiumStatus);
 
-  const limit     = isPremium
-    ? (window.Config?.EMAIL_VERIF_PAID_LIMIT ?? 500)
-    : (window.Config?.EMAIL_VERIF_FREE_LIMIT ?? 50);
+  const limit     = isPremium ? EMAIL_VERIF_PAID_LIMIT : EMAIL_VERIF_FREE_LIMIT;
 
   // Update badge
   const badgeEl = document.getElementById('verif-plan-badge');
@@ -342,10 +337,7 @@ function initUsage(usageData, premiumStatus) {
 
   if (!labelEl) return;
 
-  // Accept either the legacy plain-string plan or the new AccessStatus object
-  const isPremium = (typeof premiumStatus === 'object')
-    ? premiumStatus.hasAccess
-    : (premiumStatus === 'pro' || premiumStatus === 'unlimited' || premiumStatus === 'unlimited_paid');
+  const isPremium = window.Subscription.isUnlimited(premiumStatus);
 
   // Normalise usage data
   const month    = thisMonth();
@@ -635,10 +627,7 @@ function initUpgrade(premiumStatus) {
   const upgradeSection = document.getElementById('section-upgrade');
   const manageSection  = document.getElementById('section-manage-sub');
 
-  // Normalise — accept plain string plan or full AccessStatus object
-  const isPremium = (typeof premiumStatus === 'object')
-    ? premiumStatus.hasAccess
-    : (premiumStatus === 'pro' || premiumStatus === 'unlimited' || premiumStatus === 'unlimited_paid');
+  const isPremium = window.Subscription.isUnlimited(premiumStatus);
 
   const isStripeSub = (typeof premiumStatus === 'object')
     ? premiumStatus.source === 'stripe'
@@ -730,9 +719,7 @@ function initVersion() {
 let _acct_referralLink = null;
 
 function initAccountZone(premiumStatus) {
-  const isPremium = (typeof premiumStatus === 'object')
-    ? premiumStatus.hasAccess
-    : false;
+  const isPremium = window.Subscription.isUnlimited(premiumStatus);
 
   // ── Plan state: hide upgrade card for paid users ─────────
   const promoPlan = document.querySelector('#account-monetize-zone .promo-plan');

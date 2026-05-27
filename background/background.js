@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════
-   LEAD EXTRACTOR — background.js (Service Worker)
+   LEAD EXCAVATOR — background.js (Service Worker)
    Handles:
    1. Open Side Panel when extension icon is clicked
    2. Detect tab navigation → notify side panel of new URL

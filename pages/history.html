@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>History — Lead Extractor</title>
+  <title>History — Lead Excavator</title>
   <!-- Apply saved theme instantly before paint to avoid flash -->
   <script>
     try {
@@ -224,34 +224,6 @@
     </div>
   </div>
 
-  <!-- Email type summary bars -->
-  <div class="type-summary-block" id="detail-summary-bar">
-    <div class="type-summary-row">
-      <span class="tsb-dot tsb-generic"></span>
-      <span class="tsb-label">Generic</span>
-      <div class="tsb-bar-wrap">
-        <div class="tsb-bar-fill tsb-fill-generic" id="tsb-fill-generic" style="width:0%"></div>
-      </div>
-      <span class="tsb-count" id="tsb-count-generic">0</span>
-    </div>
-    <div class="type-summary-row">
-      <span class="tsb-dot tsb-personal"></span>
-      <span class="tsb-label">Personal</span>
-      <div class="tsb-bar-wrap">
-        <div class="tsb-bar-fill tsb-fill-personal" id="tsb-fill-personal" style="width:0%"></div>
-      </div>
-      <span class="tsb-count" id="tsb-count-personal">0</span>
-    </div>
-    <div class="type-summary-row">
-      <span class="tsb-dot tsb-role"></span>
-      <span class="tsb-label">Role-based</span>
-      <div class="tsb-bar-wrap">
-        <div class="tsb-bar-fill tsb-fill-role" id="tsb-fill-role" style="width:0%"></div>
-      </div>
-      <span class="tsb-count" id="tsb-count-role">0</span>
-    </div>
-  </div>
-
   <!-- Filter tabs -->
   <div class="filter-tabs" id="detail-filter-tabs">
     <button class="ftab active" data-filter="all">All <span class="ftab-count" id="ftab-all">0</span></button>
@@ -259,25 +231,6 @@
     <button class="ftab" data-filter="invalid">Invalid <span class="ftab-count" id="ftab-invalid">0</span></button>
     <button class="ftab" data-filter="bounce">Bounce <span class="ftab-count" id="ftab-bounce">0</span></button>
     <button class="ftab ftab-dup" data-filter="duplicates" style="display:none">Dups <span class="ftab-count" id="ftab-dup">0</span></button>
-  </div>
-
-  <!-- Email type filters -->
-  <div class="type-filters" id="detail-type-filters">
-    <button class="type-btn" data-type="generic">
-      <span class="tdot t-generic"></span>
-      <span class="type-btn-label" id="tbtn-generic">0 Generic</span>
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </button>
-    <button class="type-btn" data-type="personal">
-      <span class="tdot t-personal"></span>
-      <span class="type-btn-label" id="tbtn-personal">0 Personal</span>
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </button>
-    <button class="type-btn" data-type="role-based">
-      <span class="tdot t-role"></span>
-      <span class="type-btn-label" id="tbtn-role">0 Role-based</span>
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
-    </button>
   </div>
 
   <!-- Select bar -->
@@ -412,6 +365,8 @@
 </div>
 
 
+<script src="../utils/config.js"></script>
+<script src="../utils/subscription.js"></script>
 <script src="../utils/exporter.js"></script>
 <script src="../utils/deduplicator.js"></script>
 <script src="history.js"></script>

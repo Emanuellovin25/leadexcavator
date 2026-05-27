@@ -26,29 +26,6 @@ const DEFAULT_BLACKLIST_DOMAINS = [
   'doe.com', 'sample.com', 'placeholder.com', 'fake.com', 'nomail.com'
 ];
 
-// Prefixes that make an email "generic"
-const GENERIC_PREFIXES = new Set([
-  'info', 'contact', 'office', 'hello', 'support', 'admin', 'mail',
-  'enquiries', 'enquiry', 'inquiry', 'general', 'team', 'webmaster',
-  'postmaster', 'hostmaster', 'no-reply', 'noreply', 'reply',
-  'help', 'helpdesk', 'service', 'customer', 'clientsupport',
-  'feedback', 'questions', 'ask', 'connect', 'getintouch'
-]);
-
-// Prefixes that make an email "role-based"
-const ROLE_PREFIXES = new Set([
-  'sales', 'hr', 'humanresources', 'ceo', 'cto', 'cfo', 'coo', 'cmo',
-  'marketing', 'pr', 'press', 'media', 'finance', 'legal', 'compliance',
-  'billing', 'accounts', 'invoice', 'invoices', 'accounting',
-  'jobs', 'careers', 'recruit', 'recruiting', 'recruitment', 'hiring',
-  'partnerships', 'partners', 'partner', 'business', 'procurement',
-  'security', 'privacy', 'dataprotection', 'gdpr',
-  'it', 'tech', 'developer', 'devops', 'api', 'technical',
-  'manager', 'director', 'vp', 'president', 'founder', 'owner',
-  'operations', 'ops', 'logistics', 'purchasing', 'orders',
-  'events', 'newsletter', 'membership', 'affiliate', 'affiliates'
-]);
-
 // Paths considered "relevant" for multi-page scraping
 const RELEVANT_PATHS = [
   '/contact', '/contacts', '/contact-us', '/contactus', '/contact_us',
@@ -1092,29 +1069,6 @@ class LeadExtractor {
 
 
   // ───────────────────────────────────────────────────────────
-  // EMAIL TYPE DETECTION
-  // ───────────────────────────────────────────────────────────
-  static detectEmailType(email) {
-    if (!email) return 'personal';
-    const prefix = email.split('@')[0].toLowerCase()
-      .replace(/[.\-_+\d]/g, ''); // strip punctuation + numbers
-
-    if (GENERIC_PREFIXES.has(prefix)) return 'generic';
-    // Partial-match generic (e.g. "info2", "support_team")
-    for (const g of GENERIC_PREFIXES) {
-      if (prefix.startsWith(g) || prefix.endsWith(g)) return 'generic';
-    }
-
-    if (ROLE_PREFIXES.has(prefix)) return 'role-based';
-    for (const r of ROLE_PREFIXES) {
-      if (prefix.startsWith(r) || prefix.endsWith(r)) return 'role-based';
-    }
-
-    return 'personal';
-  }
-
-
-  // ───────────────────────────────────────────────────────────
   // MULTI-PAGE DETECTION
   // ───────────────────────────────────────────────────────────
   static detectRelevantPages(doc, originUrl) {
@@ -1416,7 +1370,6 @@ class LeadExtractor {
 
     this._emails.set(clean, {
       email:              clean,
-      type:               LeadExtractor.detectEmailType(clean),
       source,
       sourceUrl:          this.sourceUrl,
       sourceType:         _mapSourceType(source),
@@ -2021,9 +1974,6 @@ class LeadExtractor {
       });
     });
     const phones = Array.from(this._phones.values());
-    const generic   = emails.filter(e => e.type === 'generic').length;
-    const roleBased = emails.filter(e => e.type === 'role-based').length;
-    const personal  = emails.filter(e => e.type === 'personal').length;
 
     return {
       emails,
@@ -2034,9 +1984,6 @@ class LeadExtractor {
       counts: {
         totalEmails: emails.length,
         totalPhones: phones.length,
-        generic,
-        roleBased,
-        personal
       }
     };
   }

@@ -133,6 +133,44 @@ window.Subscription = (() => {
     };
   }
 
+  /**
+   * Whether Unlimited features are active.
+   * Prefer AccessStatus from computeAccess/getStatus; also accepts raw storage
+   * map (le_plan keys) or legacy plain plan strings.
+   *
+   * @param {AccessStatus|Object|string|null} accessOrData
+   * @returns {boolean}
+   */
+  function isUnlimited(accessOrData) {
+    if (accessOrData == null) return false;
+    if (typeof accessOrData === 'object' && 'hasAccess' in accessOrData) {
+      return !!accessOrData.hasAccess;
+    }
+    if (typeof accessOrData === 'string') {
+      return (
+        accessOrData === 'pro' ||
+        accessOrData === 'unlimited' ||
+        accessOrData === 'unlimited_paid'
+      );
+    }
+    return computeAccess(accessOrData).hasAccess;
+  }
+
+  /**
+   * Local history retention window (days) for Free vs Unlimited.
+   * Reads HISTORY_*_DAYS from window.Config when available.
+   *
+   * @param {boolean} hasAccess  From AccessStatus.hasAccess
+   * @returns {number}
+   */
+  function getHistoryRetentionDays(hasAccess) {
+    const cfg = typeof window !== 'undefined' ? window.Config : null;
+    if (cfg) {
+      return hasAccess ? cfg.HISTORY_PAID_DAYS : cfg.HISTORY_FREE_DAYS;
+    }
+    return hasAccess ? 90 : 14;
+  }
+
   // ─── Async helpers ────────────────────────────────────
   /**
    * Read all subscription-related fields from storage and return
@@ -239,6 +277,10 @@ window.Subscription = (() => {
     STORAGE_KEYS,
     /** Pure sync function — call inside existing storage callbacks */
     computeAccess,
+    /** True when Unlimited features are active (AccessStatus, storage map, or legacy string) */
+    isUnlimited,
+    /** History retention days — Free vs Unlimited (uses Config.HISTORY_*_DAYS) */
+    getHistoryRetentionDays,
     /** Async — reads storage and returns full AccessStatus */
     getStatus,
     /** Async — quick boolean check */

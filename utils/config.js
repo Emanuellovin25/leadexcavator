@@ -15,7 +15,7 @@
      Your public landing page (used to build referral links).
 
    ── WHAT NOT TO CHANGE ────────────────────────────────────
-   FREE_MONTHLY_LIMIT, REFERRAL_BONUS_DAYS, STATS_CACHE_TTL_MS
+   Plan limits, pricing, REFERRAL_BONUS_DAYS, STATS_CACHE_TTL_MS
    are product constants shared between extension and backend.
    Change them here AND in the Edge Functions if needed.
 ═══════════════════════════════════════════════════════════ */
@@ -32,14 +32,38 @@ window.Config = Object.freeze({
   // ─── Required: Your website ────────────────────────────
   WEBSITE_URL:       'https://leadexcavator.com',
 
-  // ─── Product constants (keep in sync with Edge Functions) ─
-  FREE_MONTHLY_LIMIT:      999999,   // unlimited — no scan limit
-  FREE_SCAN_WEEK_LIMIT:    999999,   // unlimited — no scan limit
-  FREE_BULK_MONTH_LIMIT:   50,   // max bulk URLs processed per month (Free plan)
-  BULK_FREE_LIMIT:         50,   // URLs processed before paywall in bulk (kept for compat)
+  // ─── Free plan monthly quotas ───────────────────────────
+  FREE_SCAN_MONTH_LIMIT:     25,   // Scan Page (incl. multi-page crawl)
+  FREE_OUTREACH_MONTH_LIMIT: 25,   // Outreach Builder generations
+  FREE_GMAPS_MONTH_LIMIT:    25,   // Google Maps businesses saved
+  FREE_BULK_MONTH_LIMIT:     10,   // Bulk CSV URLs processed
+  FREE_CSV_EXPORT_LIMIT:     25,   // Max rows per CSV export (Free)
+
+  // ─── Backward-compat aliases (prefer FREE_* keys above) ─
+  UNLIMITED_SENTINEL:    999999,   // sentinel = no practical cap (Unlimited plan)
+  FREE_MONTHLY_LIMIT:        25,   // alias → FREE_SCAN_MONTH_LIMIT
+  FREE_SCAN_WEEK_LIMIT:      25,   // legacy weekly key → monthly scan limit
+  BULK_FREE_LIMIT:           10,   // alias → FREE_BULK_MONTH_LIMIT
+
   REFERRAL_BONUS_DAYS: 14,    // days granted per successful referral
   REFERRAL_MAX_REWARDS: 10,   // max referral rewards per account
   STATS_CACHE_TTL_MS:  60 * 1000,  // 1-minute local stats cache
+
+  // ─── History retention ───────────────────────────────────
+  HISTORY_FREE_DAYS:  14,   // Free plan local history window
+  HISTORY_PAID_DAYS:  90,   // Unlimited plan (revisit in quota tasks if needed)
+
+  // ─── ZeroBounce (Unlimited / paid only) ─────────────────
+  EMAIL_VERIF_FREE_LIMIT:    50,   // legacy Free cap — reworked in quota tasks
+  EMAIL_VERIF_PAID_LIMIT:   250,   // included verifications per 30 days
+  EMAIL_VERIF_TOPUP_CREDITS: 500, // credits per Stripe top-up
+
+  // ─── PRO & early-adopter pricing (USD) ─────────────────
+  PRO_MONTHLY_PRICE:              19.99,
+  PRO_YEARLY_PRICE:              149,
+  EARLY_ADOPTER_MONTHLY_PRICE:     9.99,
+  EARLY_ADOPTER_LIFETIME_PRICE:     97,
+  EARLY_ADOPTER_PAID_USER_CAP:     250,
 
   // ─── Derived helpers (read-only computed props) ────────
   get UPGRADE_URL()  { return this.WEBSITE_URL + '/upgrade'; },
@@ -66,13 +90,30 @@ window.Config = Object.freeze({
     return this.SUPABASE_URL + '/functions/v1/export-verifications';
   },
 
-  // ─── Plan pricing (shown in upgrade button) ────────────
-  PLAN_PRICE:               '$9.99/mo',
-  EMAIL_VERIF_FREE_LIMIT:    50,
-  EMAIL_VERIF_PAID_LIMIT:    250,   // 250/lună pentru planuri plătite (+ topup)
-  EMAIL_VERIF_TOPUP_CREDITS: 500,   // credite per top-up ($5.99)
-  HISTORY_FREE_DAYS:          7,
-  HISTORY_PAID_DAYS:         90,
+  get PRO_MONTHLY_PRICE_LABEL() {
+    return '$' + this.PRO_MONTHLY_PRICE.toFixed(2) + '/mo';
+  },
+  get PRO_YEARLY_PRICE_LABEL() {
+    return '$' + this.PRO_YEARLY_PRICE + '/yr';
+  },
+  get EARLY_ADOPTER_MONTHLY_PRICE_LABEL() {
+    return '$' + this.EARLY_ADOPTER_MONTHLY_PRICE.toFixed(2) + '/mo';
+  },
+  get EARLY_ADOPTER_LIFETIME_PRICE_LABEL() {
+    return '$' + this.EARLY_ADOPTER_LIFETIME_PRICE;
+  },
+  /** Annual savings vs 12× monthly PRO ($19.99 × 12 − $149 ≈ $90.88, ~38%). */
+  get PRO_YEARLY_SAVINGS_AMOUNT() {
+    return Math.round((this.PRO_MONTHLY_PRICE * 12 - this.PRO_YEARLY_PRICE) * 100) / 100;
+  },
+  get PRO_YEARLY_SAVINGS_PERCENT() {
+    const fullYear = this.PRO_MONTHLY_PRICE * 12;
+    return fullYear > 0
+      ? Math.round((1 - this.PRO_YEARLY_PRICE / fullYear) * 100)
+      : 0;
+  },
+  /** Default upgrade label — PRO monthly (early-adopter UI uses EARLY_ADOPTER_*). */
+  get PLAN_PRICE() { return this.PRO_MONTHLY_PRICE_LABEL; },
 
   // ─── Runtime check: is the extension configured? ──────
   get isConfigured() {

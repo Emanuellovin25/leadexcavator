@@ -68,12 +68,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ─── Load + aggregate ─────────────────────────────────────
 async function loadAndRender() {
-  const data = await storageGet(['le_history', 'le_plan', 'le_plan_expires', 'le_exports_count']);
+  const data = await storageGet([
+    ...window.Subscription.STORAGE_KEYS,
+    'le_history',
+    'le_exports_count',
+  ]);
 
-  // Plan badge
-  const plan      = data.le_plan || 'free';
-  const isPremium = plan === 'unlimited_paid' ||
-    (plan === 'unlimited' && data.le_plan_expires && new Date(data.le_plan_expires) > new Date());
+  // Plan badge — Subscription.computeAccess (Stripe + referral + grace)
+  const isPremium = window.Subscription.isUnlimited(
+    window.Subscription.computeAccess(data)
+  );
   const badge = document.getElementById('plan-badge');
   if (badge) {
     badge.textContent = isPremium ? 'Pro' : 'Free';
@@ -97,7 +101,6 @@ async function loadAndRender() {
   renderKPIs(agg);
   renderActivityChart(sessions);
   renderVerifDonut(agg.verif);
-  renderTypesDonut(agg.types);
   renderTopDomains(agg.domains);
 
   // Update activity title
@@ -113,7 +116,6 @@ async function loadAndRender() {
 function aggregate(sessions) {
   let totalLeads = 0, emails = 0, phones = 0, scans = 0, emptyScans = 0;
   const verif  = { valid: 0, invalid: 0, bounce: 0, unverified: 0 };
-  const types  = { generic: 0, personal: 0, role: 0 };
   const domains = {};
 
   for (const s of sessions) {
@@ -130,10 +132,6 @@ function aggregate(sessions) {
       // Verification
       const vs = c.verificationStatus || 'unverified';
       if (vs in verif) verif[vs]++;
-
-      // Email type
-      const et = c.emailType || 'generic';
-      if (et in types) types[et]++;
     }
 
     // Session-level stats (fallback if contacts list is incomplete)
@@ -165,7 +163,7 @@ function aggregate(sessions) {
     ? (totalLeads / (scans - emptyScans)).toFixed(1)
     : '—';
 
-  return { totalLeads, emails, phones, scans, emptyScans, successRate, avgPerScan, verif, types, domains };
+  return { totalLeads, emails, phones, scans, emptyScans, successRate, avgPerScan, verif, domains };
 }
 
 function extractDomain(url) {
@@ -245,21 +243,6 @@ function renderVerifDonut(verif) {
 
   drawDonut(canvas, segs, 140);
   renderLegend('legend-verif', segs);
-}
-
-// ─── Email types donut ────────────────────────────────────
-function renderTypesDonut(types) {
-  const canvas = document.getElementById('chart-types');
-  if (!canvas) return;
-
-  const segs = [
-    { label: 'Generic',  value: types.generic,  color: '#3B82F6' },
-    { label: 'Role',     value: types.role,     color: '#F97316' },
-    { label: 'Personal', value: types.personal, color: '#A855F7' },
-  ];
-
-  drawDonut(canvas, segs, 140);
-  renderLegend('legend-types', segs);
 }
 
 // ─── Legend ───────────────────────────────────────────────

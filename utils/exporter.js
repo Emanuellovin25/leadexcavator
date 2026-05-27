@@ -22,7 +22,6 @@
    Exporter.extractCompany(url)                       → string
    Exporter.mapVerificationStatus(status)             → string
    Exporter.mapFeedbackStatus(feedbackLabel)          → string
-   Exporter.mapEmailType(type)                        → string
    Exporter.parseSpreadsheetId(input)                 → string|null
 ═══════════════════════════════════════════════════════════ */
 
@@ -169,16 +168,6 @@
       'did not send':          'DidNotSend',
     };
     return map[(feedbackLabel || '').toLowerCase()] || 'None';
-  }
-
-  /** Map internal email type to export label. */
-  function mapEmailType(type) {
-    const map = {
-      generic:      'Generic',
-      personal:     'Personal',
-      'role-based': 'Role-based',
-    };
-    return map[(type || '').toLowerCase()] || 'Personal';
   }
 
 
@@ -1029,7 +1018,6 @@
     extractCompany,
     mapVerificationStatus,
     mapFeedbackStatus,
-    mapEmailType,
     parseSpreadsheetId,
   };
 

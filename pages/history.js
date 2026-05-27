@@ -31,7 +31,7 @@
    ──────────────────────────────────────────────────────────
    {
      email, phone, sourceUrl, sourceType,
-     emailType, verificationStatus, feedbackStatus, dateExtracted
+     verificationStatus, feedbackStatus, dateExtracted
    }
 ═══════════════════════════════════════════════════════════ */
 
@@ -42,8 +42,6 @@
 const HISTORY_KEY        = 'le_history';
 const LEAD_META_KEY      = 'le_lead_meta';
 const MAX_SESSIONS       = 500;
-const HISTORY_FREE_DAYS  = 7;
-const HISTORY_PAID_DAYS  = 90;
 
 const PRESET_TAGS = [
   { label: 'Hot',           color: '#EF4444', bg: 'rgba(239,68,68,0.12)',    border: 'rgba(239,68,68,0.25)' },
@@ -251,16 +249,6 @@ function statusDotClass(vs) {
   return map[(vs||'').toLowerCase()] || 's-grey';
 }
 
-function tagClass(type) {
-  const map = { generic: 'tag-generic', personal: 'tag-personal', 'role-based': 'tag-role' };
-  return map[(type||'').toLowerCase()] || 'tag-generic';
-}
-
-function tagLabel(type) {
-  const map = { generic: 'Generic', personal: 'Personal', 'role-based': 'Role-based' };
-  return map[(type||'').toLowerCase()] || 'Generic';
-}
-
 function srcIconClass(sourceType) {
   if (!sourceType) return '';
   const st = sourceType.toLowerCase();
@@ -278,7 +266,6 @@ let _allSessions    = [];   // full loaded list
 let _currentSession = null; // session open in detail view
 let _searchQuery    = '';   // current search string
 let _statusFilter   = 'all';     // all|valid|invalid|bounce
-let _activeTypeFilters = new Set(); // generic|personal|role-based
 
 /* Debounce timer for search */
 let _searchTimer = null;
@@ -401,25 +388,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Determine history retention based on plan
-  const _planData  = await new Promise(r => chrome.storage.local.get(['le_plan', 'le_plan_expires', 'le_subscription_status', 'le_subscription_ends_at'], r));
-  const _isPremium = (() => {
-    const plan    = _planData.le_plan || 'free';
-    const now     = new Date();
-    if (plan === 'unlimited_paid') {
-      // Check if a canceled subscription has already expired
-      const status  = _planData.le_subscription_status;
-      const endsAt  = _planData.le_subscription_ends_at;
-      if (status === 'canceled' && endsAt && new Date(endsAt) < now) return false;
-      return true;
-    }
-    if (plan === 'unlimited') {
-      const exp = _planData.le_plan_expires;
-      return exp ? new Date(exp) > now : false;
-    }
-    return false;
-  })();
-  const _maxDays   = _isPremium ? HISTORY_PAID_DAYS : HISTORY_FREE_DAYS;
+  // Determine history retention — single source: Subscription + Config
+  const _planData = await new Promise(r =>
+    chrome.storage.local.get(window.Subscription.STORAGE_KEYS, r)
+  );
+  const { hasAccess: _isPremium } = window.Subscription.computeAccess(_planData);
+  const _maxDays = window.Subscription.getHistoryRetentionDays(_isPremium);
 
   // Pre-load lead meta
   await _loadLeadMeta();
@@ -894,9 +868,8 @@ function bindListEvents() {
 ═══════════════════════════════════════════════════════════ */
 
 function openDetailView(session) {
-  _currentSession    = session;
-  _statusFilter      = 'all';
-  _activeTypeFilters = new Set();
+  _currentSession = session;
+  _statusFilter   = 'all';
 
   // Switch view
   document.getElementById('hview-list').classList.remove('active');
@@ -909,29 +882,8 @@ function openDetailView(session) {
   // Scroll to top
   window.scrollTo(0, 0);
 
-  // Email type counts
-  const contacts     = session.contacts || [];
-  const genericCount  = contacts.filter(c => (c.emailType||'').toLowerCase() === 'generic').length;
-  const personalCount = contacts.filter(c => (c.emailType||'').toLowerCase() === 'personal').length;
-  const roleCount     = contacts.filter(c => (c.emailType||'').toLowerCase() === 'role-based').length;
-  const total         = contacts.length;
-
-  // Type summary bars (replaces valid/invalid/bounce bar)
-  const maxBar = Math.max(genericCount, personalCount, roleCount, 1);
-  const _setPct = (id, count) => {
-    const el = document.getElementById(id);
-    if (el) el.style.width = Math.round((count / maxBar) * 100) + '%';
-  };
-  const _setCount = (id, count) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = count;
-  };
-  _setPct('tsb-fill-generic',  genericCount);
-  _setPct('tsb-fill-personal', personalCount);
-  _setPct('tsb-fill-role',     roleCount);
-  _setCount('tsb-count-generic',  genericCount);
-  _setCount('tsb-count-personal', personalCount);
-  _setCount('tsb-count-role',     roleCount);
+  const contacts = session.contacts || [];
+  const total    = contacts.length;
 
   // Filter tabs counts
   const stats    = session.stats || HistoryStorage.computeStats(session.contacts);
@@ -950,14 +902,6 @@ function openDetailView(session) {
   document.querySelectorAll('#detail-filter-tabs .ftab').forEach(t =>
     t.classList.toggle('active', t.dataset.filter === 'all')
   );
-  document.querySelectorAll('#detail-type-filters .type-btn').forEach(b =>
-    b.classList.remove('active')
-  );
-
-  // Email type button labels (below the bars, in the filter row)
-  document.getElementById('tbtn-generic').textContent  = `${genericCount} Generic`;
-  document.getElementById('tbtn-personal').textContent = `${personalCount} Personal`;
-  document.getElementById('tbtn-role').textContent     = `${roleCount} Role-based`;
 
   renderContactRows();
 }
@@ -979,11 +923,6 @@ function renderContactRows() {
       // Status filter
       const vs = (c.verificationStatus || 'unverified').toLowerCase();
       if (_statusFilter !== vs) return false;
-    }
-    // Type filters
-    if (_activeTypeFilters.size > 0) {
-      const et = (c.emailType || 'generic').toLowerCase();
-      if (!_activeTypeFilters.has(et)) return false;
     }
     return true;
   });
@@ -1009,7 +948,6 @@ function buildContactRow(contact) {
   if (isBad)              row.classList.add('row-bad-bg');
   if (contact.isDuplicate) row.classList.add('row-duplicate');
 
-  const emailType  = (contact.emailType || 'generic').toLowerCase();
   const srcType    = contact.sourceType || 'Website';
   const company    = extractCompanyFromUrl(contact.sourceUrl);
   const srcCls     = srcIconClass(srcType);
@@ -1054,7 +992,6 @@ function buildContactRow(contact) {
       ${socialHtml}
       <div class="row-lead-tags"></div>
     </div>
-    <span class="rtag ${tagClass(emailType)}">${tagLabel(emailType)}</span>
     <span class="src-icon ${srcCls}" title="${escapeHtml(srcType)}">
       ${srcType.toLowerCase() === 'pdf' ? svgPdfIcon() : svgWebIcon()}
     </span>
@@ -1391,21 +1328,6 @@ function bindDetailEvents() {
     });
   });
 
-  // Email type filters (toggle)
-  document.querySelectorAll('#detail-type-filters .type-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const type = btn.dataset.type;
-      if (_activeTypeFilters.has(type)) {
-        _activeTypeFilters.delete(type);
-        btn.classList.remove('active');
-      } else {
-        _activeTypeFilters.add(type);
-        btn.classList.add('active');
-      }
-      renderContactRows();
-    });
-  });
-
   // Select All
   document.getElementById('btn-select-all-detail')?.addEventListener('click', () => {
     document.querySelectorAll('#detail-contacts .row-check input').forEach(cb => {
@@ -1462,7 +1384,6 @@ function getExportContacts() {
     phone:               c.phone       || '',
     sourceUrl:           c.sourceUrl   || '',
     sourceType:          c.sourceType  || 'Website',
-    type:                c.emailType   || 'generic',
     verificationStatus:  c.verificationStatus || 'unverified',
     feedbackStatus:      c.feedbackStatus     || '',
     dateExtracted:       c.dateExtracted      || '',
@@ -1535,10 +1456,10 @@ function bindModalEvents() {
 
 /* Fallback CSV when Exporter is unavailable */
 function _fallbackCsvDownload(emailContacts, phoneContacts) {
-  const headers = ['Email','Phone','Company','Source URL','Source Type','Email Type','Status','Feedback','Date'];
+  const headers = ['Email','Phone','Company','Source URL','Source Type','Status','Feedback','Date'];
   const rows    = emailContacts.map(c => [
     c.email, c.phone, _extractCompany(c.sourceUrl),
-    c.sourceUrl, c.sourceType, c.type,
+    c.sourceUrl, c.sourceType,
     c.verificationStatus, c.feedbackStatus, c.dateExtracted,
   ]);
   const csv  = [headers, ...rows].map(r => r.map(_csvCell).join(',')).join('\r\n');

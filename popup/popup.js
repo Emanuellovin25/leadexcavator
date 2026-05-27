@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════
-   LEAD EXTRACTOR — popup.js  (Side Panel)
+   LEAD EXCAVATOR — popup.js  (Side Panel)
    - UI navigation, modals, filter tabs, copy
    - Email verification via ZeroBounce + feedback loop
    - PAGE_CHANGED listener: auto-detects current site
@@ -428,14 +428,14 @@ function _handleCsvFile(file) {
   _storageGet(_subKeys, data => {
     const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
     const month     = _getCurrentMonth();
-    let   count     = data.le_bulk_month === month
+    const count     = data.le_bulk_month === month
       ? parseInt(data.le_bulk_urls || 0, 10)
       : 0;
 
     // Block free users who have hit the monthly bulk URL cap
     if (!unlimited && count >= FREE_BULK_MONTH_LIMIT) {
       showErrorToast('Monthly limit reached — ' + count + ' / ' + FREE_BULK_MONTH_LIMIT + ' URLs used');
-      applyLimitLockout(true);
+      applyBulkLimitLockout(true);
       return;
     }
 
@@ -479,7 +479,7 @@ function _handleCsvFile(file) {
         return true;
       });
 
-      let allUrls = lines;
+      const allUrls = lines;
 
       if (!allUrls.length) {
         showErrorToast('No valid URLs found in CSV');
@@ -699,7 +699,6 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
         _newContacts.push({
           email: e.email || '', phone: '',
           sourceUrl: rawUrl, sourceType: 'Website',
-          emailType: e.type || 'generic',
           verificationStatus: 'unverified', feedbackStatus: '',
           dateExtracted: _progressDateStr,
           socialLinks: bulkSocialLinks,
@@ -708,7 +707,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
       (r.phones || []).forEach(function(p) {
         _newContacts.push({
           email: '', phone: p.phone || p,
-          sourceUrl: rawUrl, sourceType: 'Website', emailType: '',
+          sourceUrl: rawUrl, sourceType: 'Website',
           verificationStatus: 'unverified', feedbackStatus: '',
           dateExtracted: _progressDateStr,
           socialLinks: bulkSocialLinks,
@@ -1007,7 +1006,7 @@ function _csvUpdateCardDone(url, result) {
 
   if (hasContacts) {
     const newCard = _buildContactCard({
-      emails:        emails.map(function(e) { return { email: e.email, type: e.type || 'generic' }; }),
+      emails:        emails.map(function(e) { return { email: e.email }; }),
       phones:        phones.map(function(p) { return typeof p === 'object' ? (p.phone || '') : p; }),
       socialLinks:   result.socialLinks || [],
       businessName:  _hostnameFromUrl(url),
@@ -1096,7 +1095,7 @@ function _csvBuildAllResultCards(urls, resultsMap) {
     let card;
     if (hasContacts) {
       card = _buildContactCard({
-        emails:        emails.map(function(e) { return { email: e.email, type: e.type || 'generic' }; }),
+        emails:        emails.map(function(e) { return { email: e.email }; }),
         phones:        phones.map(function(p) { return typeof p === 'object' ? (p.phone || '') : p; }),
         socialLinks:   result ? (result.socialLinks || []) : [],
         businessName:  _hostnameFromUrl(url),
@@ -1138,7 +1137,6 @@ function _csvBuildNoContactCard(url, result) {
   el.dataset.emails       = '';
   el.dataset.phones       = '';
   el.dataset.businessName = domain;
-  el.dataset.emailType    = '';
   el.dataset.sourceType   = 'Website';
   el.dataset.dateExtracted = new Date().toISOString();
 
@@ -1200,7 +1198,7 @@ document.getElementById('btn-partial-export')?.addEventListener('click', functio
     .filter(function(c) { return c.email; })
     .map(function(c) {
       return {
-        email: c.email, type: c.emailType || 'generic',
+        email: c.email,
         businessName: '', sourceUrl: c.sourceUrl,
         sourceType: 'Website', verificationStatus: c.verificationStatus,
         feedbackStatus: null, dateExtracted: c.dateExtracted,
@@ -1493,15 +1491,16 @@ function finishOnboarding() {
 }
 
 
-// ─── CSV Upload Quota (Free Plan only) ────────────────────
+// ─── Plan quotas (Free Plan only) ─────────────────────────
 //
-//  Free Plan  : 3 CSV uploads / calendar month, paywall after 5 URLs
-//  Unlimited  : no limits whatsoever (plan === 'pro' || plan === 'unlimited' || 'trial')
-//  Scan Page  : ALWAYS unlimited — never counted, never locked
+//  Scan Page  : FREE_SCAN_MONTH_LIMIT scans / calendar month (page crawl included)
+//  Outreach   : FREE_OUTREACH_MONTH_LIMIT generations / calendar month
+//  Bulk CSV   : FREE_BULK_MONTH_LIMIT URLs / calendar month
+//  Unlimited  : Subscription.computeAccess(data).hasAccess (Stripe + referral)
 
-const FREE_BULK_MONTH_LIMIT  = window.Config?.FREE_BULK_MONTH_LIMIT  ?? 50;
-const FREE_SCAN_WEEK_LIMIT   = window.Config?.FREE_SCAN_WEEK_LIMIT   ?? 20;
-const FREE_MONTHLY_LIMIT     = window.Config?.FREE_MONTHLY_LIMIT     ?? 10;
+const FREE_BULK_MONTH_LIMIT     = window.Config?.FREE_BULK_MONTH_LIMIT     ?? 10;
+const FREE_SCAN_MONTH_LIMIT     = window.Config?.FREE_SCAN_MONTH_LIMIT     ?? 25;
+const FREE_OUTREACH_MONTH_LIMIT = window.Config?.FREE_OUTREACH_MONTH_LIMIT ?? 25;
 const BULK_FREE_LIMIT = FREE_BULK_MONTH_LIMIT; // compat alias
 const PAYMENT_URL    = 'https://leadexcavator.com/upgrade'; // fallback if Stripe not configured
 
@@ -1644,7 +1643,256 @@ function initCsvQuota() {
     }
 
     _updateCsvQuotaBar(used, unlimited);
-    applyLimitLockout(!unlimited && used >= FREE_BULK_MONTH_LIMIT);
+    applyBulkLimitLockout(!unlimited && used >= FREE_BULK_MONTH_LIMIT);
+  });
+}
+
+/**
+ * Initialise page-scan quota on startup.
+ * Tracks total Scan Page runs per calendar month (Free = 25/month).
+ * Resets counter at the start of a new calendar month.
+ */
+function initScanQuota() {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_scan_count', 'le_scan_month']), data => {
+    const status    = window.Subscription.computeAccess(data);
+    const unlimited = status.hasAccess;
+    const month     = _getCurrentMonth();
+    let   used      = parseInt(data.le_scan_count || 0, 10);
+
+    if (data.le_scan_month !== month) {
+      used = 0;
+      _storageSet({ le_scan_count: 0, le_scan_month: month });
+    }
+
+    _updateScanQuotaBar(used, unlimited);
+    applyScanLimitLockout(!unlimited && used >= FREE_SCAN_MONTH_LIMIT);
+  });
+}
+
+/** Render / refresh the scan quota bar on the main screen. */
+function _updateScanQuotaBar(used, unlimited) {
+  const bar = document.getElementById('scan-quota-bar');
+  if (!bar) return;
+
+  if (unlimited) {
+    bar.style.display = 'none';
+    const desc = document.getElementById('scan-action-desc');
+    if (desc) desc.textContent = 'Crawl full site — emails, phones & socials';
+    const overlay = document.getElementById('scan-limit-overlay');
+    if (overlay) overlay.classList.remove('visible');
+    return;
+  }
+
+  bar.style.display = '';
+
+  const usedEl  = document.getElementById('scan-quota-used');
+  const totalEl = document.getElementById('scan-quota-total');
+  const fill    = document.getElementById('scan-quota-fill');
+  const limitEl = document.getElementById('scan-limit-total');
+  const capped  = Math.min(used, FREE_SCAN_MONTH_LIMIT);
+  const pct     = (capped / FREE_SCAN_MONTH_LIMIT) * 100;
+
+  if (usedEl)  usedEl.textContent  = capped;
+  if (totalEl) totalEl.textContent = FREE_SCAN_MONTH_LIMIT;
+  if (limitEl) limitEl.textContent = FREE_SCAN_MONTH_LIMIT;
+  if (fill) {
+    fill.style.width      = `${Math.min(pct, 100)}%`;
+    fill.style.background = pct >= 100 ? 'var(--accent)'
+                          : pct >= 70  ? 'var(--yellow)'
+                          :              'var(--green)';
+  }
+
+  const left = Math.max(0, FREE_SCAN_MONTH_LIMIT - capped);
+  const desc = document.getElementById('scan-action-desc');
+  if (desc) {
+    desc.textContent = left > 0
+      ? `${left} scan${left !== 1 ? 's' : ''} left this month · full-site crawl included`
+      : 'Monthly scan limit reached — upgrade for unlimited';
+  }
+
+  const overlay = document.getElementById('scan-limit-overlay');
+  if (overlay) overlay.classList.toggle('visible', capped >= FREE_SCAN_MONTH_LIMIT);
+}
+
+/**
+ * Check scan quota and consume one scan if allowed.
+ * Unlimited users: always allowed, no storage write.
+ *
+ * @param {function(boolean): void} cb  Called with true if scan may proceed
+ */
+function _checkAndConsumeScanQuota(cb) {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_scan_count', 'le_scan_month']), data => {
+    const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+    if (unlimited) { if (cb) cb(true); return; }
+
+    const month = _getCurrentMonth();
+    let used    = data.le_scan_month === month
+      ? parseInt(data.le_scan_count || 0, 10)
+      : 0;
+
+    if (used >= FREE_SCAN_MONTH_LIMIT) {
+      _showScanLimitPrompt(used);
+      applyScanLimitLockout(true);
+      if (cb) cb(false);
+      return;
+    }
+
+    used += 1;
+    _storageSet({ le_scan_count: used, le_scan_month: month }, () => {
+      _updateScanQuotaBar(used, false);
+      applyScanLimitLockout(used >= FREE_SCAN_MONTH_LIMIT);
+      if (cb) cb(true);
+    });
+  });
+}
+
+/** Upgrade prompt when Free scan quota is exhausted. */
+function _showScanLimitPrompt(used) {
+  const capped = Math.min(used, FREE_SCAN_MONTH_LIMIT);
+  showErrorToast(`Monthly scan limit reached — ${capped} / ${FREE_SCAN_MONTH_LIMIT} used`);
+  const overlay = document.getElementById('scan-limit-overlay');
+  if (overlay) overlay.classList.add('visible');
+}
+
+/**
+ * Lock / unlock Scan Page entry points when monthly quota is exhausted.
+ */
+function applyScanLimitLockout(lock) {
+  ['btn-manual', 'btn-new-scan', 'btn-scan-refresh'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.disabled = lock;
+    btn.classList.toggle('btn-disabled', lock);
+    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  });
+}
+
+/**
+ * Initialise outreach generation quota on startup.
+ * Tracks total Outreach Builder runs per calendar month (Free = 25/month).
+ */
+function initOutreachQuota() {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_outreach_count', 'le_outreach_month']), data => {
+    const status    = window.Subscription.computeAccess(data);
+    const unlimited = status.hasAccess;
+    const month     = _getCurrentMonth();
+    let   used      = parseInt(data.le_outreach_count || 0, 10);
+
+    if (data.le_outreach_month !== month) {
+      used = 0;
+      _storageSet({ le_outreach_count: 0, le_outreach_month: month });
+    }
+
+    _updateOutreachQuotaBar(used, unlimited);
+    applyOutreachLimitLockout(!unlimited && used >= FREE_OUTREACH_MONTH_LIMIT);
+  });
+}
+
+/** Render / refresh outreach quota bars (main screen + outreach screen). */
+function _updateOutreachQuotaBar(used, unlimited) {
+  const capped = Math.min(used, FREE_OUTREACH_MONTH_LIMIT);
+  const pct    = (capped / FREE_OUTREACH_MONTH_LIMIT) * 100;
+  const left   = Math.max(0, FREE_OUTREACH_MONTH_LIMIT - capped);
+  const atLimit = capped >= FREE_OUTREACH_MONTH_LIMIT;
+
+  const fillColor = pct >= 100 ? 'var(--accent)'
+                  : pct >= 70  ? 'var(--yellow)'
+                  :              'var(--green)';
+
+  // ── Main screen quota bar ────────────────────────────────
+  const mainBar = document.getElementById('outreach-quota-bar');
+  if (mainBar) mainBar.style.display = unlimited ? 'none' : '';
+
+  const mainUsed  = document.getElementById('outreach-quota-used');
+  const mainTotal = document.getElementById('outreach-quota-total');
+  const mainFill  = document.getElementById('outreach-quota-fill');
+  if (mainUsed)  mainUsed.textContent  = capped;
+  if (mainTotal) mainTotal.textContent = FREE_OUTREACH_MONTH_LIMIT;
+  if (mainFill) {
+    mainFill.style.width      = `${Math.min(pct, 100)}%`;
+    mainFill.style.background = fillColor;
+  }
+
+  const mainDesc = document.getElementById('outreach-action-desc');
+  if (mainDesc) {
+    mainDesc.textContent = unlimited
+      ? 'Generate cold outreach from scan results'
+      : left > 0
+        ? `${left} generation${left !== 1 ? 's' : ''} left this month`
+        : 'Monthly generation limit reached — upgrade for unlimited';
+  }
+
+  // ── Outreach screen quota bar ────────────────────────────
+  const screenBar = document.getElementById('outreach-screen-quota-bar');
+  if (screenBar) screenBar.style.display = unlimited ? 'none' : '';
+
+  const screenUsed  = document.getElementById('outreach-screen-quota-used');
+  const screenTotal = document.getElementById('outreach-screen-quota-total');
+  const screenFill  = document.getElementById('outreach-screen-quota-fill');
+  if (screenUsed)  screenUsed.textContent  = capped;
+  if (screenTotal) screenTotal.textContent = FREE_OUTREACH_MONTH_LIMIT;
+  if (screenFill) {
+    screenFill.style.width      = `${Math.min(pct, 100)}%`;
+    screenFill.style.background = fillColor;
+  }
+
+  const limitTotalEls = document.querySelectorAll('#outreach-limit-total');
+  limitTotalEls.forEach(el => { el.textContent = FREE_OUTREACH_MONTH_LIMIT; });
+
+  const overlay = document.getElementById('outreach-limit-overlay');
+  if (overlay) overlay.classList.toggle('visible', !unlimited && atLimit);
+}
+
+/**
+ * Check outreach quota and consume one generation if allowed.
+ * Unlimited users: always allowed, no storage write.
+ *
+ * @param {function(boolean): void} cb  Called with true if generation may proceed
+ */
+function _checkAndConsumeOutreachQuota(cb) {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_outreach_count', 'le_outreach_month']), data => {
+    const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+    if (unlimited) { if (cb) cb(true); return; }
+
+    const month = _getCurrentMonth();
+    let used    = data.le_outreach_month === month
+      ? parseInt(data.le_outreach_count || 0, 10)
+      : 0;
+
+    if (used >= FREE_OUTREACH_MONTH_LIMIT) {
+      _showOutreachLimitPrompt(used);
+      applyOutreachLimitLockout(true);
+      if (cb) cb(false);
+      return;
+    }
+
+    used += 1;
+    _storageSet({ le_outreach_count: used, le_outreach_month: month }, () => {
+      _updateOutreachQuotaBar(used, false);
+      applyOutreachLimitLockout(used >= FREE_OUTREACH_MONTH_LIMIT);
+      if (cb) cb(true);
+    });
+  });
+}
+
+/** Upgrade prompt when Free outreach quota is exhausted. */
+function _showOutreachLimitPrompt(used) {
+  const capped = Math.min(used, FREE_OUTREACH_MONTH_LIMIT);
+  showErrorToast(`Monthly generation limit reached — ${capped} / ${FREE_OUTREACH_MONTH_LIMIT} used`);
+  const overlay = document.getElementById('outreach-limit-overlay');
+  if (overlay) overlay.classList.add('visible');
+}
+
+/**
+ * Lock / unlock Outreach Builder generate buttons when monthly quota is exhausted.
+ */
+function applyOutreachLimitLockout(lock) {
+  ['btn-outreach-generate', 'btn-outreach-regen-bottom', 'btn-outreach-regenerate'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.disabled = lock;
+    btn.classList.toggle('btn-disabled', lock);
+    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
   });
 }
 
@@ -1698,7 +1946,7 @@ function _incrementBulkUrlUsage(n, cb) {
     count = Math.min(count + n, FREE_BULK_MONTH_LIMIT);
     _storageSet({ le_bulk_urls: count, le_bulk_month: month }, () => {
       _updateCsvQuotaBar(count, false);
-      applyLimitLockout(count >= FREE_BULK_MONTH_LIMIT);
+      applyBulkLimitLockout(count >= FREE_BULK_MONTH_LIMIT);
       if (cb) cb(count < FREE_BULK_MONTH_LIMIT);
     });
   });
@@ -1706,9 +1954,8 @@ function _incrementBulkUrlUsage(n, cb) {
 
 /**
  * Lock / unlock the Upload CSV button.
- * NOTE: Scan Page (btn-manual) is always unlimited — it is never touched here.
  */
-function applyLimitLockout(lock) {
+function applyBulkLimitLockout(lock) {
   const btnCsv = document.getElementById('btn-csv');
   if (!btnCsv) return;
   btnCsv.disabled = lock;
@@ -1731,7 +1978,7 @@ function applyLimitLockout(lock) {
  * @param {boolean} loading
  */
 function _setUpgradeBtnsLoading(loading) {
-  const ids = ['btn-upgrade-pro', 'btn-csv-upgrade', 'btn-limit-upgrade', 'btn-header-upgrade'];
+  const ids = ['btn-upgrade-pro', 'btn-csv-upgrade', 'btn-limit-upgrade', 'btn-outreach-limit-upgrade', 'btn-header-upgrade'];
   ids.forEach(id => {
     const btn = document.getElementById(id);
     if (!btn) return;
@@ -1795,6 +2042,7 @@ function _openTab(url) {
 
 document.getElementById('btn-csv-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-limit-upgrade')?.addEventListener('click', openStripeCheckout);
+document.getElementById('btn-outreach-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-upgrade-pro')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-header-upgrade')?.addEventListener('click', openStripeCheckout);
 
@@ -2127,7 +2375,7 @@ let _ss_phones = 0;
 let _ss_scores = [];              // lead scores across append sessions
 
 // ── Already-scanned index (hostname → ISO date string) ───
-let _scanHistoryHosts    = new Map();
+const _scanHistoryHosts    = new Map();
 let _histAllSelected        = false;
 let _exportContactsOverride = null; // when set, export handlers use this instead of DOM cards
 let _histAllEntries         = [];   // full loaded history for live search
@@ -2156,7 +2404,6 @@ function _saveToHistory(entry) {
       phone:              '',
       sourceUrl:          entry.url || '',
       sourceType:         'Website',
-      emailType:          e.type || 'generic',
       verificationStatus: 'unverified',
       feedbackStatus:     '',
       dateExtracted:      now,
@@ -2169,7 +2416,6 @@ function _saveToHistory(entry) {
       phone:              typeof phone === 'string' ? phone : (phone.phone || ''),
       sourceUrl:          entry.url || '',
       sourceType:         'Website',
-      emailType:          '',
       verificationStatus: 'unverified',
       feedbackStatus:     '',
       dateExtracted:      now,
@@ -2198,7 +2444,7 @@ function _saveToHistory(entry) {
   // Read subscription plan to compute retention window, then write via queue
   chrome.storage.local.get(window.Subscription.STORAGE_KEYS, (subData) => {
     const { hasAccess: isPremium } = window.Subscription.computeAccess(subData);
-    const maxDays = isPremium ? 90 : 7;
+    const maxDays = window.Subscription.getHistoryRetentionDays(isPremium);
     const cutoff  = Date.now() - maxDays * 24 * 60 * 60 * 1000;
 
     _historyWriteQueue = _historyWriteQueue.then(() => new Promise(resolve => {
@@ -2457,7 +2703,6 @@ function _buildHistoryExportContacts() {
     (entry.emails || []).forEach(e => {
       emailContacts.push({
         email:              e.email,
-        type:               e.type || 'personal',
         businessName:       entry.businessName || entry.hostname,
         sourceUrl:          entry.url || '',
         sourceType:         'Website',
@@ -3454,7 +3699,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
       // Filter duplicate emails — look up by _idx first, fall back to name
       const rawEmails = (business._idx !== undefined ? emailsMap.get(business._idx) : null) || emailsMap.get(business.name || '') || [];
       // Fall back to email scraped directly from the Maps place page (Phase 2) if website scan found nothing
-      const baseEmails = rawEmails.length ? rawEmails : (business.email ? [{ email: business.email, type: 'generic' }] : []);
+      const baseEmails = rawEmails.length ? rawEmails : (business.email ? [{ email: business.email }] : []);
       const emails = baseEmails.filter(e => {
         const key = (e.email || '').toLowerCase();
         if (!key || _gmapsSeenEmails.has(key)) return false;
@@ -3527,7 +3772,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
         if (seenExportEmails.has(email.toLowerCase())) return;
         seenExportEmails.add(email.toLowerCase());
         emailContacts.push({
-          email, type: 'generic', businessName: name,
+          email, businessName: name,
           sourceUrl: url, sourceType: 'Google Maps',
           verificationStatus: 'unverified', feedbackStatus: null,
           dateExtracted: date, socialLinks: cardSocialLinks,
@@ -3541,7 +3786,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
       // Phone-only row (no email found)
       if (!emails.length && phones.length) {
         emailContacts.push({
-          email: '', type: '', businessName: name,
+          email: '', businessName: name,
           sourceUrl: url, sourceType: 'Google Maps',
           verificationStatus: '', feedbackStatus: null,
           dateExtracted: date, socialLinks: cardSocialLinks,
@@ -3552,7 +3797,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
       // Address-only / social-only row (no email, no phone)
       if (!emails.length && !phones.length && (address || cardSocialLinks.length)) {
         emailContacts.push({
-          email: '', type: '', businessName: name,
+          email: '', businessName: name,
           sourceUrl: url, sourceType: 'Google Maps',
           verificationStatus: '', feedbackStatus: null,
           dateExtracted: date, socialLinks: cardSocialLinks,
@@ -3799,7 +4044,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
             if (emailText) emailText.textContent =
               `${sitesDone} / ${websiteUrls.length} sites crawled · ${_gmapsSeenEmails.size} emails found`;
             if (!result) return;
-            const emails      = (result.emails      || []).map(e => ({ email: e.email, type: e.type || 'generic' }));
+            const emails      = (result.emails      || []).map(e => ({ email: e.email }));
             const phones      = (result.phones      || []).map(p => typeof p === 'object' ? (p.phone || '') : p).filter(Boolean);
             const socialLinks = (result.socialLinks || []);
             const biz = _gmapsResults.find(b => b.website === url);
@@ -3853,7 +4098,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
       let emails = emailsMap.get(_bizKey) || emailsMap.get(b.name) || [];
       // Fall back to email scraped from the Maps place page (Phase 2) if website scan found nothing
       if (!emails.length && b.email) {
-        emails = [{ email: b.email, type: 'generic' }];
+        emails = [{ email: b.email }];
       }
       const _mapsSocials   = b.socialLinks || [];
       const _webSocials    = socialsMap.get(_bizKey) || socialsMap.get(b.name) || [];
@@ -3864,7 +4109,6 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
           email: e.email, phone: b.phone || '',
           sourceUrl: b.website || '',
           sourceType: 'Google Maps',
-          emailType: e.type || 'generic',
           verificationStatus: 'unverified', feedbackStatus: '',
           dateExtracted: now, socialLinks: socials,
           address: b.address || '',
@@ -3876,7 +4120,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
           email: '', phone: b.phone || '',
           sourceUrl: b.website || '',
           sourceType: 'Google Maps',
-          emailType: '', verificationStatus: '', feedbackStatus: '',
+          verificationStatus: '', feedbackStatus: '',
           dateExtracted: now, socialLinks: socials,
           address: b.address || '',
           gmapsData: { name: b.name },
@@ -4330,7 +4574,6 @@ function _collectContactsFromDOM(source) {
     const businessName       = card.dataset.businessName  || '';
     const sourceType         = card.dataset.sourceType    || 'Website';
     const dateExtracted      = card.dataset.dateExtracted || new Date().toISOString();
-    const emailType          = card.dataset.emailType     || 'personal';
     const verificationStatus = card.dataset.verification  || 'unverified';
 
     // Social links — stored as JSON array in dataset.socialLinks
@@ -4342,7 +4585,6 @@ function _collectContactsFromDOM(source) {
     emailsStr.split(',').map(e => e.trim().toLowerCase()).filter(e => e.includes('@')).forEach(email => {
       emailContacts.push({
         email,
-        type:               emailType,
         businessName,
         sourceUrl,
         sourceType,
@@ -4462,7 +4704,6 @@ function _initRecentActivity() {
         <div class="rdm-row">
           <span class="rdm-row-icon">${emailIcon}</span>
           <span class="rdm-row-val">${e.email}</span>
-          ${e.type ? `<span class="rdm-row-type">${e.type}</span>` : ''}
           <button class="rdm-copy" data-copy="${e.email}" aria-label="Copy">${copyIcon}</button>
         </div>`).join('');
     }
@@ -4565,7 +4806,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   initOnboarding();
-  initCsvQuota();       // sets quota bar + dropzone hint; applies lockout if needed
+  initCsvQuota();       // bulk URL quota bar + CSV lockout
+  initScanQuota();      // page scan quota bar + scan lockout
+  initOutreachQuota();  // outreach generation quota bar + lockout
   initResumeBanner();
   initManualScan();
   setTimeout(initReferralStats, 350); // defer Supabase fetch until after panel open animation
@@ -4583,14 +4826,18 @@ document.addEventListener('DOMContentLoaded', () => {
       'le_subscription_status', 'le_subscription_ends_at',
       'le_trial_expires',
     ]);
-    const CSV_KEYS = new Set(['le_bulk_urls', 'le_bulk_month']);
+    const CSV_KEYS  = new Set(['le_bulk_urls', 'le_bulk_month']);
+    const SCAN_KEYS     = new Set(['le_scan_count', 'le_scan_month']);
+    const OUTREACH_KEYS = new Set(['le_outreach_count', 'le_outreach_month']);
 
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       const keys = Object.keys(changes);
       // Any plan change → full re-init (badges + quota + lockout)
-      if (keys.some(k => PLAN_KEYS.has(k) || CSV_KEYS.has(k))) {
+      if (keys.some(k => PLAN_KEYS.has(k) || CSV_KEYS.has(k) || SCAN_KEYS.has(k) || OUTREACH_KEYS.has(k))) {
         initCsvQuota();
+        initScanQuota();
+        initOutreachQuota();
       }
       // Theme change → apply immediately
       if ('le_theme' in changes) {
@@ -4687,24 +4934,36 @@ let _appendMode               = false;
 let _totalSitesScanned        = 0;
 
 function initManualScan() {
+  /** Gate scan start behind monthly quota (Free plan). */
+  function _startScanIfAllowed(startFn) {
+    _checkAndConsumeScanQuota(allowed => {
+      if (!allowed) return;
+      startFn();
+    });
+  }
+
   // ── "Manual Scan" button on main screen ──────────────────
   document.getElementById('btn-manual')?.addEventListener('click', () => {
-    _appendMode = false;
-    _totalSitesScanned = 0;
-    // Reset session stats for a fresh scan session
-    _ss_sites = 0; _ss_emails = 0; _ss_phones = 0; _ss_scores = [];
-    const statsBar = document.getElementById('session-stats-bar');
-    if (statsBar) statsBar.style.display = 'none';
-    showScreen('screen-scan');
-    _resetScanProgress();
-    _startManualScan();
+    _startScanIfAllowed(() => {
+      _appendMode = false;
+      _totalSitesScanned = 0;
+      // Reset session stats for a fresh scan session
+      _ss_sites = 0; _ss_emails = 0; _ss_phones = 0; _ss_scores = [];
+      const statsBar = document.getElementById('session-stats-bar');
+      if (statsBar) statsBar.style.display = 'none';
+      showScreen('screen-scan');
+      _resetScanProgress();
+      _startManualScan();
+    });
   });
 
   // ── "New Scan" button — append results, add divider ──────
   document.getElementById('btn-new-scan')?.addEventListener('click', () => {
-    _appendMode = true;
-    _resetScanProgress();
-    _startManualScan();
+    _startScanIfAllowed(() => {
+      _appendMode = true;
+      _resetScanProgress();
+      _startManualScan();
+    });
   });
 
   // ── Back arrow — return to main menu ─────────────────────
@@ -4715,21 +4974,23 @@ function initManualScan() {
 
   // ── Refresh button — clear cards, rescan current page ────
   document.getElementById('btn-scan-refresh')?.addEventListener('click', () => {
-    _scanAborted = true;
-    // Small tick to let current scan notice the abort flag
-    setTimeout(() => {
-      _scanAborted  = false;
-      _appendMode   = false;
-      _totalSitesScanned = 0;
-      _allSelected  = false;
-      const selAllBtn = document.getElementById('btn-select-all');
-      if (selAllBtn) selAllBtn.textContent = 'Select All';
-      // Clear all cards
-      document.querySelectorAll('#cards-wrap .le-card, #cards-wrap .scan-divider').forEach(el => el.remove());
-      _updateSelCount();
-      _resetScanProgress();
-      _startManualScan();
-    }, 50);
+    _startScanIfAllowed(() => {
+      _scanAborted = true;
+      // Small tick to let current scan notice the abort flag
+      setTimeout(() => {
+        _scanAborted  = false;
+        _appendMode   = false;
+        _totalSitesScanned = 0;
+        _allSelected  = false;
+        const selAllBtn = document.getElementById('btn-select-all');
+        if (selAllBtn) selAllBtn.textContent = 'Select All';
+        // Clear all cards
+        document.querySelectorAll('#cards-wrap .le-card, #cards-wrap .scan-divider').forEach(el => el.remove());
+        _updateSelCount();
+        _resetScanProgress();
+        _startManualScan();
+      }, 50);
+    });
   });
 }
 
@@ -4957,7 +5218,7 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1) {
         hostname:     hn,
         url:          sourceUrl,
         businessName: results.businessName || hn,
-        emails:       (results.emails || []).map(e => ({ email: e.email, type: e.type || 'personal' })),
+        emails:       (results.emails || []).map(e => ({ email: e.email })),
         phones:       (results.phones || []).map(p => (typeof p === 'string' ? p : p.phone)),
         socialLinks:  results.socialLinks || [],
       });
@@ -5161,7 +5422,6 @@ function _populateResults(results, sourceUrl, hostname) {
 
   const allEmails      = results.emails.map(e => ({
     email:       e.email,
-    type:        e.type        || 'personal',
     personName:  e.personName  || '',
     personTitle: e.personTitle || '',
   }));
@@ -5247,14 +5507,8 @@ function _scoreColor(n) {
  */
 function _buildContactCard(card, context) {
   const phones     = card.phones  || [];
-
-  // ── Item 2: Sort emails — personal → role-based → generic ─
-  const TYPE_ORDER = { personal: 0, 'role-based': 1, generic: 2 };
-  const emails = [...(card.emails || [])].sort(
-    (a, b) => (TYPE_ORDER[a.type] ?? 3) - (TYPE_ORDER[b.type] ?? 3)
-  );
+  const emails     = card.emails  || [];
   const firstEmail = emails[0]?.email || '';
-  const firstType  = emails[0]?.type  || 'personal';
 
   const el = document.createElement('div');
   el.className = 'le-card';
@@ -5263,7 +5517,6 @@ function _buildContactCard(card, context) {
   el.dataset.emails        = emails.map(e => e.email).join(',');
   el.dataset.phones        = phones.join(',');
   el.dataset.businessName  = card.businessName  || '';
-  el.dataset.emailType     = firstType;
   el.dataset.sourceUrl     = card.sourceUrl     || '';
   el.dataset.sourceType    = card.sourceType    || 'Website';
   el.dataset.dateExtracted = card.dateExtracted || new Date().toISOString();
@@ -5897,6 +6150,17 @@ function openOutreachScreen(opts = {}) {
 
   showScreen('screen-outreach');
 
+  // Refresh quota UI when entering the screen
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_outreach_count', 'le_outreach_month']), data => {
+    const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+    const month = _getCurrentMonth();
+    const used  = data.le_outreach_month === month
+      ? parseInt(data.le_outreach_count || 0, 10)
+      : 0;
+    _updateOutreachQuotaBar(used, unlimited);
+    applyOutreachLimitLockout(!unlimited && used >= FREE_OUTREACH_MONTH_LIMIT);
+  });
+
   // #5 Auto-generate when context is already known from a scan
   if (_outreachDetectorResults.length > 0 || _outreachSiteUrl) {
     setTimeout(_outreachGenerate, 80);
@@ -5940,6 +6204,13 @@ let _outreachElSender    = null;
 let _outreachElSubject   = null;
 
 function _outreachGenerate() {
+  _checkAndConsumeOutreachQuota(allowed => {
+    if (!allowed) return;
+    _outreachGenerateCore();
+  });
+}
+
+function _outreachGenerateCore() {
   if (!window.OutreachBuilder) {
     console.warn('[Outreach] OutreachBuilder not loaded');
     return;

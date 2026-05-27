@@ -75,7 +75,7 @@
         "pages/graphify.css",
         "libs/d3/d3.min.js",
         "assets/*",
-        "libs/tesseract/LICENSE"
+        "libs/tesseract/LICENSE.md"
       ],
       "matches": ["<all_urls>"]
     }

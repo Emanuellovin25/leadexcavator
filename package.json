@@ -1,0 +1,16 @@
+{
+  "name": "lead-excavator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome MV3 extension — lead extraction from websites and Google Maps",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "eslint": "^8.57.1",
+    "prettier": "^3.5.3"
+  }
+}
