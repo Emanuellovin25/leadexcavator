@@ -1125,7 +1125,8 @@ class LeadExtractor {
   //   3. Full <a href> extraction from origin page (fallback)
   // Returns URLs sorted: contact/about/team first, capped at maxPages.
   // ───────────────────────────────────────────────────────────
-  static async discoverAllPages(originUrl, fetchFn, maxPages = 150) {
+  static async discoverAllPages(originUrl, fetchFn, maxPages = 150, options = {}) {
+    const { homeHtml } = options;
     let origin;
     try { origin = new URL(originUrl).origin; } catch (_) { return []; }
 
@@ -1195,10 +1196,15 @@ class LeadExtractor {
 
     // ── 3. Link extraction from homepage — ALWAYS runs ─────
     // (not a fallback — contact pages may not be in sitemaps)
+    // Caller may pass homeHtml to skip a duplicate fetch of originUrl.
     try {
-      const homeResp = await fetchFn(originUrl);
-      if (homeResp?.html) {
-        const doc = parser.parseFromString(homeResp.html, 'text/html');
+      let html = homeHtml;
+      if (!html) {
+        const homeResp = await fetchFn(originUrl);
+        html = homeResp?.html;
+      }
+      if (html) {
+        const doc = parser.parseFromString(html, 'text/html');
         doc.querySelectorAll('a[href]').forEach(a => addUrl(a.getAttribute('href'), originUrl));
       }
     } catch (_) {}

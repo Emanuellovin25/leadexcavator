@@ -425,7 +425,7 @@ popup/
 | [x] **6.1** Afișare instant Phase A — arată `#cards-wrap` imediat după `scanPage` sync; progress bar rămâne pentru multi-page | Manual: contacte vizibile în <2s înainte de „Scanning X/Y pages” |
 | [x] **6.2** Decouple OCR — elimină `await _asyncScanPromise` la start `_scanAdditionalPages`; merge OCR la final | Manual: multi-page pornește fără așteptare OCR; `npm test` pass |
 | [x] **6.3** Multi-page imediat cu `detectRelevantPages`; `discoverAllPages` paralel, append URL-uri noi în coadă | Manual: status „Discovering…” nu blochează primul batch contact/about |
-| [ ] **6.4** `discoverAllPages(originUrl, fetchFn, maxPages, { homeHtml })` — fără re-fetch homepage | Vitest sau test unit discovery cu HTML mock; zero fetch origin duplicat |
+| [x] **6.4** `discoverAllPages(originUrl, fetchFn, maxPages, { homeHtml })` — fără re-fetch homepage | Vitest sau test unit discovery cu HTML mock; zero fetch origin duplicat |
 | [ ] **6.5** Skip `PROBE_PATHS` când URL contact/about deja în `relevantPages` sau sitemap | Vitest helper sau log: probe count redus pe site cu /contact în nav |
 | [ ] **6.6** Early exit — oprește crawl când ≥1 email + ≥1 telefon de pe pagini scor ≥8 | Vitest helper early-exit; manual site mic termină în <10 pagini |
 | [ ] **6.7** Reduce hardcoded paths — doar linkuri DOM + max 5 fallback-uri (`/contact`, `/contact-us`, `/about`, `/team`, `/locations`) | `npm test`; manual: mai puține 404 în network tab |
@@ -560,4 +560,4 @@ popup/
 | 2026-05-27 | 5 | 5.1–5.10: Lead Graph — hub per contact, website/shared-phone/social edges, retention, search/filters, rich panel, dashboard entry, 7 Vitest tests → `PHASE5_SMOKE_TEST.md` |
 | 2026-05-27 | 6 | 6.1: Phase A instant cards — `_revealPhaseACards()` după sync scan, prog-area compact pentru multi-page |
 | 2026-05-27 | 6 | 6.2: Decouple OCR — multi-page pornește imediat; PDF/OCR page 1 merge la final `_scanAdditionalPages` |
-| 2026-05-27 | 6 | 6.3: Multi-page instant — `detectRelevantPages` pornește fetch imediat; `discoverAllPages` paralel append în coadă |
+| 2026-05-27 | 6 | 6.4: `discoverAllPages` acceptă `{ homeHtml }` — skip re-fetch origin; Vitest `scan-discovery.test.js` |

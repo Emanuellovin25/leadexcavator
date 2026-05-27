@@ -28,45 +28,20 @@ window.Gmaps = (() => {
 /** Render / refresh Google Maps quota rings (main screen + Maps screen). */
 function _updateGmapsQuotaBar(used, unlimited) {
   const capped = Math.min(used, FREE_GMAPS_MONTH_LIMIT);
-  const pct    = (capped / FREE_GMAPS_MONTH_LIMIT) * 100;
-  const left   = Math.max(0, FREE_GMAPS_MONTH_LIMIT - capped);
   const atLimit = capped >= FREE_GMAPS_MONTH_LIMIT;
-
-  const fillColor = pct >= 100 ? 'var(--accent)'
-                  : pct >= 70  ? 'var(--yellow)'
-                  :              'var(--green)';
 
   _setMainQuotaRingsVisible(unlimited);
   _updateQuotaRing('gmaps-quota-ring', 'gmaps-quota-used', 'gmaps-quota-total', used, FREE_GMAPS_MONTH_LIMIT);
 
   const mainDesc = document.getElementById('maps-action-desc');
-  if (mainDesc) {
-    mainDesc.textContent = unlimited
-      ? 'Scrape all results + emails from Maps search — scale your pipeline'
-      : left > 0
-        ? `${left} business${left !== 1 ? 'es' : ''} left · full crawl included — find your first leads`
-        : 'Free Maps limit reached — PRO builds your lead pipeline';
-  }
-
-  // ── Maps screen quota bar ────────────────────────────────
-  const screenBar = document.getElementById('gmaps-screen-quota-bar');
-  if (screenBar) screenBar.style.display = unlimited ? 'none' : '';
-
-  const screenUsed  = document.getElementById('gmaps-screen-quota-used');
-  const screenTotal = document.getElementById('gmaps-screen-quota-total');
-  const screenFill  = document.getElementById('gmaps-screen-quota-fill');
-  if (screenUsed)  screenUsed.textContent  = capped;
-  if (screenTotal) screenTotal.textContent = FREE_GMAPS_MONTH_LIMIT;
-  if (screenFill) {
-    screenFill.style.width      = `${Math.min(pct, 100)}%`;
-    screenFill.style.background = fillColor;
+  if (mainDesc && unlimited) {
+    mainDesc.textContent = 'Scrape all results + emails from Maps search — scale your pipeline';
   }
 
   const limitTotalEls = document.querySelectorAll('#gmaps-limit-total');
   limitTotalEls.forEach(el => { el.textContent = FREE_GMAPS_MONTH_LIMIT; });
 
-  const overlay = document.getElementById('gmaps-limit-overlay');
-  if (overlay) overlay.classList.toggle('visible', !unlimited && atLimit);
+  window.QuotaUX?.applyLimitUX('gmaps', !unlimited && atLimit, unlimited);
 }
 
 /**
@@ -140,20 +115,16 @@ function _consumeGmapsBusinessQuota(cb) {
 function _showGmapsLimitPrompt(used) {
   const capped = Math.min(used, FREE_GMAPS_MONTH_LIMIT);
   showErrorToast(`Free Maps limit reached (${capped}/${FREE_GMAPS_MONTH_LIMIT}) — PRO builds your lead pipeline`);
-  const overlay = document.getElementById('gmaps-limit-overlay');
-  if (overlay) overlay.classList.add('visible');
+  window.QuotaUX?.onBlockedAction('gmaps');
 }
 
 /**
  * Lock / unlock Google Maps entry points when monthly quota is exhausted.
  */
 function applyGmapsLimitLockout(lock) {
-  ['btn-maps', 'btn-gmaps-open-extract'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.disabled = lock;
-    btn.classList.toggle('btn-disabled', lock);
-    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    window.QuotaUX?.applyLimitUX('gmaps', lock, unlimited);
   });
 }
 
@@ -970,7 +941,7 @@ function applyGmapsLimitLockout(lock) {
         const fetchFn = u => _fetchUrl(u, 6000);
         let allPages  = [];
         try {
-          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP);
+          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP, { homeHtml: resp.html });
         } catch (_) {}
 
         const relevantPages = window.LeadExtractor.detectRelevantPages(doc, url);

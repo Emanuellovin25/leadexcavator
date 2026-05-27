@@ -2887,7 +2887,7 @@ async function _startManualScan() {
   }
 
   // Full sitemap/crawl discovery runs in background; URLs append to scan queue.
-  const discoveryPromise = window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150)
+  const discoveryPromise = window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150, { homeHtml: pageData.html })
     .then(fullSitePages => fullSitePages.filter(u => !seenUrls.has(u)))
     .catch(() => []);
 
@@ -5582,7 +5582,7 @@ function applyGmapsLimitLockout(lock) {
         const fetchFn = u => _fetchUrl(u, 6000);
         let allPages  = [];
         try {
-          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP);
+          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP, { homeHtml: resp.html });
         } catch (_) {}
 
         const relevantPages = window.LeadExtractor.detectRelevantPages(doc, url);
