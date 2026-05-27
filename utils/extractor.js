@@ -26,28 +26,7 @@ const DEFAULT_BLACKLIST_DOMAINS = [
   'doe.com', 'sample.com', 'placeholder.com', 'fake.com', 'nomail.com'
 ];
 
-// Paths considered "relevant" for multi-page scraping
-const RELEVANT_PATHS = [
-  '/contact', '/contacts', '/contact-us', '/contactus', '/contact_us',
-  '/about', '/about-us', '/aboutus', '/about_us',
-  '/despre', '/echipa',
-  '/team', '/our-team', '/meet-the-team', '/the-team', '/staff',
-  '/reach-us', '/reach', '/get-in-touch', '/getintouch',
-  '/connect', '/talk-to-us', '/speak-to-us', '/say-hello',
-  // Clinics / medical / local business
-  '/location', '/locations', '/our-location', '/office', '/offices',
-  '/find-us', '/findus', '/where-we-are', '/directions', '/map',
-  '/clinic', '/our-clinic', '/practice', '/our-practice',
-  '/our-doctors', '/the-doctors', '/the-team', '/meet-our-team',
-  '/dr', '/doctors', '/providers', '/practitioners',
-  // Appointments / booking pages often list phone prominently
-  '/appointment', '/appointments', '/book-now', '/book-online',
-  '/schedule', '/reserve',
-  // General
-  '/social', '/follow-us', '/links',
-];
-
-// Footer-link keywords that hint at relevant pages
+// Footer-link keywords that hint at relevant pages (DOM discovery only)
 const RELEVANT_LINK_KEYWORDS = [
   'contact', 'about', 'team', 'reach', 'touch', 'connect',
   'despre', 'echipa', 'staff', 'people', 'hello',
@@ -55,36 +34,13 @@ const RELEVANT_LINK_KEYWORDS = [
   'practice', 'doctor', 'book', 'appointment', 'schedule',
 ];
 
-// High-value paths probed when not already known via sitemap/nav/relevantPages
-const PROBE_CATEGORIES = [
-  {
-    keywords: ['contact', 'reach', 'touch', 'get-in-touch'],
-    paths: ['/contact', '/contact-us', '/contactus', '/contact_us', '/reach-us', '/get-in-touch'],
-  },
-  {
-    keywords: ['about'],
-    paths: ['/about', '/about-us', '/aboutus'],
-  },
-  {
-    keywords: ['team', 'staff', 'people'],
-    paths: ['/team', '/our-team', '/staff', '/people'],
-  },
-  {
-    keywords: ['location', 'office', 'find', 'direction'],
-    paths: ['/location', '/locations', '/find-us'],
-  },
-  {
-    keywords: ['department'],
-    paths: ['/departments', '/department'],
-  },
-  {
-    keywords: ['service'],
-    paths: ['/services', '/our-services'],
-  },
-  {
-    keywords: ['privacy', 'legal'],
-    paths: ['/privacy', '/legal'],
-  },
+// Max 5 fallback paths probed when not already known via sitemap/nav/relevantPages
+const FALLBACK_PROBE_PATHS = [
+  { path: '/contact',     keywords: ['contact', 'reach', 'touch', 'get-in-touch'] },
+  { path: '/contact-us',  keywords: ['contact', 'reach', 'touch', 'get-in-touch'] },
+  { path: '/about',       keywords: ['about'] },
+  { path: '/team',        keywords: ['team', 'staff', 'people'] },
+  { path: '/locations',   keywords: ['location', 'office', 'find', 'direction'] },
 ];
 
 // NOTE: User-Agent rotation was previously attempted here, but the `User-Agent`
@@ -1133,13 +1089,12 @@ class LeadExtractor {
       });
     } catch (_) {}
 
-    // ── 2. Hardcoded paths as fallback — only add if not already covered ──
-    // Avoids wasting scan slots on guessed URLs when the real link was found above.
+    // ── 2. Fallback paths — max 5, only when not already found via DOM links ──
     const hardcoded = new Set();
-    RELEVANT_PATHS.forEach(path => {
+    for (const { path } of FALLBACK_PROBE_PATHS) {
       const url = origin + path;
       if (!dynamic.has(url)) hardcoded.add(url);
-    });
+    }
 
     // Merge: dynamic (real) first, hardcoded guesses after
     const merged = [...dynamic, ...hardcoded];
@@ -1311,12 +1266,11 @@ class LeadExtractor {
     ]);
 
     const probeTargets = [];
-    for (const { keywords, paths } of PROBE_CATEGORIES) {
+    for (const { path, keywords } of FALLBACK_PROBE_PATHS) {
+      const u = origin + path;
+      if (found.has(u)) continue;
       if (LeadExtractor._probeCategoryKnown(knownUrls, keywords)) continue;
-      for (const p of paths) {
-        const u = origin + p;
-        if (!found.has(u)) probeTargets.push(u);
-      }
+      probeTargets.push(u);
     }
 
     await Promise.allSettled(probeTargets.map(async probeUrl => {
@@ -2307,7 +2261,9 @@ class BulkExtractor {
    * Combines known path patterns + in-page link discovery.
    */
   _discoverSubPages(doc, baseUrl, MAX_SUB_PAGES = 2) {
-    const relevantPaths = typeof RELEVANT_PATHS !== 'undefined' ? RELEVANT_PATHS : [];
+    const relevantPaths = typeof FALLBACK_PROBE_PATHS !== 'undefined'
+      ? FALLBACK_PROBE_PATHS.map(({ path }) => path)
+      : [];
     const relevantKeywords = typeof RELEVANT_LINK_KEYWORDS !== 'undefined' ? RELEVANT_LINK_KEYWORDS : [
       'contact', 'about', 'team', 'reach', 'touch', 'connect', 'location', 'office'
     ];
@@ -2490,6 +2446,6 @@ if (typeof window !== 'undefined') {
   window.LeadExtractor            = LeadExtractor;
   window.BulkExtractor            = BulkExtractor;
   window.DEFAULT_BLACKLIST_DOMAINS = DEFAULT_BLACKLIST_DOMAINS;
-  window.RELEVANT_PATHS           = RELEVANT_PATHS;
+  window.FALLBACK_PROBE_PATHS     = FALLBACK_PROBE_PATHS;
   window.EMAIL_RE                 = EMAIL_RE;
 }

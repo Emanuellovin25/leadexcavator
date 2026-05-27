@@ -28,7 +28,7 @@ function makeFetchFn({ fetched, homeResponse, sitemapXml } = {}) {
 }
 
 const CONTACT_PROBE_SUFFIXES = [
-  '/contact-us', '/contactus', '/contact_us', '/reach-us', '/get-in-touch',
+  '/contact-us',
 ];
 
 function contactProbeFetches(fetched) {
@@ -36,6 +36,17 @@ function contactProbeFetches(fetched) {
     const clean = u.replace(/\/$/, '');
     if (clean === `${ORIGIN}/contact`) return true;
     return CONTACT_PROBE_SUFFIXES.some((s) => clean === `${ORIGIN}${s}`);
+  });
+}
+
+const FALLBACK_PROBE_SUFFIXES = [
+  '/contact', '/contact-us', '/about', '/team', '/locations',
+];
+
+function fallbackProbeFetches(fetched) {
+  return fetched.filter((u) => {
+    const clean = u.replace(/\/$/, '');
+    return FALLBACK_PROBE_SUFFIXES.some((s) => clean === `${ORIGIN}${s}`);
   });
 }
 
@@ -122,6 +133,39 @@ describe('LeadExtractor.discoverAllPages — probe skip', () => {
     await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, { homeHtml: html });
 
     expect(contactProbeFetches(fetched).length).toBeGreaterThan(0);
+  });
+
+  it('probes at most 5 fallback paths and skips removed hardcoded paths', async () => {
+    const fetched = [];
+    const fetchFn = makeFetchFn({ fetched });
+    const html = `<!DOCTYPE html><html><body><a href="${ORIGIN}/blog">Blog</a></body></html>`;
+
+    await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, { homeHtml: html });
+
+    const probes = fallbackProbeFetches(fetched);
+    expect(probes.length).toBeLessThanOrEqual(5);
+    expect(probes).toContain(`${ORIGIN}/contact`);
+    expect(probes).toContain(`${ORIGIN}/about`);
+    expect(fetched.some((u) => u.includes('/privacy'))).toBe(false);
+    expect(fetched.some((u) => u.includes('/departments'))).toBe(false);
+    expect(fetched.some((u) => u.includes('/reach-us'))).toBe(false);
+  });
+});
+
+describe('LeadExtractor.detectRelevantPages — fallback paths', () => {
+  it('uses DOM links first and adds only 5 fallback paths', () => {
+    const html = `<!DOCTYPE html><html><body>
+      <nav><a href="${ORIGIN}/custom-contact">Reach us</a></nav>
+    </body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const pages = globalThis.LeadExtractor.detectRelevantPages(doc, ORIGIN_URL);
+
+    expect(pages[0]).toBe(`${ORIGIN}/custom-contact`);
+    const fallbacks = pages.filter((u) =>
+      FALLBACK_PROBE_SUFFIXES.some((s) => u.replace(/\/$/, '') === `${ORIGIN}${s}`),
+    );
+    expect(fallbacks.length).toBe(5);
+    expect(pages.some((u) => u.includes('/privacy'))).toBe(false);
   });
 });
 
