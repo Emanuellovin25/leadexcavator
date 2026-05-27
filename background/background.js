@@ -11,6 +11,8 @@
 
 'use strict';
 
+import { shouldTabFallback } from '../utils/fetch-guard.js';
+
 // ─── Notification IDs ─────────────────────────────────────
 const NOTIF_BULK_DONE      = 'le_bulk_done';
 const REFERRAL_WEBSITE_HOST = 'leadexcavator.com';
@@ -65,6 +67,134 @@ async function _fetchUrl(url, timeoutMs = FETCH_TIMEOUT_PAGE_MS) {
     const isAbort = err.name === 'AbortError';
     return { ok: false, status: 0, html: '', error: isAbort ? 'Timeout' : err.message };
   }
+}
+
+// ─── Tab fallback (Faza 6.43) — 403/WAF → hidden tab + EXTRACT_PAGE ──
+const TAB_EXTRACT_MAX_CONCURRENT = 2;
+const TAB_EXTRACT_MIN_TIMEOUT_MS = 20000;
+const CONTENT_SCRIPT_FILES       = ['utils/contact-reveal.js', 'content/content.js'];
+
+let _tabExtractSlots = TAB_EXTRACT_MAX_CONCURRENT;
+const _tabExtractWaiters = [];
+
+function _acquireTabExtractSlot() {
+  return new Promise(resolve => {
+    if (_tabExtractSlots > 0) {
+      _tabExtractSlots--;
+      resolve();
+      return;
+    }
+    _tabExtractWaiters.push(resolve);
+  });
+}
+
+function _releaseTabExtractSlot() {
+  if (_tabExtractWaiters.length > 0) {
+    _tabExtractWaiters.shift()();
+  } else {
+    _tabExtractSlots = Math.min(TAB_EXTRACT_MAX_CONCURRENT, _tabExtractSlots + 1);
+  }
+}
+
+function _waitForTabLoad(tabId, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      fn(val);
+    };
+
+    const onUpdated = (id, info) => {
+      if (id !== tabId || info.status !== 'complete') return;
+      finish(resolve);
+    };
+
+    const timer = setTimeout(() => {
+      finish(reject, new Error('Tab load timeout'));
+    }, timeoutMs);
+
+    chrome.tabs.onUpdated.addListener(onUpdated);
+
+    chrome.tabs.get(tabId, tab => {
+      if (chrome.runtime.lastError) return;
+      if (tab?.status === 'complete') finish(resolve);
+    });
+  });
+}
+
+async function _ensureContentScripts(tabId) {
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: 'PING' });
+    return;
+  } catch (_) {}
+
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files:  CONTENT_SCRIPT_FILES,
+    });
+  } catch (_) {}
+}
+
+/**
+ * Opens a background tab, runs EXTRACT_PAGE (full DOM snapshot), closes tab.
+ * @returns {Promise<{ ok: boolean, status: number, html: string, viaTab?: boolean, error?: string }>}
+ */
+async function _extractViaHiddenTab(url, timeoutMs) {
+  if (!_isInjectableUrl(url)) {
+    return { ok: false, status: 0, html: '', error: 'URL not injectable' };
+  }
+
+  await _acquireTabExtractSlot();
+  let tabId = null;
+
+  try {
+    const tab = await chrome.tabs.create({ url, active: false });
+    tabId = tab.id;
+    await _waitForTabLoad(tabId, timeoutMs);
+    await _ensureContentScripts(tabId);
+
+    const snapshot = await chrome.tabs.sendMessage(tabId, { type: 'EXTRACT_PAGE' });
+    if (snapshot?.ok && snapshot.html) {
+      return {
+        ok:     true,
+        status: 200,
+        html:   snapshot.html,
+        viaTab: true,
+      };
+    }
+    return {
+      ok:     false,
+      status: 0,
+      html:   '',
+      error:  snapshot?.error || 'Tab extract returned no HTML',
+    };
+  } catch (err) {
+    return { ok: false, status: 0, html: '', error: err.message || 'Tab extract failed' };
+  } finally {
+    if (tabId != null) chrome.tabs.remove(tabId).catch(() => {});
+    _releaseTabExtractSlot();
+  }
+}
+
+async function _fetchUrlWithTabFallback(url, timeoutMs, msg) {
+  const fetchResult = await _fetchUrl(url, timeoutMs);
+  const fetchKind   = msg?.fetchKind === 'probe' ? 'probe' : 'page';
+
+  if (!shouldTabFallback(fetchResult, fetchKind)) return fetchResult;
+
+  const tabTimeout = Math.max(timeoutMs, TAB_EXTRACT_MIN_TIMEOUT_MS);
+  const tabResult  = await _extractViaHiddenTab(url, tabTimeout);
+  if (tabResult.ok && tabResult.html) return tabResult;
+
+  return {
+    ...fetchResult,
+    tabFallbackFailed: true,
+    tabFallbackError:  tabResult.error,
+  };
 }
 
 
@@ -227,7 +357,7 @@ async function _preinjectContentScript(tabId) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['content/content.js'],
+      files: CONTENT_SCRIPT_FILES,
     });
   } catch (_) {
     // Restricted page — ignore
@@ -296,7 +426,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
 
-    _fetchUrl(url, _resolveFetchTimeoutMs(msg)).then(sendResponse);
+    _fetchUrlWithTabFallback(url, _resolveFetchTimeoutMs(msg), msg).then(sendResponse);
     return true;
   }
 
