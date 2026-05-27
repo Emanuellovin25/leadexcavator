@@ -353,6 +353,54 @@ describe('LeadExtractor — locale detection (_detectLocale)', () => {
   });
 });
 
+describe('LeadExtractor — fax separation (6.25)', () => {
+  it('stores itemprop faxNumber in faxes, not phones', () => {
+    const html = [
+      '<div itemprop="telephone" content="+12123351846"></div>',
+      '<div itemprop="faxNumber" content="+12123350200"></div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const { phones, faxes } = ext.getResults();
+    expect(phones.map((p) => p.phone)).toContain('+12123351846');
+    expect(phones.map((p) => p.phone)).not.toContain('+12123350200');
+    expect(faxes).toHaveLength(1);
+    expect(faxes[0].phone).toBe('+12123350200');
+    expect(faxes[0].kind).toBe('fax');
+  });
+
+  it('routes JSON-LD fax keys to faxes only', () => {
+    const html = '<script type="application/ld+json">{"telephone":"+12123351846","fax":"+12123350200"}</script>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    const faxes = ext.getResults().faxes.map((f) => f.phone);
+    expect(phones).toContain('+12123351846');
+    expect(phones).not.toContain('+12123350200');
+    expect(faxes).toContain('+12123350200');
+  });
+
+  it('detects fax label in plain text', () => {
+    const ext = makeExtractor();
+    ext._ingestText('Phone: (212) 335-1846  Fax: (212) 335-0200', 'plain');
+    const { phones, faxes } = ext.getResults();
+    expect(phones.map((p) => p.phone)).toContain('+12123351846');
+    expect(phones.map((p) => p.phone)).not.toContain('+12123350200');
+    expect(faxes.map((f) => f.phone)).toContain('+12123350200');
+  });
+
+  it('extracts fragmented fax from .fax container', () => {
+    const html = '<div class="fax"><span>(212)</span><span>335</span><span>-0200</span></div>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().phones).toHaveLength(0);
+    expect(ext.getResults().faxes.map((f) => f.phone)).toContain('+12123350200');
+  });
+});
+
 describe('LeadExtractor — phone deduplication', () => {
   it('dedupes Romanian +40 and 07 formats via canonical key', () => {
     const ext = makeExtractor();
@@ -364,6 +412,72 @@ describe('LeadExtractor — phone deduplication', () => {
     expect(counts.totalPhones).toBe(1);
     expect(ext._canonicalPhoneKey('0752667733')).toBe('+40752667733');
     expect(ext._canonicalPhoneKey('+40752667733')).toBe('+40752667733');
+  });
+});
+
+describe('LeadExtractor — phone source scoring (6.26)', () => {
+  it('ranks schema.org and tel: above plain text', () => {
+    expect(LeadExtractor.phoneSourceScore('schema-org')).toBeGreaterThan(
+      LeadExtractor.phoneSourceScore('text'),
+    );
+    expect(LeadExtractor.phoneSourceScore('tel-href')).toBeGreaterThan(
+      LeadExtractor.phoneSourceScore('css-obfuscated'),
+    );
+  });
+
+  it('looksLikePhoneFalsePositive rejects CSS dimensions and JS timestamps', () => {
+    expect(LeadExtractor.looksLikePhoneFalsePositive('2123351846px', 'css-obfuscated')).toBe(true);
+    expect(LeadExtractor.looksLikePhoneFalsePositive('1704067200123', 'javascript')).toBe(true);
+    expect(LeadExtractor.looksLikePhoneFalsePositive('1.2.3.4', 'raw-html-json')).toBe(true);
+    expect(LeadExtractor.looksLikePhoneFalsePositive('(212) 335-1846', 'text')).toBe(false);
+    expect(LeadExtractor.looksLikePhoneFalsePositive('+12123351846', 'schema-org')).toBe(false);
+  });
+
+  it('scanPage keeps tel/schema phones and drops JS/CSS false positives', () => {
+    const html = [
+      '<style>.banner { width: 2123351846px; }</style>',
+      '<script>const BUILD_ID = 1704067200123;</script>',
+      '<a href="tel:+12123351846">Call</a>',
+      '<script type="application/ld+json">',
+      '{"@type":"Organization","telephone":"+12123350200"}',
+      '</script>',
+      '<p>Office: (212) 335-0200</p>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    expect(phones).toContain('+12123351846');
+    expect(phones).toContain('+12123350200');
+    expect(phones).toHaveLength(2);
+    expect(phones.some((p) => p.includes('1704067200'))).toBe(false);
+  });
+
+  it('upgrades phone metadata when a higher-confidence source finds the same number', () => {
+    const ext = makeExtractor();
+    ext._addPhone('(212) 335-1846', 'text');
+    ext._addPhone('+12123351846', 'schema-org');
+    const phone = ext.getResults().phones.find((p) => p.phone === '+12123351846');
+    expect(phone.source).toBe('schema-org');
+    expect(phone.sourceScore).toBe(100);
+  });
+
+  it('rejects low-confidence bare digit runs from inline script text', () => {
+    const html = '<script>var cacheKey = "86753091234567890123";</script>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().phones).toHaveLength(0);
+  });
+
+  it('keeps E.164 phones from JSON-LD telephone fields', () => {
+    const html = '<script type="application/ld+json">{"telephone":"+447911123456"}</script>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const phone = ext.getResults().phones[0];
+    expect(phone.phone).toBe('+447911123456');
+    expect(phone.source).toBe('schema-org');
   });
 });
 

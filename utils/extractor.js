@@ -100,6 +100,7 @@ class LeadExtractor {
     // Dedup maps – keyed by normalised value
     this._emails = new Map();       // email → contact object
     this._phones = new Map();       // phone canonical key → contact object
+    this._faxes = new Map();        // fax canonical key → { phone, kind: 'fax', … }
     this._socialLinks = new Map();  // platform key → { platform, url }
 
     // Business name extracted from the page
@@ -209,7 +210,7 @@ class LeadExtractor {
     // Microdata structured phone — highest confidence signal
     doc.querySelectorAll('[itemprop="telephone"]').forEach(el => {
       const val = (el.getAttribute('content') || el.textContent || '').trim();
-      if (val) this._addPhone(val);
+      if (val) this._addPhone(val, 'itemprop');
     });
 
     // data-phone / data-tel / data-telephone / data-phone-number HTML attributes
@@ -221,14 +222,17 @@ class LeadExtractor {
         el.getAttribute('data-phone-number') ||
         el.getAttribute('data-phonenumber') || ''
       ).trim();
-      if (val) this._addPhone(val);
+      if (val) this._addPhone(val, 'data-phone');
     });
 
-    // itemprop="telephone" on any element type (already covers content + text)
-    // Also scan itemprop="faxNumber" for completeness
     doc.querySelectorAll('[itemprop="faxNumber"]').forEach(el => {
       const val = (el.getAttribute('content') || el.textContent || '').trim();
-      if (val) this._addPhone(val);
+      if (val) this._addFax(val, 'itemprop');
+    });
+
+    doc.querySelectorAll('[data-fax], [data-fax-number]').forEach(el => {
+      const val = (el.getAttribute('data-fax') || el.getAttribute('data-fax-number') || '').trim();
+      if (val) this._addFax(val, 'data-phone');
     });
     // Attributes processed as plain text (email + phone extraction)
     const TEXT_ATTR_LIST = [
@@ -265,14 +269,14 @@ class LeadExtractor {
       const href = el.getAttribute('href');
       const dialFromHref = href ? LeadExtractor._phoneDialFromHref(href) : null;
       if (dialFromHref) {
-        this._addPhone(dialFromHref);
+        this._addPhone(dialFromHref, 'tel-href');
       }
 
       // WhatsApp click-to-chat links — extract the actual phone number
       if (href && /wa\.me|api\.whatsapp\.com\/send|whatsapp\.com\/send/i.test(href)) {
         const waM = href.match(/wa\.me\/(\+?[\d]{6,15})/) ||
                     href.match(/[?&]phone=(\+?[\d]{6,15})/);
-        if (waM) { const wn = this._normalizePhone(waM[1]); if (wn) this._addPhone(wn); }
+        if (waM) { const wn = this._normalizePhone(waM[1]); if (wn) this._addPhone(wn, 'whatsapp'); }
       }
 
       // Scan ALL data-* attributes generically
@@ -284,7 +288,7 @@ class LeadExtractor {
           // Also scan phone-hinting data attributes
           const n = attr.name.toLowerCase();
           if (n.includes('phone') || n.includes('tel') || n.includes('mobile') || n.includes('call') || n.includes('whatsapp')) {
-            this._addPhone(v);
+            this._addPhone(v, 'data-phone');
           }
         }
       }
@@ -303,6 +307,78 @@ class LeadExtractor {
     'business:contact_data:phone_number',
   ]);
 
+  /** Confidence scores for phone extraction sources (higher = more trustworthy). */
+  static PHONE_SOURCE_SCORES = {
+    'schema-org':        100,
+    'tel-href':           95,
+    'itemprop':           90,
+    'meta':               85,
+    'data-phone':         85,
+    'vcard':              80,
+    'json-data':          80,
+    'fragmented-dom':     75,
+    'raw-html-itemprop':  75,
+    'whatsapp':           70,
+    'javascript-e164':    70,
+    'raw-html-tel':       65,
+    'structured-section': 60,
+    'page-section':       55,
+    'pdf':                50,
+    'merged':             50,
+    'image-ocr':          45,
+    'text':               40,
+    'text-fallback':      40,
+    'html-attribute':     35,
+    'svg':                35,
+    'html-comment':       30,
+    'stripped-html':      30,
+    'javascript':         25,
+    'raw-html-json':      20,
+    'css-obfuscated':     15,
+  };
+
+  /** Sources below this score get extra false-positive filtering. */
+  static PHONE_LOW_CONFIDENCE_THRESHOLD = 50;
+
+  static phoneSourceScore(source) {
+    return LeadExtractor.PHONE_SOURCE_SCORES[source] ?? 35;
+  }
+
+  /**
+   * Reject digit sequences from JS/CSS/raw HTML that look like timestamps,
+   * CSS dimensions, semver, or other non-phone literals.
+   */
+  static looksLikePhoneFalsePositive(raw, source) {
+    const score = LeadExtractor.phoneSourceScore(source);
+    if (score >= LeadExtractor.PHONE_LOW_CONFIDENCE_THRESHOLD) return false;
+
+    const s = String(raw || '').trim();
+    if (!s) return true;
+    const digits = s.replace(/\D/g, '');
+
+    if (/px|em|rem|vh|vw|%|rgba?\(|hsl\(|#[0-9a-f]{3,8}\b|translate\s*\(|matrix\s*\(/i.test(s)) {
+      return true;
+    }
+
+    if (/^\d{10,13}$/.test(digits) && !/[+\-().\s]/.test(s)) {
+      const n = Number(digits);
+      if (n >= 946684800 && n <= 4102444800) return true;
+      if (n >= 946684800000 && n <= 4102444800000) return true;
+    }
+
+    if (/^(javascript|raw-html-json|css-obfuscated|html-attribute|stripped-html)/.test(source)) {
+      if (/\b(function|return|const|var|let|=>|undefined|null|Math\.|Date\.now)\b/.test(s)) {
+        return true;
+      }
+      if (/^\d+\.\d+\.\d+(?:\.\d+)?/.test(s)) return true;
+      if (/^[0-9a-f]{10,}$/i.test(digits) && !/[+\-().\s]/.test(s)) return true;
+    }
+
+    if (digits.length >= 10 && !/[+\-().\s]/.test(s) && score <= 30) return true;
+
+    return false;
+  }
+
   _scanMetaPhoneTags(doc) {
     doc.querySelectorAll('meta[name], meta[property]').forEach((meta) => {
       const key = (
@@ -312,7 +388,7 @@ class LeadExtractor {
       ).trim().toLowerCase();
       if (!LeadExtractor.PHONE_META_KEYS.has(key)) return;
       const content = (meta.getAttribute('content') || '').trim();
-      if (content) this._addPhone(content);
+      if (content) this._addPhone(content, 'meta');
     });
   }
 
@@ -323,6 +399,7 @@ class LeadExtractor {
   /** True when element class indicates a phone container (filters hotel/intel false positives on [class*=tel]). */
   static isPhoneContainerElement(el) {
     if (!el || el.nodeType !== 1) return false;
+    if (LeadExtractor.isFaxContainerElement(el)) return false;
     if (el.classList?.contains('phone')) return true;
     const cls = (el.getAttribute('class') || '').trim();
     if (!cls) return false;
@@ -334,6 +411,27 @@ class LeadExtractor {
       if (/^tel[-_]/.test(t) || /[-_]tel$/.test(t) || /[-_]tel[-_]/.test(t)) return true;
       return false;
     });
+  }
+
+  /** True when element class indicates a fax line (not mixed phone containers). */
+  static isFaxContainerElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.classList?.contains('fax')) return true;
+    const cls = (el.getAttribute('class') || '').trim();
+    if (!cls) return false;
+    return cls.split(/\s+/).some((token) => {
+      const t = token.toLowerCase();
+      if (!t) return false;
+      if (t === 'fax' || /^fax[-_]/.test(t) || /[-_]fax$/.test(t) || /[-_]fax[-_]/.test(t)) return true;
+      return false;
+    });
+  }
+
+  /** True when the match is immediately preceded by a fax label (e.g. "Fax: +1…"). */
+  static _isFaxLabelBefore(text, matchIndex) {
+    if (matchIndex <= 0) return false;
+    const before = text.slice(Math.max(0, matchIndex - 48), matchIndex);
+    return /\bfax\s*[:.\-–—]?\s*$/i.test(before) || /\bfacsimile\s*[:.\-–—]?\s*$/i.test(before);
   }
 
   /** Join descendant text nodes for numbers split across spans (e.g. (212) + 335 + -1846). */
@@ -374,7 +472,27 @@ class LeadExtractor {
 
     outer.forEach((el) => {
       const text = LeadExtractor.aggregateFragmentedPhoneText(el);
-      if (text) this._addPhone(text);
+      if (text) this._addPhone(text, 'fragmented-dom');
+    });
+  }
+
+  _scanFragmentedFaxes(doc) {
+    const selector = '[class*="fax"], .fax';
+    let candidates;
+    try {
+      candidates = [...doc.querySelectorAll(selector)];
+    } catch (_) {
+      return;
+    }
+
+    candidates = candidates.filter((el) => LeadExtractor.isFaxContainerElement(el));
+    const outer = candidates.filter(
+      (el) => !candidates.some((other) => other !== el && other.contains(el)),
+    );
+
+    outer.forEach((el) => {
+      const text = LeadExtractor.aggregateFragmentedPhoneText(el);
+      if (text) this._addFax(text);
     });
   }
 
@@ -429,13 +547,19 @@ class LeadExtractor {
       let pm;
       while ((pm = e164Re.exec(src)) !== null) {
         const ph = (pm[1] || pm[2] || pm[3] || pm[4]);
-        if (ph) this._addPhone(ph);
+        if (!ph) continue;
+        const before = src.slice(Math.max(0, pm.index - 28), pm.index);
+        if (/"fax(?:number|_number)?"\s*:\s*$/i.test(before) || /'fax(?:number|_number)?'\s*:\s*$/i.test(before)) {
+          this._addFax(ph);
+        } else {
+          this._addPhone(ph, 'javascript-e164');
+        }
       }
 
       // ── wa.me phone numbers embedded in JS ───────────────
       const waRe = /wa\.me\/(\+?[\d]{6,15})/g;
       let wm;
-      while ((wm = waRe.exec(src)) !== null) this._addPhone(wm[1]);
+      while ((wm = waRe.exec(src)) !== null) this._addPhone(wm[1], 'whatsapp');
 
       // ── ROT13 email decoding ─────────────────────────────
       // Some obfuscators rotate chars by 13 and decode at runtime
@@ -568,7 +692,7 @@ class LeadExtractor {
         const _extractFromText = text => {
           const emails = text.match(EMAIL_RE) || [];
           emails.filter(e => this._isValidEmail(e)).forEach(e => this._addEmail(e, 'pdf'));
-          this._extractPhonesFromText(text);
+          this._extractPhonesFromText(text, 'pdf');
         };
 
         // Pass 1: raw latin1 (works for uncompressed / old PDFs)
@@ -680,7 +804,6 @@ class LeadExtractor {
           const { data: { text } } = await worker.recognize(urlList[i]);
           this._ingestText(text, 'image-ocr');
           this._scanObfuscated(text, 'image-ocr');
-          this._extractPhonesFromText(text);
         } catch (err) {
           console.warn(`[LeadExtractor] OCR failed for ${urlList[i]}:`, err.message);
         }
@@ -1048,7 +1171,7 @@ class LeadExtractor {
           // Also scan tel:/mailto: links inside (catches hidden accordion links)
           clone.querySelectorAll('a[href^="tel:"], a[href^="TEL:"]').forEach(a => {
             const raw = a.getAttribute('href').replace(/^tel:/i, '').trim();
-            if (raw) this._addPhone(raw);
+            if (raw) this._addPhone(raw, 'tel-href');
           });
           clone.querySelectorAll('a[href^="mailto:"], a[href^="MAILTO:"]').forEach(a => {
             const raw = a.getAttribute('href').replace(/^mailto:/i, '').split('?')[0].trim();
@@ -1069,7 +1192,7 @@ class LeadExtractor {
    * least-specific (local national). Each produces strings that
    * _normalizePhone() will clean into E.164 or structured local form.
    */
-  _extractPhonesFromText(text) {
+  _extractPhonesFromText(text, source = 'text') {
     if (!text) return;
 
     const patterns = [
@@ -1103,7 +1226,11 @@ class LeadExtractor {
       const withExt = idx >= 0
         ? raw + LeadExtractor._extensionSuffixFromText(text, idx + raw.length)
         : raw;
-      this._addPhone(withExt);
+      if (idx >= 0 && LeadExtractor._isFaxLabelBefore(text, idx)) {
+        this._addFax(withExt);
+      } else {
+        this._addPhone(withExt, source);
+      }
     });
   }
 
@@ -1671,7 +1798,7 @@ class LeadExtractor {
     const m = text.match(EMAIL_RE) || [];
     m.forEach(e => this._addEmail(e, source));
     // Phone extraction
-    this._extractPhonesFromText(text);
+    this._extractPhonesFromText(text, source);
     // Obfuscated variants
     this._scanObfuscated(text, source);
   }
@@ -1727,37 +1854,58 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   // INTERNAL: add a phone to the deduplicated map
   // ───────────────────────────────────────────────────────────
-  _addPhone(raw) {
+  _addPhone(raw, source = 'text') {
+    this._addPhoneEntry(raw, this._phones, null, source);
+  }
+
+  _addFax(raw, source = 'text') {
+    this._addPhoneEntry(raw, this._faxes, 'fax', source);
+  }
+
+  _addPhoneEntry(raw, map, kind, source = 'text') {
     if (!raw) return;
     let clean = raw.trim();
-    // URL-decode percent-encoded sequences (e.g. %20 from tel: hrefs or data attributes)
     if (/%[0-9a-fA-F]{2}/.test(clean)) {
       try { clean = decodeURIComponent(clean).trim(); } catch (_) { clean = raw.trim(); }
     }
     if (clean.length < 7) return;
-    // Must contain at least 7 actual digits — rejects text like "mobile-one"
     const digitsOnly = clean.replace(/[^\d]/g, '');
     if (digitsOnly.length < 7) return;
-    // Reject US 555 fictitious exchange (NPA-555-XXXX) — libphonenumber may still accept these
     if (/^1?[2-9]\d{2}555\d{4}$/.test(digitsOnly)) return;
+
+    const score = LeadExtractor.phoneSourceScore(source);
+    if (
+      score < LeadExtractor.PHONE_LOW_CONFIDENCE_THRESHOLD &&
+      LeadExtractor.looksLikePhoneFalsePositive(clean, source)
+    ) {
+      return;
+    }
 
     const parsed = this._parsePhone(clean);
     if (!parsed) return;
 
     const { e164, extension } = parsed;
-    const existing = this._phones.get(e164);
+    const existing = map.get(e164);
     if (existing) {
+      if (score > (existing.sourceScore || 0)) {
+        existing.source = source;
+        existing.sourceScore = score;
+      }
       if (extension && !existing.extension) existing.extension = extension;
       return;
     }
 
     const entry = {
       phone:         e164,
+      source,
+      sourceScore:   score,
       sourceUrl:     this.sourceUrl,
       dateExtracted: new Date().toISOString(),
     };
     if (extension) entry.extension = extension;
-    this._phones.set(e164, entry);
+    if (kind) entry.kind = kind;
+    map.set(e164, entry);
+    if (kind === 'fax') this._phones.delete(e164);
   }
 
 
@@ -1769,7 +1917,8 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _scanEmbeddedJsonData(doc) {
     // Keys whose values are likely phones / emails / social URLs
-    const PHONE_KEYS   = new Set(['phone','telephone','mobile','fax','phonenumber','phone_number','tel','contact_phone','phone1','phone2','phoneMain','phoneAlt','mainPhone','altPhone','workPhone','cellPhone','homePhone','mobilePhone']);
+    const PHONE_KEYS   = new Set(['phone','telephone','mobile','phonenumber','phone_number','tel','contact_phone','phone1','phone2','phoneMain','phoneAlt','mainPhone','altPhone','workPhone','cellPhone','homePhone','mobilePhone']);
+    const FAX_KEYS     = new Set(['fax','faxnumber','fax_number']);
     const EMAIL_KEYS   = new Set(['email','mail','emailAddress','email_address','contactEmail','contact_email','email1','email2','emailMain','emailAlt','mainEmail','replyTo','reply_to','from']);
     const SOCIAL_KEYS  = new Set(['facebook','instagram','twitter','linkedin','tiktok','youtube','pinterest','snapchat','whatsapp','telegram','yelp','tripadvisor','social','socialUrl','social_url','profileUrl','profile_url']);
     const SOCIAL_HINTS = /facebook|instagram|twitter|linkedin|tiktok|youtube|pinterest|snapchat|whatsapp|telegram|yelp|tripadvisor|bsky\.app|threads\.net/i;
@@ -1782,10 +1931,10 @@ class LeadExtractor {
         if (val.includes('@') && val.length < 120 && !val.includes('\n')) {
           this._ingestText(val, 'json-data');
         }
-        if (/^tel:/i.test(val)) this._addPhone(val.replace(/^tel:/i, '').trim());
+        if (/^tel:/i.test(val)) this._addPhone(val.replace(/^tel:/i, '').trim(), 'json-data');
         if (/wa\.me\/(\+?[\d]{6,15})/.test(val)) {
           const wm = val.match(/wa\.me\/(\+?[\d]{6,15})/);
-          if (wm) this._addPhone(wm[1]);
+          if (wm) this._addPhone(wm[1], 'whatsapp');
         }
         if (SOCIAL_HINTS.test(val) && val.startsWith('http')) {
           // Run through full PLATFORMS list without touching the live DOM
@@ -1803,7 +1952,8 @@ class LeadExtractor {
         for (const [k, v] of Object.entries(val)) {
           const kl = k.toLowerCase().replace(/[_\-\s]/g, '');
           if (typeof v === 'string' && v) {
-            if (PHONE_KEYS.has(kl))  { this._addPhone(v); }
+            if (FAX_KEYS.has(kl))    { this._addFax(v); }
+            else if (PHONE_KEYS.has(kl)) { this._addPhone(v, 'json-data'); }
             if (EMAIL_KEYS.has(kl))  { this._ingestText(v, 'json-data'); }
             if (SOCIAL_KEYS.has(kl)) { this._addSocialFromUrl(v); }
           }
@@ -1850,7 +2000,7 @@ class LeadExtractor {
 
       // e) Tel / email strings in script
       const telRe = /["']tel:(\+?[\d\s\-().]{6,20})["']/g;
-      while ((am = telRe.exec(t)) !== null) this._addPhone(am[1]);
+      while ((am = telRe.exec(t)) !== null) this._addPhone(am[1], 'javascript');
 
       const mailRe = /["']mailto:([a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{1,255}\.[a-zA-Z]{2,18})["']/g;
       while ((am = mailRe.exec(t)) !== null) this._addEmail(am[1], 'javascript-mailto');
@@ -1866,7 +2016,7 @@ class LeadExtractor {
         const m = block.match(EMAIL_RE) || [];
         m.forEach(e => this._addEmail(e, 'json-fragment'));
         const telM = block.match(/"(\+1[2-9]\d{9}|(?:\+[2-9]\d{8,14}))"/g) || [];
-        telM.forEach(p => this._addPhone(p.replace(/"/g, '')));
+        telM.forEach(p => this._addPhone(p.replace(/"/g, ''), 'javascript'));
       }
     }
   }
@@ -1925,7 +2075,7 @@ class LeadExtractor {
     const telRe = /["' >]tel:(\+?[\d\s\-(). ]{6,20})["'<]/gi;
     let tm;
     while ((tm = telRe.exec(html)) !== null) {
-      this._addPhone(tm[1].trim());
+      this._addPhone(tm[1].trim(), 'raw-html-tel');
     }
 
     // ── mailto: links — any context (href, data-*, JSON, onclick) ─
@@ -1948,20 +2098,20 @@ class LeadExtractor {
     const jsonTelRe = /["'](\+\d{1,3}[\s\-.]?[\d\s\-.()]{6,18}\d)["']/g;
     let jt;
     while ((jt = jsonTelRe.exec(html)) !== null) {
-      this._addPhone(jt[1].trim());
+      this._addPhone(jt[1].trim(), 'raw-html-json');
     }
 
     // ── itemprop="telephone" content in raw HTML ──────────
     const itemTelRe = /itemprop=["']telephone["'][^>]*content=["']([^"']+)["']/gi;
     let it;
     while ((it = itemTelRe.exec(html)) !== null) {
-      this._addPhone(it[1].trim());
+      this._addPhone(it[1].trim(), 'raw-html-itemprop');
     }
     // Also reversed attribute order
     const itemTelRe2 = /content=["']([^"']+)["'][^>]*itemprop=["']telephone["']/gi;
     let it2;
     while ((it2 = itemTelRe2.exec(html)) !== null) {
-      this._addPhone(it2[1].trim());
+      this._addPhone(it2[1].trim(), 'raw-html-itemprop');
     }
   }
 
@@ -2010,11 +2160,16 @@ class LeadExtractor {
         const rawType = item['@type'] || '';
         const type = (Array.isArray(rawType) ? rawType[0] : rawType).toLowerCase().replace(/[^a-z]/g, '');
 
-        // Extract telephone from any entity
-        const tel = item.telephone || item.faxNumber;
+        const tel = item.telephone;
         if (tel) {
           (Array.isArray(tel) ? tel : [tel]).forEach(t => {
-            if (typeof t === 'string' && t) this._addPhone(t);
+            if (typeof t === 'string' && t) this._addPhone(t, 'schema-org');
+          });
+        }
+        const fax = item.faxNumber || item.fax;
+        if (fax) {
+          (Array.isArray(fax) ? fax : [fax]).forEach(t => {
+            if (typeof t === 'string' && t) this._addFax(t);
           });
         }
 
@@ -2091,7 +2246,7 @@ class LeadExtractor {
         const telEl = card.querySelector('.tel, .p-tel, [class*="tel"], a[href^="tel:"]');
         if (telEl) {
           const v = (telEl.getAttribute('href') || telEl.textContent || '').replace(/^tel:/i, '').trim();
-          if (v) this._addPhone(v);
+          if (v) this._addPhone(v, 'vcard');
         }
 
         // Email
@@ -2182,6 +2337,7 @@ class LeadExtractor {
     this._scanAttributes(doc);
     this._scanMetaPhoneTags(doc);
     this._scanFragmentedPhones(doc);
+    this._scanFragmentedFaxes(doc);
     this._scanComments(doc);
     this._scanCloudflare(doc);
     this._scanCssObfuscation(doc);
@@ -2305,16 +2461,19 @@ class LeadExtractor {
       });
     });
     const phones = Array.from(this._phones.values());
+    const faxes = Array.from(this._faxes.values());
 
     return {
       emails,
       phones,
+      faxes,
       socialLinks:  Array.from(this._socialLinks.values()),
       businessName: this._businessName || '',
       address:      this._address      || '',
       counts: {
         totalEmails: emails.length,
         totalPhones: phones.length,
+        totalFaxes:  faxes.length,
       }
     };
   }

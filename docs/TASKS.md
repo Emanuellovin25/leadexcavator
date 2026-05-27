@@ -451,8 +451,8 @@ popup/
 | [x] **6.22** Protocoale `callto:`, `sms:`, `facetime:` în `_scanAttributes` | Vitest sau fixture HTML |
 | [x] **6.23** Numere fragmentate DOM — agregă `[class*=phone]`, `[class*=tel]`, `.phone` | Vitest fixture span-split |
 | [x] **6.24** Meta tags telefon — `contact:phone_number`, telephone OG | Vitest fixture meta |
-| [ ] **6.25** Fax separat — `itemprop=faxNumber` exclus din lista principală sau tag `fax` | Vitest: fax nu apare ca phone principal |
-| [ ] **6.26** Scoring surse telefon — schema.org/tel: > plain text; reduce false positive din JS/CSS | Vitest false-positive fixtures |
+| [x] **6.25** Fax separat — `itemprop=faxNumber` exclus din lista principală sau tag `fax` | Vitest: fax nu apare ca phone principal |
+| [x] **6.26** Scoring surse telefon — schema.org/tel: > plain text; reduce false positive din JS/CSS | Vitest false-positive fixtures |
 | [ ] **6.27** Same-origin iframe scan — extrage tel/email din iframe accesibil (HubSpot/CallRail embed) | Fixture iframe same-origin |
 
 ### C — Emailuri (acuratețe)
@@ -579,3 +579,4 @@ popup/
 | 2026-05-27 | 6 | 6.22: callto/sms/facetime href protocols — `_phoneDialFromHref` in `_scanAttributes`; Vitest 105 pass |
 | 2026-05-27 | 6 | 6.23: fragmented DOM phones — `_scanFragmentedPhones` aggregates span-split numbers in phone/tel class containers; Vitest 111 pass |
 | 2026-05-27 | 6 | 6.24: meta tag phones — `_scanMetaPhoneTags` for contact:phone_number, og:telephone, og:phone_number, business:contact_data; Vitest 116 pass |
+| 2026-05-27 | 6 | 6.26: phone source scoring — schema.org/tel: > plain text; JS/CSS false-positive filter; Vitest 126 pass |
