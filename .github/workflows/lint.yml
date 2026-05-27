@@ -1,4 +1,4 @@
-name: Lint
+name: CI
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  lint:
+  lint-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,4 +19,8 @@ jobs:
 
       - run: npm ci
 
+      - run: npm run build:popup
+
       - run: npm run lint
+
+      - run: npm test

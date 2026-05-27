@@ -503,7 +503,7 @@ popup/
 | Task | Test minim |
 |------|------------|
 | [x] **6.51** Vitest noi — entity, split DOM, profile.php, early-exit, libphonenumber | `npm test` pass |
-| [ ] **6.52** Rebuild bundle + CI — `npm run build:popup`, `npm run lint`, `npm test` | Toate verzi |
+| [x] **6.52** Rebuild bundle + CI — `npm run build:popup`, `npm run lint`, `npm test` | Toate verzi |
 | [ ] **6.53** Smoke test `docs/PHASE6_SMOKE_TEST.md` + Faza 0 smoke; marchează Faza 6 ✅ | Checklist complet |
 
 ### Fișiere principale
@@ -604,3 +604,4 @@ popup/
 | 2026-05-27 | 6 | 6.49: prioritized FETCH_URL queue in service worker — contact > about > page > probe; Vitest 249 pass |
 | 2026-05-27 | 6 | 6.50: EXTRACT_INLINE fast path — LeadExtractor in content script, Phase A fără HTML transfer; deferred EXTRACT_PAGE for discovery/OCR; Vitest 250 pass |
 | 2026-05-27 | 6 | 6.51: Vitest phase6-accuracy — entity, split DOM, profile.php, early-exit, libphonenumber regression anchors; `docs/PHASE6_TESTS.md`; Vitest 258 pass |
+| 2026-05-27 | 6 | 6.52: ESLint overrides Faza 6 (ESM SW, class fields, content globals); CI + build:popup; lint 0 errors, 258 Vitest pass |

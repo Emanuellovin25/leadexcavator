@@ -34,6 +34,8 @@ module.exports = {
     'graphify-out/',
     '**/*.min.js',
     '**/*.wasm.js',
+    'popup/modules.bundle.js',
+    'utils/lpn.js',
   ],
   rules: {
     // Light baseline — no style wars on legacy code
@@ -58,6 +60,43 @@ module.exports = {
   },
   overrides: [
     {
+      files: [
+        'background/background.js',
+        'utils/fetch-guard.js',
+        'utils/fetch-priority.js',
+        'utils/fetch-queue.js',
+        'scripts/libphonenumber-entry.js',
+      ],
+      env: { browser: true, webextensions: true },
+      parserOptions: { sourceType: 'module', ecmaVersion: 2022 },
+    },
+    {
+      files: ['utils/extractor.js'],
+      parserOptions: { ecmaVersion: 2022 },
+      globals: {
+        LPN: 'readonly',
+      },
+    },
+    {
+      files: ['content/content.js'],
+      globals: {
+        ContactReveal: 'readonly',
+        LeadExtractor: 'readonly',
+      },
+    },
+    {
+      files: ['utils/scan-contact-urls.js'],
+      env: { node: true, browser: true },
+      globals: {
+        module: 'readonly',
+      },
+    },
+    {
+      files: ['scripts/build-popup-modules.mjs', 'tests/build-popup.test.js', 'tests/popup-bundle-smoke.test.js'],
+      env: { node: true },
+      parserOptions: { sourceType: 'module', ecmaVersion: 2022 },
+    },
+    {
       files: ['tests/**/*.js', 'vitest.config.js'],
       env: { node: true },
       parserOptions: { sourceType: 'module' },
@@ -73,6 +112,7 @@ module.exports = {
         showToast: 'readonly',
         _storageGet: 'readonly',
         initOnboarding: 'readonly',
+        resetMonthlyQuotas: 'readonly',
         _initPopupLeadMeta: 'readonly',
         _initRecentActivity: 'readonly',
         ExportUI: 'readonly',
