@@ -465,7 +465,7 @@ popup/
 | [x] **6.31** Click-to-reveal extins — „Email us”, „Show address”, etc. în `content.js` | Manual accordion email |
 | [x] **6.32** Formulare — `action=mailto:` + hidden inputs `name=email` | Vitest form fixture |
 | [x] **6.33** Split email DOM — span-uri adiacente `user` + `@` + `domain` | Vitest split spans |
-| [ ] **6.34** Punycode/IDN — normalizare domeniu în `_isValidEmail` | Vitest xn-- domain |
+| [x] **6.34** Punycode/IDN — normalizare domeniu în `_isValidEmail` | Vitest xn-- domain |
 | [ ] **6.35** Sort email priority — info/contact/office primele în card | Vitest sort order |
 
 ### D — Social links (acuratețe)
@@ -587,3 +587,4 @@ popup/
 | 2026-05-27 | 6 | 6.31: click-to-reveal extins — `utils/contact-reveal.js`, aria-expanded accordions, safe anchors; Vitest 148 pass |
 | 2026-05-27 | 6 | 6.32: form emails — `_scanForms` mailto action + hidden name=email; Vitest 153 pass |
 | 2026-05-27 | 6 | 6.33: split email DOM — `_scanFragmentedEmails`, container + @-span siblings; Vitest 159 pass |
+| 2026-05-27 | 6 | 6.34: punycode/IDN — `normalizeEmailDomain`/`normalizeEmailAddress`, punycode TLD bypass; Vitest 167 pass |

@@ -269,6 +269,44 @@ class LeadExtractor {
     return LeadExtractor.normalizeHomoglyphText(LeadExtractor.stripZeroWidthChars(local));
   }
 
+  /** True when a domain label is ASCII punycode (xn--…). */
+  static isPunycodeLabel(label) {
+    return typeof label === 'string' && /^xn--[a-z0-9-]{4,}$/i.test(label);
+  }
+
+  /**
+   * Normalize IDN/Unicode domain labels to ASCII punycode via URL.hostname.
+   * Already-ASCII domains (including xn--) are lowercased and returned as-is.
+   */
+  static normalizeEmailDomain(domain) {
+    if (!domain || typeof domain !== 'string') return '';
+    let d = domain.trim().toLowerCase().replace(/\.+$/, '');
+    if (!d) return '';
+    if (/[^\x21-\x7e]/.test(d)) {
+      try {
+        if (typeof URL !== 'undefined') {
+          d = new URL(`http://${d}`).hostname;
+        } else {
+          return '';
+        }
+      } catch (_) {
+        return '';
+      }
+    }
+    return d;
+  }
+
+  /** Normalize local + domain for validation and storage (IDN → punycode domain). */
+  static normalizeEmailAddress(email) {
+    if (!email || typeof email !== 'string') return '';
+    const i = email.lastIndexOf('@');
+    if (i < 1) return '';
+    const local = LeadExtractor.normalizeEmailLocalPart(email.slice(0, i).toLowerCase());
+    const domain = LeadExtractor.normalizeEmailDomain(email.slice(i + 1));
+    if (!local || !domain) return '';
+    return `${local}@${domain}`;
+  }
+
   _decodeObfuscatedText(text) {
     if (!text) return text;
     const entities = LeadExtractor.normalizeHomoglyphText(
@@ -2005,6 +2043,9 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _isValidEmail(email) {
     if (!email || typeof email !== 'string') return false;
+    const normalized = LeadExtractor.normalizeEmailAddress(email);
+    if (!normalized) return false;
+    email = normalized;
     const i = email.lastIndexOf('@');
     if (i < 1) return false;
     const local  = email.slice(0, i);
@@ -2042,7 +2083,9 @@ class LeadExtractor {
     if (tld.length > 6 && /^(?:com|net|org|edu|gov|biz|int|mil|arpa)/.test(tld)) return false;
     // Strict TLD validation — reject fabricated TLDs
     const tldLow = tld.toLowerCase();
-    if (tldLow.length === 2) {
+    if (LeadExtractor.isPunycodeLabel(tldLow)) {
+      // IDN TLD encoded as xn-- (e.g. .中国 → xn--fiqs8s)
+    } else if (tldLow.length === 2) {
       if (!VALID_CC_TLDS.has(tldLow)) return false;
     } else if (tldLow.length >= 4) {
       if (!VALID_LONG_TLDS.has(tldLow)) return false;
@@ -2096,6 +2139,8 @@ class LeadExtractor {
       const _stripped = _local.replace(/^[a-zA-Z]*\d{4}[\d.]{5,}([a-zA-Z][a-zA-Z0-9._+-]*)$/, '$1');
       if (_stripped !== _local && _stripped.length > 0) clean = _stripped + clean.slice(_atIdx);
     }
+    const normalizedAddr = LeadExtractor.normalizeEmailAddress(clean);
+    if (normalizedAddr) clean = normalizedAddr;
     if (!this._isValidEmail(clean)) return;
     if (this._isBlacklisted(clean)) return;
     if (this._emails.has(clean)) return; // exact duplicate

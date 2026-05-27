@@ -757,6 +757,55 @@ describe('LeadExtractor — same-origin iframe scan (6.27)', () => {
   });
 });
 
+describe('LeadExtractor — punycode/IDN domains (6.34)', () => {
+  it('normalizeEmailDomain converts Unicode labels to xn-- punycode', () => {
+    expect(LeadExtractor.normalizeEmailDomain('münchen.co')).toBe('xn--mnchen-3ya.co');
+    expect(LeadExtractor.normalizeEmailDomain('例子.cn')).toBe('xn--fsqu00a.cn');
+  });
+
+  it('normalizeEmailDomain leaves existing xn-- labels unchanged', () => {
+    expect(LeadExtractor.normalizeEmailDomain('xn--bcher-kva.co')).toBe('xn--bcher-kva.co');
+  });
+
+  it('normalizeEmailAddress normalizes full Unicode email', () => {
+    expect(LeadExtractor.normalizeEmailAddress('Contact@münchen.co')).toBe(
+      'contact@xn--mnchen-3ya.co',
+    );
+    expect(LeadExtractor.normalizeEmailAddress('info@例子.cn')).toBe('info@xn--fsqu00a.cn');
+  });
+
+  it('_isValidEmail accepts punycode xn-- domain', () => {
+    const ext = makeExtractor();
+    expect(ext._isValidEmail('team@xn--bcher-kva.co')).toBe(true);
+  });
+
+  it('_addEmail stores Unicode domain as punycode', () => {
+    const ext = makeExtractor();
+    ext._addEmail('sales@münchen.co', 'test');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('sales@xn--mnchen-3ya.co');
+  });
+
+  it('scanPage extracts mailto IDN domain as punycode', () => {
+    const html = '<html><body><a href="mailto:hello@例子.cn">Email us</a></body></html>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('hello@xn--fsqu00a.cn');
+  });
+
+  it('isPunycodeLabel detects xn-- TLD labels', () => {
+    expect(LeadExtractor.isPunycodeLabel('xn--fiqs8s')).toBe(true);
+    expect(LeadExtractor.isPunycodeLabel('co')).toBe(false);
+    expect(LeadExtractor.isPunycodeLabel('xn--')).toBe(false);
+  });
+
+  it('rejects email when IDN domain cannot be encoded', () => {
+    const ext = makeExtractor();
+    ext._addEmail('bad@\uD800.invalid', 'test');
+    expect(ext.getResults().emails).toHaveLength(0);
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();
