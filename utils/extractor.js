@@ -596,6 +596,124 @@ class LeadExtractor {
 
 
   // ───────────────────────────────────────────────────────────
+  // 5c. FRAGMENTED DOM EMAILS — span-split user + @ + domain
+  // ───────────────────────────────────────────────────────────
+  /** True when class token is an email container (avoids "female" false positive on [class*=email]). */
+  static isEmailContainerToken(token) {
+    const t = String(token || '').toLowerCase();
+    if (!t) return false;
+    if (t === 'email' || t === 'e-mail' || t === 'e_mail' || t === 'emailaddress') return true;
+    if (t === 'contact-email' || t === 'footer-email' || t === 'email-address' || t === 'mail-address') {
+      return true;
+    }
+    if (/^email[-_]/.test(t) || /[-_]email$/.test(t) || /[-_]email[-_]/.test(t)) return true;
+    return false;
+  }
+
+  static isEmailContainerElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if ((el.getAttribute('itemprop') || '').trim().toLowerCase() === 'email') return true;
+    if (el.classList?.contains('email')) return true;
+    const cls = (el.getAttribute('class') || '').trim();
+    if (!cls) return false;
+    return cls.split(/\s+/).some((token) => LeadExtractor.isEmailContainerToken(token));
+  }
+
+  /** Join descendant text for emails split across spans (e.g. info + @ + acme.com). */
+  static aggregateFragmentedEmailText(el) {
+    if (!el) return '';
+    const chunks = [];
+    const collect = (node) => {
+      if (node.nodeType === 3) {
+        chunks.push(node.textContent || '');
+      } else if (node.nodeType === 1) {
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'noscript') return;
+        node.childNodes.forEach(collect);
+      }
+    };
+    collect(el);
+    let text = chunks.join('').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+    text = text.replace(
+      /^(?:e-?mail|e-mail|mail)\s*[:.\-–—]?\s*/i,
+      '',
+    );
+    return text.trim();
+  }
+
+  static EMAIL_SPLIT_INLINE_TAGS = new Set([
+    'span', 'em', 'strong', 'b', 'i', 'small', 'font', 'label', 'a',
+  ]);
+
+  /** Parent has inline children and an @-only segment (anti-spam split pattern). */
+  static isAdjacentEmailSplitParent(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const kids = [...el.children];
+    if (kids.length < 2 || kids.length > 12) return false;
+    if (!kids.every((k) => LeadExtractor.EMAIL_SPLIT_INLINE_TAGS.has(k.tagName.toLowerCase()))) {
+      return false;
+    }
+    const parts = kids.map((k) => (k.textContent || '').replace(/\u00a0/g, ' ').trim());
+    const hasAtPart = parts.some((t) => {
+      const d = LeadExtractor.decodeHtmlEntities(t).trim();
+      return d === '@';
+    });
+    if (!hasAtPart) return false;
+    const joined = LeadExtractor.aggregateFragmentedEmailText(el);
+    return joined.includes('@');
+  }
+
+  _emailFromFragmentedText(text) {
+    if (!text || !text.includes('@')) return null;
+    const normalized = LeadExtractor.normalizeHomoglyphText(
+      LeadExtractor.stripZeroWidthChars(LeadExtractor.decodeHtmlEntities(text)),
+    );
+    const matches = normalized.match(EMAIL_RE) || [];
+    for (const candidate of matches) {
+      if (this._isValidEmail(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  _scanFragmentedEmails(doc) {
+    const selector = '[class*="email"], .email, [itemprop="email"]';
+    let candidates;
+    try {
+      candidates = [...doc.querySelectorAll(selector)];
+    } catch (_) {
+      candidates = [];
+    }
+
+    candidates = candidates.filter((el) => LeadExtractor.isEmailContainerElement(el));
+    const outer = candidates.filter(
+      (el) => !candidates.some((other) => other !== el && other.contains(el)),
+    );
+
+    const seenParents = new Set();
+    outer.forEach((el) => {
+      const email = this._emailFromFragmentedText(LeadExtractor.aggregateFragmentedEmailText(el));
+      if (email) this._addEmail(email, 'fragmented-dom');
+      seenParents.add(el);
+    });
+
+    try {
+      doc.querySelectorAll('span, em, strong, i, b, font, label').forEach((atEl) => {
+        if (atEl.children.length > 0) return;
+        const raw = (atEl.textContent || '').replace(/\u00a0/g, ' ').trim();
+        const decoded = LeadExtractor.decodeHtmlEntities(raw).trim();
+        if (decoded !== '@') return;
+        const parent = atEl.parentElement;
+        if (!parent || seenParents.has(parent)) return;
+        if (!LeadExtractor.isAdjacentEmailSplitParent(parent)) return;
+        seenParents.add(parent);
+        const email = this._emailFromFragmentedText(LeadExtractor.aggregateFragmentedEmailText(parent));
+        if (email) this._addEmail(email, 'fragmented-dom');
+      });
+    } catch (_) {}
+  }
+
+
+  // ───────────────────────────────────────────────────────────
   // 6. HTML COMMENTS
   // ───────────────────────────────────────────────────────────
   _scanComments(doc) {
@@ -1236,6 +1354,7 @@ class LeadExtractor {
     this._scanMetaPhoneTags(doc);
     this._scanFragmentedPhones(doc);
     this._scanFragmentedFaxes(doc);
+    this._scanFragmentedEmails(doc);
     this._scanStructuredSections(doc);
     this._scanSocialLinks(doc);
     if (doc.body) this._scanPlainText(doc.body);
@@ -2494,6 +2613,7 @@ class LeadExtractor {
     this._scanMetaPhoneTags(doc);
     this._scanFragmentedPhones(doc);
     this._scanFragmentedFaxes(doc);
+    this._scanFragmentedEmails(doc);
     this._scanComments(doc);
     this._scanCloudflare(doc);
     this._scanCssObfuscation(doc);

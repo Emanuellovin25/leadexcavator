@@ -584,6 +584,78 @@ describe('LeadExtractor — CSS content pseudo-element emails (6.30)', () => {
   });
 });
 
+describe('LeadExtractor — fragmented DOM emails (6.33)', () => {
+  it('aggregateFragmentedEmailText joins span-split address', () => {
+    const html = [
+      '<div class="email">',
+      '<span class="email-user">contact</span>',
+      '<span class="email-at">@</span>',
+      '<span class="email-domain">acme.co</span>',
+      '</div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const el = doc.querySelector('.email');
+    expect(LeadExtractor.aggregateFragmentedEmailText(el)).toBe('contact@acme.co');
+  });
+
+  it('isEmailContainerElement rejects female false positive on [class*=email]', () => {
+    const html = '<div class="female">contact@hidden.co</div>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(LeadExtractor.isEmailContainerElement(doc.querySelector('.female'))).toBe(false);
+  });
+
+  it('isEmailContainerElement accepts email, e-mail, and contact-email tokens', () => {
+    const html = [
+      '<div class="footer-email"></div>',
+      '<div class="e-mail"></div>',
+      '<div itemprop="email"></div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(LeadExtractor.isEmailContainerElement(doc.querySelector('.footer-email'))).toBe(true);
+    expect(LeadExtractor.isEmailContainerElement(doc.querySelector('.e-mail'))).toBe(true);
+    expect(LeadExtractor.isEmailContainerElement(doc.querySelector('[itemprop="email"]'))).toBe(true);
+  });
+
+  it('scanPage extracts email from class email split spans', () => {
+    const html = [
+      '<div class="contact-email">',
+      '<span>sales</span><span>@</span><span>widget.io</span>',
+      '</div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const row = ext.getResults().emails.find((e) => e.email === 'sales@widget.io');
+    expect(row).toBeDefined();
+    expect(row.source).toBe('fragmented-dom');
+  });
+
+  it('scanPage extracts adjacent spans with @ child without email class container', () => {
+    const html = '<p class="intro"><span>hello</span><span>@</span><span>split-test.co</span></p>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const row = ext.getResults().emails.find((e) => e.email === 'hello@split-test.co');
+    expect(row).toBeDefined();
+    expect(row.source).toBe('fragmented-dom');
+  });
+
+  it('uses outermost email container when nested email-class spans match', () => {
+    const html = [
+      '<div class="email-block email">',
+      '<span class="email-label">Email:</span>',
+      '<span>info</span><span>@</span><span>nested.co</span>',
+      '</div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const emails = ext.getResults().emails.filter((e) => e.email === 'info@nested.co');
+    expect(emails).toHaveLength(1);
+    expect(emails[0].source).toBe('fragmented-dom');
+  });
+});
+
 describe('LeadExtractor — form emails (6.32)', () => {
   it('extracts email from form action mailto:', () => {
     const html = [
