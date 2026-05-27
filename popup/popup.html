@@ -116,52 +116,63 @@
     </button>
   </div>
 
-  <!-- Scan quota — Free plan only -->
-  <div class="csv-quota-bar scan-quota-bar" id="scan-quota-bar" style="display:none">
-    <div class="csv-quota-info">
-      <span class="csv-quota-label">Page scans this month</span>
-      <span class="csv-quota-count"><span id="scan-quota-used">0</span>&thinsp;/&thinsp;<span id="scan-quota-total">25</span> used</span>
+  <!-- Free plan quotas — 4 circular rings -->
+  <div class="quota-rings-row" id="main-quota-rings" style="display:none">
+    <div class="quota-ring-item">
+      <div class="quota-ring" id="scan-quota-ring" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="25">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="quota-ring-bg" cx="18" cy="18" r="15.9155"/>
+          <circle class="quota-ring-progress" cx="18" cy="18" r="15.9155" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </svg>
+        <span class="quota-ring-text"><span id="scan-quota-used">0</span>/<span id="scan-quota-total">25</span></span>
+      </div>
+      <span class="quota-ring-label">Scan</span>
     </div>
-    <div class="csv-quota-track">
-      <div class="csv-quota-fill" id="scan-quota-fill"></div>
+    <div class="quota-ring-item">
+      <div class="quota-ring" id="csv-main-quota-ring" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="10">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="quota-ring-bg" cx="18" cy="18" r="15.9155"/>
+          <circle class="quota-ring-progress" cx="18" cy="18" r="15.9155" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </svg>
+        <span class="quota-ring-text"><span id="main-csv-quota-used">0</span>/<span id="main-csv-quota-total">10</span></span>
+      </div>
+      <span class="quota-ring-label">CSV</span>
     </div>
-  </div>
-
-  <!-- Outreach quota — Free plan only -->
-  <div class="csv-quota-bar outreach-quota-bar" id="outreach-quota-bar" style="display:none">
-    <div class="csv-quota-info">
-      <span class="csv-quota-label">Outreach generations this month</span>
-      <span class="csv-quota-count"><span id="outreach-quota-used">0</span>&thinsp;/&thinsp;<span id="outreach-quota-total">25</span> used</span>
+    <div class="quota-ring-item">
+      <div class="quota-ring" id="gmaps-quota-ring" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="25">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="quota-ring-bg" cx="18" cy="18" r="15.9155"/>
+          <circle class="quota-ring-progress" cx="18" cy="18" r="15.9155" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </svg>
+        <span class="quota-ring-text"><span id="gmaps-quota-used">0</span>/<span id="gmaps-quota-total">25</span></span>
+      </div>
+      <span class="quota-ring-label">Maps</span>
     </div>
-    <div class="csv-quota-track">
-      <div class="csv-quota-fill" id="outreach-quota-fill"></div>
-    </div>
-  </div>
-
-  <!-- Google Maps quota — Free plan only -->
-  <div class="csv-quota-bar gmaps-quota-bar" id="gmaps-quota-bar" style="display:none">
-    <div class="csv-quota-info">
-      <span class="csv-quota-label">Maps businesses saved this month</span>
-      <span class="csv-quota-count"><span id="gmaps-quota-used">0</span>&thinsp;/&thinsp;<span id="gmaps-quota-total">25</span> used</span>
-    </div>
-    <div class="csv-quota-track">
-      <div class="csv-quota-fill" id="gmaps-quota-fill"></div>
+    <div class="quota-ring-item">
+      <div class="quota-ring" id="outreach-quota-ring" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="25">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="quota-ring-bg" cx="18" cy="18" r="15.9155"/>
+          <circle class="quota-ring-progress" cx="18" cy="18" r="15.9155" stroke-dasharray="100" stroke-dashoffset="100"/>
+        </svg>
+        <span class="quota-ring-text"><span id="outreach-quota-used">0</span>/<span id="outreach-quota-total">25</span></span>
+      </div>
+      <span class="quota-ring-label">Outreach</span>
     </div>
   </div>
 
   <!-- Scan limit reached — upgrade prompt (Free only) -->
   <div class="limit-overlay" id="scan-limit-overlay">
-    <div class="limit-title">Monthly scan limit reached</div>
-    <div class="limit-desc">You've used all <span id="scan-limit-total">25</span> page scans this month. Upgrade to PRO for unlimited scans — full-site crawl stays included on every scan.</div>
-    <button class="btn-upgrade" id="btn-limit-upgrade">Upgrade to PRO &rarr;</button>
+    <div class="limit-title">You've found your first leads — ready to scale?</div>
+    <div class="limit-desc" id="scan-limit-desc">You've used all <span id="scan-limit-total">25</span> Free scans this month — full-site crawl was included on every one. Upgrade to PRO to build a lead pipeline with unlimited scans.</div>
+    <button class="btn-upgrade" id="btn-limit-upgrade">Build your pipeline with PRO &rarr;</button>
     <div class="limit-reset">Resets on the 1st of each month</div>
   </div>
 
   <!-- Google Maps limit reached — upgrade prompt (Free only) -->
   <div class="limit-overlay gmaps-limit-overlay" id="gmaps-limit-overlay">
-    <div class="limit-title">Monthly Maps limit reached</div>
-    <div class="limit-desc">You've saved all <span id="gmaps-limit-total">25</span> businesses allowed on the Free plan this month. Upgrade to PRO for unlimited Google Maps extraction.</div>
-    <button class="btn-upgrade" id="btn-gmaps-limit-upgrade">Upgrade to PRO &rarr;</button>
+    <div class="limit-title">Great start — ready to scale Maps?</div>
+    <div class="limit-desc" id="gmaps-limit-desc">You've saved <span id="gmaps-limit-total">25</span> businesses this month — a solid start finding your first leads. PRO unlocks unlimited Maps extraction to build your full pipeline.</div>
+    <button class="btn-upgrade" id="btn-gmaps-limit-upgrade">Build your pipeline with PRO &rarr;</button>
     <div class="limit-reset">Resets on the 1st of each month</div>
   </div>
 
@@ -273,7 +284,7 @@
   <!-- No plan / limit notice -->
   <div class="verify-nokey-row" id="verify-nokey-row">
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-    <span id="verify-nokey-msg">ZeroBounce verification is available on the <button class="btn-inline-link" id="btn-go-upgrade">PRO plan</button></span>
+    <span id="verify-nokey-msg">ZeroBounce builds a verified lead pipeline — available on <button class="btn-inline-link" id="btn-go-upgrade">PRO</button></span>
   </div>
 
   <!-- Bottom action bar -->
@@ -337,8 +348,8 @@
   <div class="csv-unlimited-badge" id="csv-unlimited-badge" style="display:none">
     <div class="csv-unlimited-icon">&#8734;</div>
     <div class="csv-unlimited-text">
-      <span class="csv-unlimited-title">Unlimited uploads &amp; rows</span>
-      <span class="csv-unlimited-sub">No monthly caps on your plan</span>
+      <span class="csv-unlimited-title">Build a lead pipeline</span>
+      <span class="csv-unlimited-sub">Unlimited uploads &amp; rows on PRO</span>
     </div>
   </div>
 
@@ -352,21 +363,15 @@
     </div>
     <p class="dropzone-title">Drop your CSV here</p>
     <p class="dropzone-desc">or <span class="dropzone-link">click to browse</span></p>
-    <p class="dropzone-hint" id="dropzone-hint">One URL per row · 10 URLs/month on Free</p>
+    <p class="dropzone-hint" id="dropzone-hint">One URL per row · 10 URLs/month on Free — find your first leads</p>
   </div>
 
   <!-- Bulk CSV limit reached — upgrade prompt (Free only) -->
   <div class="limit-overlay csv-limit-overlay" id="csv-limit-overlay">
-    <div class="limit-title">Monthly bulk limit reached</div>
-    <div class="limit-desc">You've processed all <span id="csv-limit-total">10</span> bulk URLs allowed on the Free plan this month. Upgrade to PRO for unlimited CSV extraction.</div>
-    <button class="btn-upgrade" id="btn-csv-limit-upgrade">Upgrade to PRO &rarr;</button>
+    <div class="limit-title">You've processed your Free batch — ready to scale?</div>
+    <div class="limit-desc" id="csv-limit-desc">You've processed <span id="csv-limit-total">10</span> bulk URLs this month — page crawl was included on each. Upgrade to PRO to build a lead pipeline with unlimited CSV extraction.</div>
+    <button class="btn-upgrade" id="btn-csv-limit-upgrade">Build your pipeline with PRO &rarr;</button>
     <div class="limit-reset">Resets on the 1st of each month</div>
-  </div>
-
-  <!-- Upgrade nudge — Free Plan only -->
-  <div class="csv-upgrade-row" id="csv-upgrade-row" style="display:none">
-    <span class="csv-upgrade-txt">Upgrade for unlimited uploads &amp; rows</span>
-    <button class="csv-upgrade-btn" id="btn-csv-upgrade">Upgrade &rarr;</button>
   </div>
 
   <div class="csv-file-bar" id="csv-file-bar">
@@ -819,9 +824,9 @@
 
   <!-- Outreach limit reached — upgrade prompt (Free only) -->
   <div class="limit-overlay outreach-limit-overlay" id="outreach-limit-overlay">
-    <div class="limit-title">Monthly generation limit reached</div>
-    <div class="limit-desc">You've used all <span id="outreach-limit-total">25</span> outreach generations this month. Upgrade to PRO for unlimited message generation.</div>
-    <button class="btn-upgrade" id="btn-outreach-limit-upgrade">Upgrade to PRO &rarr;</button>
+    <div class="limit-title">You've tested outreach — ready to scale?</div>
+    <div class="limit-desc" id="outreach-limit-desc">You've used all <span id="outreach-limit-total">25</span> outreach generations this month. Upgrade to PRO to build a lead pipeline with unlimited message generation.</div>
+    <button class="btn-upgrade" id="btn-outreach-limit-upgrade">Build your pipeline with PRO &rarr;</button>
     <div class="limit-reset">Resets on the 1st of each month</div>
   </div>
 
@@ -1196,7 +1201,7 @@
     </div>
     <p class="zb-lock-title">250 ZeroBounce verifications / 30 days</p>
     <p class="zb-lock-sub">Premium verification · removes bounces before you send</p>
-    <button class="zb-lock-cta" id="zb-lock-upgrade-btn">Unlock with PRO →</button>
+    <button class="zb-lock-cta" id="zb-lock-upgrade-btn">Build a verified pipeline with PRO →</button>
   </div>
   <div class="zb-content" id="zb-content">
     <div class="zb-header">
@@ -1274,6 +1279,10 @@
   </button>
 </nav>
 
+<script src="modules/export-ui.js"></script>
+<script src="modules/stats.js"></script>
+<script src="modules/gmaps.js"></script>
+<script src="modules/csv-bulk.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

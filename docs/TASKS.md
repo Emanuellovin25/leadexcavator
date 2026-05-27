@@ -19,8 +19,8 @@ Plan de îmbunătățire în faze independente.
 | 0 | Pregătire & baseline | ✅ done |
 | 1 | Quick wins (curățenie) | ✅ done |
 | 2 | Tooling (lint/format) | ✅ done |
-| 2.5 | Productizare Free vs Unlimited | 🔄 in progress |
-| 3 | Split popup.js | ⬜ pending |
+| 2.5 | Productizare Free vs Unlimited | ✅ done |
+| 3 | Split popup.js | 🔄 in progress |
 | 4 | Teste + bundler (opțional) | ⬜ pending |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
@@ -260,13 +260,13 @@ Rezumat rapid:
   - se actualizează doar când crește numărul de useri plătitori
   - vizibil în upgrade/paywall/settings unde utilizatorul decide să cumpere
   - compară clar early price cu prețul PRO post-250
-- [ ] **2.5.17** Actualizează copy și upgrade prompts:
+- [x] **2.5.17** Actualizează copy și upgrade prompts:
   - Free = „find your first leads”
   - PRO/Unlimited = „build a lead pipeline”
   - early adopter = „lock in founder pricing before PRO becomes $19.99/mo”
   - fiecare limită explică ce se deblochează fără să blocheze primul moment de valoare
-- [ ] **2.5.18** Rulează smoke test Faza 0 + checklist-ul specific de mai jos.
-- [ ] **2.5.19** Marchează Faza 2.5 ✅ în acest fișier.
+- [x] **2.5.18** Rulează smoke test Faza 0 + checklist-ul specific de mai jos.
+- [x] **2.5.19** Marchează Faza 2.5 ✅ în acest fișier.
 
 ### Checklist verificare feature-by-feature
 
@@ -291,14 +291,14 @@ Rezumat rapid:
 
 ### Audit erori și îmbunătățiri
 
-- [ ] Caută limite duplicate hardcodate în `popup/`, `pages/`, `utils/`, `background/`.
-- [ ] Caută storage keys vechi sau nefolosite pentru quotas/verificări.
-- [ ] Caută copy înșelător: „unlimited”, „verified”, „ZeroBounce”, „Google Sheets” în Free.
-- [ ] Caută copy/pricing inconsistent între $9.99 founder, $97 lifetime, $19.99 PRO și $149 anual.
-- [ ] Caută referințe rămase la email classification după eliminare.
-- [ ] Verifică console errors în side panel, History, Settings, Dashboard, Google Maps flow.
-- [ ] Verifică edge cases: fără emailuri, fără internet, backend indisponibil, limită atinsă în mijlocul bulk/Maps, early adopter sold out în timpul checkout-ului.
-- [ ] Notează îmbunătățiri descoperite, dar nu le implementa în această fază dacă sunt în afara scope-ului.
+- [x] Caută limite duplicate hardcodate în `popup/`, `pages/`, `utils/`, `background/`.
+- [x] Caută storage keys vechi sau nefolosite pentru quotas/verificări.
+- [x] Caută copy înșelător: „unlimited”, „verified”, „ZeroBounce”, „Google Sheets” în Free.
+- [x] Caută copy/pricing inconsistent între $9.99 founder, $97 lifetime, $19.99 PRO și $149 anual.
+- [x] Caută referințe rămase la email classification după eliminare.
+- [ ] Verifică console errors în side panel, History, Settings, Dashboard, Google Maps flow. *(manual Chrome)*
+- [ ] Verifică edge cases: fără emailuri, fără internet, backend indisponibil, limită atinsă în mijlocul bulk/Maps, early adopter sold out în timpul checkout-ului. *(manual/staging)*
+- [x] Notează îmbunătățiri descoperite, dar nu le implementa în această fază dacă sunt în afara scope-ului. → `docs/PHASE2.5_SMOKE_TEST.md`
 
 ### Fișiere așteptate modificate
 
@@ -331,10 +331,10 @@ popup/
 
 ### Sub-faze (câte una per chat)
 
-- [ ] **3.1** Creează `popup/modules/` + extrage `export-ui.js` (download modal, select all, HubSpot/CSV/Sheets handlers)
-- [ ] **3.2** Extrage `stats.js` (stats screen din side panel)
-- [ ] **3.3** Extrage `gmaps.js` (Google Maps extraction + export)
-- [ ] **3.4** Extrage `csv-bulk.js` (CSV upload, BulkExtractor UI, resume banner)
+- [x] **3.1** Creează `popup/modules/` + extrage `export-ui.js` (download modal, select all, HubSpot/CSV/Sheets handlers)
+- [x] **3.2** Extrage `stats.js` (stats screen din side panel)
+- [x] **3.3** Extrage `gmaps.js` (Google Maps extraction + export)
+- [x] **3.4** Extrage `csv-bulk.js` (CSV upload, BulkExtractor UI, resume banner)
 - [ ] **3.5** Extrage `scan.js` (Scan Page, filtre, carduri, verificare)
 - [ ] **3.6** Extrage `outreach-ui.js` (issue picker, message generator UI)
 - [ ] **3.7** Extrage `history-bridge.js` + `account.js` (plan badge, referral, ZB widget)
@@ -397,3 +397,6 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.10: Basic email check — `utils/basic-email-check.js`, Edge Function `check-email-basic`, btn Basic Check, statusuri distincte în UI/export/history/dashboard |
 | 2026-05-27 | 2.5 | 2.5.11: ZeroBounce UX — widget popup cu Selected/Unverified/All, confirm modal credite, auto-verify OFF default (paid), usage 250/30 zile + top-up, mesaje limit reached |
 | 2026-05-27 | 2.5 | 2.5.16: FOMO bar X/250 spots left, $9.99/$97 founder buttons, live refresh + sold-out hide |
+| 2026-05-27 | 2.5 | 2.5.17: copy Free/PRO/founder — find first leads vs build pipeline, limit overlays value-first, Config COPY_* constants |
+| 2026-05-27 | 2.5 | 2.5.18: smoke test automated + static audit PASS → `docs/PHASE2.5_SMOKE_TEST.md` |
+| 2026-05-27 | 3 | 3.4: extracted `popup/modules/csv-bulk.js` — CSV upload, bulk quota, cards, resume banner |
