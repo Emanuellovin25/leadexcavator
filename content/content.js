@@ -87,16 +87,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return parts.join('\n');
       }
 
-      // Wait for DOM to stabilize (no mutations for 150ms) before snapshot.
-      // Hard cap at 1500ms for SPAs with slow async hydration (Next.js, Vue fetch).
-      const MAX_WAIT    = 1000;
-      const STABLE_MS   = 150;
-      const startedAt   = Date.now();
-      let lastMutation  = Date.now();
+      // Wait for DOM quiescence (no mutations for STABLE_MS) before snapshot.
+      // Static pages typically snapshot in ~80–120ms. SPAs that keep mutating
+      // never reach quiescence — hard-cap at MAX_WAIT and snapshot anyway.
+      const MAX_WAIT     = 1000;
+      const STABLE_MS    = 80;
+      const POLL_MS      = 20;
+      const startedAt    = Date.now();
+      let lastMutation   = Date.now();
+      let spaHydrating   = false;
 
       function takeSnapshot() {
         observer.disconnect();
         clearTimeout(hardCap);
+        clearTimeout(pollTimer);
         try {
           const shadowHtml = _collectShadowHtml(document, 0);
           const snapshot = {
@@ -106,6 +110,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             text:      document.body?.innerText || '',
             pageTitle: document.title || '',
             pageUrl:   location.href,
+            spaHydrating,
+            waitMs:    Date.now() - startedAt,
           };
           _restored.forEach(fn => { try { fn(); } catch (_) {} });
           sendResponse(snapshot);
@@ -115,17 +121,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       }
 
-      const observer = new MutationObserver(() => { lastMutation = Date.now(); });
+      const observer = new MutationObserver(() => {
+        const now = Date.now();
+        // Mutations still arriving after the first stability window → SPA hydration
+        if (now - lastMutation < STABLE_MS && now - startedAt >= STABLE_MS) {
+          spaHydrating = true;
+        }
+        lastMutation = now;
+      });
       observer.observe(document.body || document.documentElement,
         { childList: true, subtree: true, characterData: true });
 
       const hardCap = setTimeout(takeSnapshot, MAX_WAIT);
+      let pollTimer;
 
       (function pollStable() {
-        if (Date.now() - lastMutation >= STABLE_MS || Date.now() - startedAt >= MAX_WAIT) {
+        const elapsed = Date.now() - startedAt;
+        const quiet   = Date.now() - lastMutation >= STABLE_MS;
+        if (quiet || elapsed >= MAX_WAIT) {
           takeSnapshot();
         } else {
-          setTimeout(pollStable, 50);
+          pollTimer = setTimeout(pollStable, POLL_MS);
         }
       })();
 
