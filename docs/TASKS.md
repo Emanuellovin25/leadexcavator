@@ -488,14 +488,14 @@ popup/
 | [x] **6.44** Progress bar real — `%` = pagini scanate / total (nu doar animație decorativă) | Manual: procent crește cu batch-urile |
 | [x] **6.45** Buton „Stop scan" vizibil pe scan screen | Manual: oprește crawl mid-flight |
 | [x] **6.46** Mesaje eroare granulare — 403, 0 contacte / N pagini, hint SPA | Manual toasts |
-| [ ] **6.47** Acțiune „Scan contact page only" pe card (fără full site) | Manual: rescan doar /contact |
-| [ ] **6.48** Timing logs dev — `Config.DEBUG_SCAN_TIMING` per fază (extract, sync, discovery, multipage, ocr) | Console log pe scan complet |
+| [x] **6.47** Acțiune „Scan contact page only" pe card (fără full site) | Manual: rescan doar /contact |
+| [x] **6.48** Timing logs dev — `Config.DEBUG_SCAN_TIMING` per fază (extract, sync, discovery, multipage, ocr) | Console log pe scan complet |
 
 ### F — Avansat (opțional, după E)
 
 | Task | Test minim |
 |------|------------|
-| [ ] **6.49** Service Worker fetch queue cu priorități (contact > about > rest) | Manual: contact fetch înainte de blog |
+| [x] **6.49** Service Worker fetch queue cu priorități (contact > about > rest) | Manual: contact fetch înainte de blog |
 | [ ] **6.50** Extragere inline în content script — return `{ emails, phones, socialLinks }` fără HTML complet (fast path opțional) | Manual: scan mai rapid pe pagină mare |
 
 ### G — Teste & închidere fază
@@ -599,3 +599,6 @@ popup/
 | 2026-05-27 | 6 | 6.44: real scan progress bar — scanned/total pages (multi-page, L2, deep scan); Vitest 232 pass |
 | 2026-05-27 | 6 | 6.45: Stop scan button — visible during crawl, abort preserves partial results + "Scan stopped" done state |
 | 2026-05-27 | 6 | 6.46: granular scan toasts — 403/WAF blocked sub-pages, zero contacts after N pages, SPA hydration hint; Vitest 240 pass |
+| 2026-05-27 | 6 | 6.47: Scan contact page only on card — nav URLs stored on card, no discoverAllPages/L2/quota; `utils/scan-contact-urls.js`; Vitest 245 pass |
+| 2026-05-27 | 6 | 6.48: DEBUG_SCAN_TIMING — per-phase console logs (extract, sync, discovery, multipage, ocr); Vitest 246 pass |
+| 2026-05-27 | 6 | 6.49: prioritized FETCH_URL queue in service worker — contact > about > page > probe; Vitest 249 pass |

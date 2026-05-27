@@ -12,6 +12,8 @@
 'use strict';
 
 import { shouldTabFallback } from '../utils/fetch-guard.js';
+import { resolveFetchPriority } from '../utils/fetch-priority.js';
+import { createFetchQueue } from '../utils/fetch-queue.js';
 
 // ─── Notification IDs ─────────────────────────────────────
 const NOTIF_BULK_DONE      = 'le_bulk_done';
@@ -195,6 +197,20 @@ async function _fetchUrlWithTabFallback(url, timeoutMs, msg) {
     tabFallbackFailed: true,
     tabFallbackError:  tabResult.error,
   };
+}
+
+// ─── Prioritized FETCH_URL queue (Faza 6.49) ───────────────
+// contact > about > generic page > discovery probe
+const FETCH_QUEUE_MAX_CONCURRENT = 8;
+const _fetchQueue = createFetchQueue(FETCH_QUEUE_MAX_CONCURRENT);
+
+function _enqueueFetch(url, msg) {
+  const priority = resolveFetchPriority(url, msg?.fetchKind, msg?.fetchPriority);
+  const timeoutMs = _resolveFetchTimeoutMs(msg);
+  return _fetchQueue.enqueue(
+    () => _fetchUrlWithTabFallback(url, timeoutMs, msg),
+    priority,
+  );
 }
 
 
@@ -426,7 +442,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
 
-    _fetchUrlWithTabFallback(url, _resolveFetchTimeoutMs(msg), msg).then(sendResponse);
+    _enqueueFetch(url, msg).then(sendResponse);
     return true;
   }
 
