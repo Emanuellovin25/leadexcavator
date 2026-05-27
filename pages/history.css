@@ -720,6 +720,114 @@ p      { margin: 0; }
   color: var(--text-dim);
 }
 
+.detail-source-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 20px;
+  margin-top: 3px;
+  width: fit-content;
+}
+.detail-source-badge--gmaps {
+  background: rgba(234, 67, 53, 0.12);
+  color: #ea4335;
+  border: 1px solid rgba(234, 67, 53, 0.25);
+}
+.detail-source-badge--csv {
+  background: rgba(52, 168, 83, 0.12);
+  color: #34a853;
+  border: 1px solid rgba(52, 168, 83, 0.25);
+}
+.detail-source-badge--manual {
+  background: rgba(124, 106, 247, 0.12);
+  color: var(--accent, #7c6af7);
+  border: 1px solid rgba(124, 106, 247, 0.25);
+}
+
+.business-group-header {
+  padding: 10px 14px 8px;
+  margin: 8px 0 4px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+  border-left: 3px solid var(--accent, #7c6af7);
+  border-radius: 0 8px 8px 0;
+}
+.business-group-header--gmaps {
+  border-left-color: #ea4335;
+}
+.business-group-header--csv {
+  border-left-color: #34a853;
+}
+.bgh-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.bgh-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.bgh-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 20px;
+}
+.bgh-badge--gmaps {
+  background: rgba(234, 67, 53, 0.12);
+  color: #ea4335;
+}
+.bgh-badge--csv {
+  background: rgba(52, 168, 83, 0.12);
+  color: #34a853;
+}
+.bgh-url {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.bgh-url:hover {
+  color: var(--accent, #7c6af7);
+  text-decoration: underline;
+}
+.bgh-address {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+.bgh-count {
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+
+.row-company--primary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 1px;
+}
+.row-address {
+  font-size: 10px;
+  color: var(--text-dim);
+  line-height: 1.3;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ─── Summary Bar ─── */
 .summary-bar {
   display: flex;

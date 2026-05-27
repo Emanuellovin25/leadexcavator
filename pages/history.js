@@ -229,6 +229,36 @@ function extractCompanyFromUrl(url) {
   } catch (_) { return ''; }
 }
 
+function resolveContactCompany(contact) {
+  if (!contact) return '';
+  return (
+    contact.businessName ||
+    contact.gmapsData?.name ||
+    extractCompanyFromUrl(contact.sourceUrl) ||
+    ''
+  ).trim();
+}
+
+function contactGroupKey(contact) {
+  if (!contact) return 'unknown';
+  return (
+    contact.gmapsData?.name ||
+    contact.businessName ||
+    contact.sourceUrl ||
+    'unknown'
+  ).trim().toLowerCase();
+}
+
+function groupContactsByBusiness(contacts) {
+  const groups = new Map();
+  (contacts || []).forEach(c => {
+    const key = contactGroupKey(c);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  });
+  return groups;
+}
+
 function svgChevronRight() {
   return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
 }
@@ -596,7 +626,9 @@ function sessionMatchesQuery(session, q) {
     (c.email       || '').toLowerCase().includes(q) ||
     (c.phone       || '').toLowerCase().includes(q) ||
     (c.sourceUrl   || '').toLowerCase().includes(q) ||
-    extractCompanyFromUrl(c.sourceUrl).toLowerCase().includes(q) ||
+    resolveContactCompany(c).toLowerCase().includes(q) ||
+    (c.gmapsData?.name || '').toLowerCase().includes(q) ||
+    (c.address     || '').toLowerCase().includes(q) ||
     (c.socialLinks || []).some(s =>
       (s.platform || '').toLowerCase().includes(q) ||
       (s.url      || '').toLowerCase().includes(q)
@@ -987,6 +1019,18 @@ function openDetailView(session) {
   document.getElementById('detail-session-name').textContent = session.name || 'Session';
   document.getElementById('detail-session-date').textContent = formatDateFull(session.createdAt);
 
+  let badgeEl = document.getElementById('detail-source-badge');
+  if (!badgeEl) {
+    badgeEl = document.createElement('span');
+    badgeEl.id = 'detail-source-badge';
+    document.querySelector('.detail-title-wrap')?.appendChild(badgeEl);
+  }
+  const srcLabels = { manual: 'Manual scan', csv: 'CSV import', gmaps: 'Google Maps' };
+  const srcType   = session.type || 'manual';
+  badgeEl.textContent = srcLabels[srcType] || srcLabels.manual;
+  badgeEl.className = 'detail-source-badge detail-source-badge--' + srcType;
+  badgeEl.style.display = '';
+
   // Scroll to top
   window.scrollTo(0, 0);
 
@@ -1049,13 +1093,64 @@ function renderContactRows() {
   }
   emptyEl.classList.remove('visible');
 
-  contacts.forEach(c => {
-    listEl.appendChild(buildContactRow(c));
-  });
+  const useGrouping = session.type === 'gmaps' || session.type === 'csv';
+
+  if (useGrouping) {
+    const groups = groupContactsByBusiness(contacts);
+    groups.forEach((groupContacts, _key) => {
+      listEl.appendChild(buildBusinessGroupHeader(groupContacts, session.type));
+      groupContacts.forEach(c => {
+        listEl.appendChild(buildContactRow(c, { hideCompany: true }));
+      });
+    });
+  } else {
+    contacts.forEach(c => {
+      listEl.appendChild(buildContactRow(c));
+    });
+  }
+}
+
+function buildBusinessGroupHeader(groupContacts, sessionType) {
+  const header = document.createElement('div');
+  const first  = groupContacts[0] || {};
+  const name   = resolveContactCompany(first) || 'Unknown';
+  const url    = first.sourceUrl || '';
+  const addr   = first.address || '';
+  const count  = groupContacts.length;
+  const isGmaps = sessionType === 'gmaps';
+
+  header.className = 'business-group-header business-group-header--' + (sessionType || 'manual');
+
+  let hostname = '';
+  if (url) {
+    try { hostname = new URL(url).hostname.replace(/^www\./i, ''); } catch (_) {}
+  }
+
+  const sourceBadge = isGmaps
+    ? '<span class="bgh-badge bgh-badge--gmaps">Google Maps</span>'
+    : '<span class="bgh-badge bgh-badge--csv">CSV</span>';
+
+  const urlHtml = url
+    ? `<a class="bgh-url" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(hostname || url)}</a>`
+    : '';
+
+  header.innerHTML = `
+    <div class="bgh-main">
+      <span class="bgh-name">${escapeHtml(name)}</span>
+      ${sourceBadge}
+      ${urlHtml}
+    </div>
+    ${addr ? `<div class="bgh-address">${escapeHtml(addr)}</div>` : ''}
+    <div class="bgh-count">${plural(count, 'contact')}</div>
+  `;
+
+  header.querySelector('.bgh-url')?.addEventListener('click', e => e.stopPropagation());
+  return header;
 }
 
 /* ─── Build a single contact row ─── */
-function buildContactRow(contact) {
+function buildContactRow(contact, opts) {
+  opts = opts || {};
   const row = document.createElement('div');
   row.className = 'result-row';
 
@@ -1065,8 +1160,10 @@ function buildContactRow(contact) {
   if (contact.isDuplicate) row.classList.add('row-duplicate');
 
   const srcType    = contact.sourceType || 'Website';
-  const company    = extractCompanyFromUrl(contact.sourceUrl);
+  const company    = resolveContactCompany(contact);
   const srcCls     = srcIconClass(srcType);
+  const showCompany = company && !opts.hideCompany;
+  const address    = contact.address || '';
 
   // Feedback
   const fb     = contact.feedbackStatus || '';
@@ -1096,6 +1193,8 @@ function buildContactRow(contact) {
       <span class="checkmark"></span>
     </label>
     <div class="row-contact">
+      ${showCompany ? `<span class="row-company row-company--primary">${escapeHtml(company)}</span>` : ''}
+      ${!opts.hideCompany && address ? `<span class="row-address">${escapeHtml(address)}</span>` : ''}
       <span class="row-email">${escapeHtml(contact.email || '')}</span>
       ${contact.isDuplicate ? (() => {
         const d = contact.duplicateOf;
@@ -1104,7 +1203,6 @@ function buildContactRow(contact) {
         return `<span class="dup-badge" title="Duplicate ${matchType} — already in: ${scope}">DUP</span>`;
       })() : ''}
       ${contact.phone ? `<span class="row-phone">${escapeHtml(contact.phone)}</span>` : ''}
-      ${company      ? `<span class="row-company">${escapeHtml(company)}</span>`     : ''}
       ${socialHtml}
       <div class="row-lead-tags"></div>
     </div>
@@ -1279,7 +1377,11 @@ function openLeadPanel(contact, row) {
 
   // Header
   document.getElementById('lm-email').textContent = contact.email || contact.phone || '';
-  const sub = [contact.phone, extractCompanyFromUrl(contact.sourceUrl)].filter(Boolean).join(' · ');
+  const sub = [
+    contact.phone,
+    resolveContactCompany(contact),
+    contact.address,
+  ].filter(Boolean).join(' · ');
   document.getElementById('lm-meta-sub').textContent = sub;
 
   // Notes
@@ -1532,6 +1634,7 @@ function getExportContacts() {
     feedbackStatus:      c.feedbackStatus     || '',
     dateExtracted:       c.dateExtracted      || '',
     socialLinks:         c.socialLinks        || [],
+    businessName:        resolveContactCompany(c),
   }));
   const phoneContacts = contacts
     .filter(c => c.phone)

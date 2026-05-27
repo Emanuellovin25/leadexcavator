@@ -393,6 +393,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
         _csvResultsMap.set(rawUrl, r);
 
         const bulkSocialLinks = r.socialLinks || [];
+        const _bizName = r.businessName || _hostnameFromUrl(rawUrl);
         const _newContacts = [];
         (r.emails || []).forEach(function(e) {
           _newContacts.push({
@@ -401,6 +402,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
             verificationStatus: 'unverified', feedbackStatus: '',
             dateExtracted: _progressDateStr,
             socialLinks: bulkSocialLinks,
+            businessName: _bizName,
           });
         });
         (r.phones || []).forEach(function(p) {
@@ -410,6 +412,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
             verificationStatus: 'unverified', feedbackStatus: '',
             dateExtracted: _progressDateStr,
             socialLinks: bulkSocialLinks,
+            businessName: _bizName,
           });
         });
         if (window.DuplicateDetector && _newContacts.length) {
@@ -1021,7 +1024,7 @@ document.getElementById('btn-partial-export')?.addEventListener('click', functio
     .map(function(c) {
       return {
         email: c.email,
-        businessName: '', sourceUrl: c.sourceUrl,
+        businessName: c.businessName || _hostnameFromUrl(c.sourceUrl), sourceUrl: c.sourceUrl,
         sourceType: 'Website', verificationStatus: c.verificationStatus,
         feedbackStatus: null, dateExtracted: c.dateExtracted,
         socialLinks: c.socialLinks || [],

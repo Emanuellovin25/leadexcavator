@@ -1242,6 +1242,7 @@ function applyGmapsLimitLockout(lock) {
           verificationStatus: 'unverified', feedbackStatus: '',
           dateExtracted: now, socialLinks: socials,
           address: b.address || '',
+          businessName: b.name || '',
           gmapsData: { name: b.name },
         });
       });
@@ -1253,6 +1254,7 @@ function applyGmapsLimitLockout(lock) {
           verificationStatus: '', feedbackStatus: '',
           dateExtracted: now, socialLinks: socials,
           address: b.address || '',
+          businessName: b.name || '',
           gmapsData: { name: b.name },
         });
       }

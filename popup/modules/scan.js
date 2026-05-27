@@ -386,6 +386,53 @@ function _verifTagClass(status) {
   return map[(status || '').toLowerCase()] || 'vt-unknown';
 }
 
+function _isZeroBounceStatus(status) {
+  return window.BasicEmailCheck?.isZeroBounceStatus(status) ||
+    ['valid', 'invalid', 'bounce'].includes((status || '').toLowerCase());
+}
+
+function _verifIconHtml(status) {
+  const s = (status || '').toLowerCase();
+  if (s === 'basic_valid' || s === 'valid') {
+    return '<svg class="le-email-verif-icon verif-ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+  }
+  if (s === 'basic_invalid' || s === 'invalid' || s === 'bounce') {
+    return '<svg class="le-email-verif-icon verif-bad" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+  }
+  if (s === 'unknown') {
+    return '<svg class="le-email-verif-icon verif-unk" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  }
+  return '';
+}
+
+function _verifPendingHtml() {
+  return '<span class="spinner-sm le-email-verif-icon verif-pending" aria-hidden="true"></span>';
+}
+
+function _findEmailVerifTag(card, email) {
+  if (!card) return null;
+  if (email) {
+    const needle = email.toLowerCase().trim();
+    const tags = card.querySelectorAll('.le-email-verif-tag[data-email]');
+    for (const tag of tags) {
+      if ((tag.dataset.email || '').toLowerCase().trim() === needle) return tag;
+    }
+  }
+  return card.querySelector('.le-email-verif-tag');
+}
+
+function _markScanEmailsVerifPending() {
+  document.querySelectorAll('#cards-wrap .le-card').forEach(card => {
+    const current = (card.dataset.verification || 'unverified').toLowerCase();
+    if (_isZeroBounceStatus(current)) return;
+    card.querySelectorAll('.le-email-verif-tag').forEach(tag => {
+      tag.innerHTML = _verifPendingHtml();
+      tag.className = 'le-email-verif-tag';
+      tag.title = 'Checking…';
+    });
+  });
+}
+
 /** Find a .le-card whose dataset.emails contains the given email */
 function findRowByEmail(email) {
   const needle = email.toLowerCase().trim();
@@ -416,14 +463,12 @@ function collectEmails() {
 /** Basic check after scan (free, no credits) — separate from ZeroBounce auto. */
 async function _basicAutoCheck() {
   if (!window.BasicEmailCheck) return;
-  const autoOn = await new Promise(resolve => {
-    _storageGet(['le_auto_basic_check'], d => resolve(d.le_auto_basic_check !== false));
-  });
-  if (!autoOn) return;
 
   const emails = collectEmails();
   if (!emails.length) return;
   if (verificationRunning) return;
+
+  _markScanEmailsVerifPending();
 
   await window.BasicEmailCheck.checkAll(emails, {
     onProgress(done, total) {
@@ -435,7 +480,7 @@ async function _basicAutoCheck() {
     },
     onResult(email, status) {
       const card = findRowByEmail(email);
-      applyVerifyResult(card, status);
+      applyVerifyResult(card, status, email);
     },
     onComplete(summary) {
       verificationRunning = false;
@@ -451,7 +496,7 @@ async function _basicAutoCheck() {
  * status: basic_valid | basic_invalid | unknown | valid | invalid | bounce
  * ZeroBounce results are never overwritten by basic check.
  */
-function applyVerifyResult(card, status) {
+function applyVerifyResult(card, status, email) {
   if (!card) return;
 
   const current = (card.dataset.verification || 'unverified').toLowerCase();
@@ -459,6 +504,7 @@ function applyVerifyResult(card, status) {
   if (isBasic && window.BasicEmailCheck?.isZeroBounceStatus(current)) return;
 
   const labelFn = window.BasicEmailCheck?.statusLabel || (s => s);
+  const isZb = _isZeroBounceStatus(status);
   const dotClass = {
     valid:          's-valid',
     invalid:        's-invalid',
@@ -476,7 +522,7 @@ function applyVerifyResult(card, status) {
 
   const headLbl = card.querySelector('.le-card-verif-label');
   if (headLbl) {
-    if (status === 'unverified') {
+    if (status === 'unverified' || !isZb) {
       headLbl.textContent = '';
       headLbl.className = 'le-card-verif-label';
     } else {
@@ -485,14 +531,16 @@ function applyVerifyResult(card, status) {
     }
   }
 
-  const emailTag = card.querySelector('.le-email-verif-tag');
+  const emailTag = _findEmailVerifTag(card, email);
   if (emailTag) {
     if (status === 'unverified') {
-      emailTag.textContent = '';
+      emailTag.innerHTML = '';
       emailTag.className = 'le-email-verif-tag';
+      emailTag.title = '';
     } else {
-      emailTag.textContent = labelFn(status);
-      emailTag.className = 'le-email-verif-tag verify-tag ' + _verifTagClass(status);
+      emailTag.innerHTML = _verifIconHtml(status);
+      emailTag.className = 'le-email-verif-tag';
+      emailTag.title = labelFn(status);
     }
   }
 
@@ -530,56 +578,6 @@ function updateSummaryBar(summary) {
   doneText.textContent = `${valid} Valid · ${invalid} Invalid · ${bounce} Bounce · ${unknown} Unknown`;
 }
 
-// ─── Verify button ────────────────────────────────────────
-
-document.getElementById('btn-verify')?.addEventListener('click', async () => {
-  if (verificationRunning) return;
-  if (!window.BasicEmailCheck) {
-    showToast('Basic check unavailable');
-    return;
-  }
-
-  document.getElementById('verify-nokey-row')?.classList.remove('visible');
-  document.getElementById('verify-progress-row')?.classList.remove('visible');
-
-  const emails = collectEmails();
-  if (!emails.length) {
-    showToast('No emails to check');
-    return;
-  }
-
-  const btnVerify    = document.getElementById('btn-verify');
-  const progressRow  = document.getElementById('verify-progress-row');
-  const progressText = document.getElementById('verify-progress-text');
-
-  await window.BasicEmailCheck.checkAll(emails, {
-    onProgress(done, total) {
-      if (!verificationRunning) {
-        verificationRunning = true;
-        btnVerify?.classList.add('verifying');
-        progressRow?.classList.add('visible');
-      }
-      if (progressText) progressText.textContent = `Basic check… ${done} / ${total}`;
-    },
-
-    onResult(email, status) {
-      const card = findRowByEmail(email);
-      applyVerifyResult(card, status);
-    },
-
-    onComplete(summary) {
-      verificationRunning = false;
-      btnVerify?.classList.remove('verifying');
-      progressRow?.classList.remove('visible');
-      updateSummaryBar(summary);
-      _syncActiveHistoryVerification();
-      const ok  = summary.basic_valid   || 0;
-      const bad = summary.basic_invalid || 0;
-      const unk = summary.unknown       || 0;
-      showToast(`${ok} Basic OK · ${bad} Basic Fail · ${unk} Unknown`);
-    },
-  });
-});
 // ═══════════════════════════════════════════════════════════
 //  MANUAL SCAN — real extraction via content script
 // ═══════════════════════════════════════════════════════════
@@ -1013,7 +1011,7 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1, opts = {}) {
     }
     _phaseARevealed = false;
 
-    // Auto basic email check după scanare (dacă toggle-ul e activ)
+    // Auto basic email check după scanare
     setTimeout(_basicAutoCheck, 400);
     // ZeroBounce auto-verify — paid only, OFF by default
     setTimeout(_zbAutoVerify, 600);
@@ -1295,6 +1293,7 @@ async function _startManualScan() {
   _pendingLeadScore  = null;
   _pendingAddress    = results.address || '';
   window._outreachDetectorResults = [];
+  window._outreachDetectorsReady = false;
 
   if (_scanAborted) {
     _stopBarAnimation();
@@ -1621,6 +1620,69 @@ function _scoreColor(n) {
 }
 
 /**
+ * Collect normalized page signals for Outreach ComplimentBuilder.
+ * @param {Document} doc
+ * @returns {object|null}
+ */
+function _collectOutreachPageData(doc) {
+  if (!doc?.body) return null;
+  try {
+    const bodyText = (doc.body.textContent || '').toLowerCase();
+    const textKeywords = bodyText.split(/\W+/).filter(w => w.length > 2).slice(0, 2000);
+    const viewport = doc.querySelector('meta[name="viewport"]');
+    const hero = doc.querySelector('header, [class*="hero" i], main > div:first-child, section:first-of-type');
+    const heroHasHeadingAndCta = !!(hero && hero.querySelector('h1, h2') && hero.querySelector('a[href], button'));
+    const navLinks = doc.querySelectorAll('nav a, header nav a, header a');
+    const ctaButtons = doc.querySelectorAll('a.btn, button, a[class*="cta" i], a[href*="contact" i]');
+    const sections = doc.querySelectorAll('section, [class*="section" i]');
+    const heroImgs = hero ? hero.querySelectorAll('img') : [];
+    const styles = [...doc.querySelectorAll('link[rel="stylesheet"], style')];
+    const hasCustomFont = styles.some(s => (s.href || s.textContent || '').match(/fonts\.(google|googleapis)|typekit|font-face/i));
+    const headings = doc.querySelectorAll('h1, h2, h3, h4');
+    const headingLevels = new Set([...headings].map(h => h.tagName)).size;
+    const socialLinks = doc.querySelectorAll('a[href*="facebook"], a[href*="instagram"], a[href*="linkedin"], a[href*="twitter"], a[href*="x.com"]');
+    const hasLogo = !!(doc.querySelector('img[alt*="logo" i], .logo, [class*="logo" i] img, header img'));
+    const ldJson = doc.querySelector('script[type="application/ld+json"]');
+    const hasSchemaReview = !!(ldJson?.textContent?.includes('Review'));
+    const headerEl = doc.querySelector('header');
+    const phoneInHeader = !!(headerEl?.textContent?.match(/\(\d{3}\)|\d{3}[-.\s]\d{3}/));
+    const emailInHeader = !!doc.querySelector('header a[href^="mailto:"]');
+
+    return {
+      hasViewportMeta: !!viewport,
+      hasCustomFont,
+      headingLevels,
+      navLinkCount: navLinks.length,
+      sectionCount: sections.length,
+      heroHasHeadingAndCta,
+      ctaButtonCount: ctaButtons.length,
+      heroImageCount: heroImgs.length,
+      distinctAccentColors: 0,
+      hasLogo,
+      textKeywords,
+      hasSchemaReview,
+      socialLinkCount: socialLinks.length,
+      bookingProvider: bodyText.includes('calendly') ? 'calendly' : (bodyText.includes('acuity') ? 'acuity' : null),
+      phoneVisibleInHeader: phoneInHeader,
+      emailVisibleInHeader: emailInHeader,
+      hasPricing: bodyText.includes('pricing') || !!doc.querySelector('[class*="pricing" i]'),
+      hasServicesSection: bodyText.includes('services') || !!doc.querySelector('[class*="service" i]'),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function _syncOutreachScanContext(doc) {
+  window._outreachPageData = _collectOutreachPageData(doc);
+  const CB = window.Outreach?.ComplimentBuilder;
+  window._outreachPageSignals = CB?.detectSignals
+    ? CB.detectSignals(window._outreachPageData)
+    : [];
+  window._outreachDetectorsReady = true;
+}
+
+/**
  * Run TechStack + DetectorEngine after Phase A paint (non-blocking).
  * @param {Document} doc  Parsed page document
  * @param {string} url  Page URL for detector context
@@ -1633,10 +1695,14 @@ function _runScanQualityDetectorsAsync(doc, url) {
         _pendingDetResults = window.DetectorEngine?.run(doc, { url }) || [];
         const scoreSum     = window.DetectorEngine?.scoreSummary(_pendingDetResults) || { score: 0 };
         _pendingLeadScore  = _pendingDetResults.length ? scoreSum.score : null;
+        _syncOutreachScanContext(doc);
       } catch (_) {
         _pendingTechStack  = [];
         _pendingDetResults = [];
         _pendingLeadScore  = null;
+        window._outreachPageData = null;
+        window._outreachPageSignals = [];
+        window._outreachDetectorsReady = true;
       }
       resolve();
     };
@@ -1757,7 +1823,7 @@ function _buildContactCard(card, context) {
   emails.forEach((e, i) => {
     const lbl = i === 0 ? '<span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></span>' : '<span class="le-field-icon"></span>';
     const personBadge = e.personName ? `<span class="le-person-badge" title="${e.personTitle ? e.personTitle : ''}">${_escHtml(e.personName)}${e.personTitle ? ' · <em>' + _escHtml(e.personTitle) + '</em>' : ''}</span>` : '';
-    const verifTagHtml = i === 0 ? '<span class="le-email-verif-tag" title="Verification status"></span>' : '';
+    const verifTagHtml = `<span class="le-email-verif-tag" data-email="${_escHtml(e.email)}" title="Verification status"></span>`;
     emailFieldsHtml += `
       <div class="le-field-row">
         ${lbl}

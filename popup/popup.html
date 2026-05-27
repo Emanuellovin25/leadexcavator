@@ -316,6 +316,10 @@
     </div>
     <!-- Action buttons -->
     <div class="bot-actions">
+      <button class="btn-outline-action" id="btn-scan-outreach" title="Build outreach from scan results">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        Outreach
+      </button>
       <button class="btn-new-scan" id="btn-new-scan">
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         New Scan
@@ -323,10 +327,6 @@
       <button class="btn-primary-action" id="btn-download">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Download
-      </button>
-      <button class="btn-outline-action" id="btn-verify" title="Free format &amp; domain check — not ZeroBounce verified">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-        Basic Check
       </button>
     </div>
   </div>
@@ -855,6 +855,21 @@
   <!-- Scrollable body -->
   <div class="outreach-scroll-body">
 
+  <!-- Scan context card -->
+  <div class="outreach-context-card" id="outreach-context-card">
+    <div class="outreach-context-head">
+      <span class="outreach-context-badge" id="outreach-context-badge">Configure</span>
+      <span class="outreach-context-site" id="outreach-context-site">No site loaded</span>
+    </div>
+    <div class="outreach-context-business" id="outreach-context-business"></div>
+    <div class="outreach-context-findings" id="outreach-context-findings"></div>
+  </div>
+
+  <!-- Issue change banner -->
+  <div class="outreach-issue-banner" id="outreach-issue-banner" style="display:none">
+    Issues updated — click Regenerate to apply
+  </div>
+
   <!-- Controls -->
   <div class="outreach-controls">
 
@@ -889,11 +904,37 @@
           <button class="outreach-chip" data-length="long">Long</button>
         </div>
       </div>
-      <!-- Row 3: Optional fields -->
       <div class="outreach-fields">
         <input class="outreach-input" id="outreach-recipient" type="text" placeholder="Recipient name" maxlength="60" autocomplete="off" spellcheck="false">
         <input class="outreach-input" id="outreach-sender" type="text" placeholder="Your name" maxlength="60" autocomplete="off" spellcheck="false">
       </div>
+    </div>
+
+    <!-- Channel + CTA intent -->
+    <div class="outreach-row2 outreach-row-stack">
+      <div class="outreach-ctrl-card">
+        <label class="outreach-ctrl-label">Channel</label>
+        <div class="outreach-chip-group" id="outreach-channel-chips">
+          <button class="outreach-chip active" data-channel="email">Email</button>
+          <button class="outreach-chip" data-channel="linkedin">LinkedIn</button>
+          <button class="outreach-chip" data-channel="whatsapp">WhatsApp</button>
+        </div>
+      </div>
+      <div class="outreach-ctrl-card">
+        <label class="outreach-ctrl-label">CTA intent</label>
+        <div class="outreach-chip-group outreach-chip-group--wrap" id="outreach-cta-intent-chips">
+          <button class="outreach-chip active" data-cta-intent="reply">Just reply</button>
+          <button class="outreach-chip" data-cta-intent="question">Question</button>
+          <button class="outreach-chip" data-cta-intent="call">Quick call</button>
+          <button class="outreach-chip" data-cta-intent="audit">Send audit</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- What you offer -->
+    <div class="outreach-ctrl-card outreach-offer-card">
+      <label class="outreach-ctrl-label" for="outreach-offer">What you offer <span class="outreach-optional">(optional)</span></label>
+      <input class="outreach-input outreach-offer-input" id="outreach-offer" type="text" placeholder="e.g. web design, SEO audits, local SEO" maxlength="80" autocomplete="off" spellcheck="false">
     </div>
 
   </div>
@@ -916,7 +957,12 @@
     </div>
 
     <!-- #2 Body — editable (readonly removed) -->
-    <textarea class="outreach-output" id="outreach-output" spellcheck="false" placeholder="Click Generate to create your outreach message…"></textarea>
+    <textarea class="outreach-output" id="outreach-output" spellcheck="false" placeholder="Configure options above, then click Generate…"></textarea>
+
+    <div class="outreach-parts-wrap" id="outreach-parts-wrap" style="display:none">
+      <button type="button" class="outreach-parts-toggle" id="btn-outreach-parts-toggle">Hide message parts</button>
+      <div class="outreach-parts" id="outreach-parts"></div>
+    </div>
 
     <!-- Meta row: problem badge + personalization score + word count -->
     <div class="outreach-meta-row">

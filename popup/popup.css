@@ -1340,7 +1340,20 @@ p      { margin: 0; }
   display: none;
 }
 .le-card-verif-label.visible { display: inline-block; }
+.le-email-verif-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
 .le-email-verif-tag:empty { display: none; }
+.le-email-verif-icon { display: block; flex-shrink: 0; }
+.le-email-verif-icon.verif-ok  { color: var(--green); }
+.le-email-verif-icon.verif-bad  { color: #e74c3c; }
+.le-email-verif-icon.verif-unk  { color: var(--text-dim); }
+.le-email-verif-tag .spinner-sm { width: 12px; height: 12px; border-width: 1.5px; }
 
 /* ─── Scan Divider (between New Scan sessions) ─── */
 .scan-divider {
@@ -1540,7 +1553,6 @@ p      { margin: 0; }
 .btn-outline-action:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
 
 /* Verify running state */
-#btn-verify.verifying { opacity: 0.6; pointer-events: none; }
 
 
 /* ═══════════════════════════════════════════════════════════
@@ -4596,20 +4608,91 @@ p      { margin: 0; }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   scrollbar-width: thin;
   scrollbar-color: var(--surface3) transparent;
 }
 
-/* ── Controls area ── */
 .outreach-controls {
   padding: 10px 14px 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   flex-shrink: 0;
 }
+.outreach-context-card {
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface1);
+  border: 1px solid var(--surface3);
+}
+.outreach-context-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.outreach-context-badge {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface2);
+  color: var(--text-dim);
+}
+.outreach-context-badge.is-ready { background: rgba(34,197,94,0.15); color: #22c55e; }
+.outreach-context-badge.is-pending { background: rgba(249,115,22,0.12); color: #f97316; }
+.outreach-context-badge.is-generic { background: rgba(148,163,184,0.15); color: var(--text-dim); }
+.outreach-context-site { font-size: 13px; font-weight: 600; color: var(--text); }
+.outreach-context-business { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.outreach-context-findings { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.4; }
+.outreach-issue-banner {
+  margin: 8px 14px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: rgba(249,115,22,0.1);
+  border: 1px solid rgba(249,115,22,0.25);
+  color: #fb923c;
+}
+.outreach-optional { font-weight: 400; color: var(--text-dim); font-size: 11px; }
+.outreach-offer-card { margin-top: 8px; }
+.outreach-offer-input { width: 100%; margin-top: 6px; }
+.outreach-parts-wrap { margin-top: 8px; }
+.outreach-parts-toggle {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 0 6px;
+}
+.outreach-parts-toggle:hover { color: var(--text); }
+.outreach-parts { display: flex; flex-direction: column; gap: 6px; }
+.outreach-part {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface1);
+  border: 1px solid var(--surface3);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.outreach-part-label {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  margin-bottom: 2px;
+}
+.outreach-part-text { color: var(--text-muted); }
 
 .outreach-ctrl-row {
   display: flex;
@@ -4731,12 +4814,42 @@ p      { margin: 0; }
   margin-top: 1px;
 }
 
-/* ── Row2: Length card + name inputs side by side ── */
+/* ── Row2: side-by-side controls ── */
 .outreach-row2 {
   display: flex;
   gap: 6px;
   align-items: stretch;
   min-width: 0;
+}
+
+/* Channel + CTA: stack full-width (side panel too narrow for 7 chips in one row) */
+.outreach-row-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.outreach-row-stack .outreach-ctrl-card {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* CTA intent — 2×2 grid so chips stay inside the card */
+.outreach-chip-group--wrap {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+}
+
+.outreach-chip-group--wrap .outreach-chip {
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .outreach-length-card {

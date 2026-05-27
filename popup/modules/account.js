@@ -500,7 +500,7 @@ async function _runZeroBounceVerify(emails, { skipConfirm = false } = {}) {
 
     onResult(email, status) {
       const card = window.Scan.findRowByEmail(email);
-      window.Scan.applyVerifyResult(card, status);
+      window.Scan.applyVerifyResult(card, status, email);
     },
 
     onComplete(summary) {

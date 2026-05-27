@@ -70,27 +70,52 @@ window.HistoryStats = (() => {
     };
   }
 
-  /**
-   * Convert le_history session → flat entry for popup History / Recent Activity.
-   * @param {object} session
-   * @returns {object|null}
-   */
-  function sessionToEntry(session) {
-    if (!session || !session.id) return null;
+  function extractCompanyFromUrl(url) {
+    if (!url) return '';
+    try {
+      const seg = new URL(url).hostname
+        .replace(/^www\./i, '')
+        .split('.')[0]
+        .replace(/[-_]/g, ' ');
+      return seg.split(' ').filter(Boolean)
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ');
+    } catch (_) { return ''; }
+  }
 
-    const contacts   = Array.isArray(session.contacts) ? session.contacts : [];
+  function resolveContactCompany(contact) {
+    if (!contact) return '';
+    return (
+      contact.businessName ||
+      contact.gmapsData?.name ||
+      extractCompanyFromUrl(contact.sourceUrl) ||
+      ''
+    ).trim();
+  }
+
+  function contactGroupKey(contact) {
+    if (!contact) return 'unknown';
+    return (
+      contact.gmapsData?.name ||
+      contact.businessName ||
+      contact.sourceUrl ||
+      'unknown'
+    ).trim().toLowerCase();
+  }
+
+  function _buildEntryFromContacts(session, groupContacts, groupKey) {
     const createdAt  = session.createdAt || new Date().toISOString();
     const timestamp  = new Date(createdAt).getTime();
     const date       = dayKeyLocal(createdAt);
+    const first      = groupContacts[0] || {};
 
     const emails = [];
     const phones = [];
     const socialLinks = [];
     const seenSocial  = new Set();
-    let sourceUrl     = '';
+    const sourceUrl   = first.sourceUrl || '';
 
-    contacts.forEach(c => {
-      if (!sourceUrl && c.sourceUrl) sourceUrl = c.sourceUrl;
+    groupContacts.forEach(c => {
       if (c.email) emails.push({ email: c.email });
       if (c.phone) phones.push(typeof c.phone === 'string' ? c.phone : (c.phone || ''));
       (c.socialLinks || []).forEach(s => {
@@ -102,31 +127,75 @@ window.HistoryStats = (() => {
       });
     });
 
-    let hostname = session.name || 'Unknown';
+    let hostname = 'Unknown';
     if (sourceUrl) {
       try { hostname = new URL(sourceUrl).hostname.replace(/^www\./, ''); }
       catch (_) {}
     }
 
+    const businessName = resolveContactCompany(first) || session.name || hostname;
+
     return {
-      id:           session.id,
+      id:              groupKey ? `${session.id}__${groupKey}` : session.id,
       timestamp,
       date,
       hostname,
-      url:          sourceUrl,
-      businessName: session.name || hostname,
-      sessionType:  session.type || 'manual',
+      url:             sourceUrl,
+      businessName,
+      sessionType:     session.type || 'manual',
+      parentSessionId: session.id,
+      address:         first.address || '',
       emails,
       phones,
       socialLinks,
-      contactCount: contacts.length,
+      contactCount:    groupContacts.length,
     };
+  }
+
+  /**
+   * Convert le_history session → one or more flat entries (per business for gmaps/csv).
+   * @param {object} session
+   * @returns {object[]}
+   */
+  function sessionToEntries(session) {
+    if (!session || !session.id) return [];
+
+    const contacts = Array.isArray(session.contacts) ? session.contacts : [];
+    const type     = session.type || 'manual';
+
+    if (type === 'gmaps' || type === 'csv') {
+      const groups = new Map();
+      contacts.forEach(c => {
+        const key = contactGroupKey(c);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(c);
+      });
+      const entries = [];
+      groups.forEach((groupContacts, key) => {
+        const entry = _buildEntryFromContacts(session, groupContacts, key);
+        if (entry) entries.push(entry);
+      });
+      return entries;
+    }
+
+    const entry = _buildEntryFromContacts(session, contacts, '');
+    return entry ? [entry] : [];
+  }
+
+  /**
+   * Convert le_history session → flat entry for popup History / Recent Activity.
+   * @param {object} session
+   * @returns {object|null}
+   */
+  function sessionToEntry(session) {
+    const entries = sessionToEntries(session);
+    return entries.length ? entries[0] : null;
   }
 
   /** All sessions as display entries, newest first. */
   function sessionsToEntries(sessions) {
     return (sessions || [])
-      .map(sessionToEntry)
+      .flatMap(s => sessionToEntries(s))
       .filter(Boolean)
       .sort((a, b) => b.timestamp - a.timestamp);
   }
@@ -311,7 +380,9 @@ window.HistoryStats = (() => {
     dayKeyLocal,
     retentionBannerMeta,
     sessionToEntry,
+    sessionToEntries,
     sessionsToEntries,
+    resolveContactCompany,
     aggregateSessions,
     buildActivityBuckets,
     resolveVisibleSessions,

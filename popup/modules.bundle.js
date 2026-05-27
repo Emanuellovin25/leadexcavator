@@ -1000,6 +1000,7 @@ function _saveToHistory(entry) {
 
   const now              = new Date().toISOString();
   const entrySocialLinks = entry.socialLinks || [];
+  const _bizName         = entry.businessName || entry.hostname || '';
   const contacts         = [];
 
   (entry.emails || []).forEach(e => {
@@ -1012,6 +1013,7 @@ function _saveToHistory(entry) {
       feedbackStatus:     '',
       dateExtracted:      now,
       socialLinks:        entrySocialLinks,
+      businessName:       _bizName,
     });
   });
   (entry.phones || []).forEach(phone => {
@@ -1024,6 +1026,7 @@ function _saveToHistory(entry) {
       feedbackStatus:     '',
       dateExtracted:      now,
       socialLinks:        entrySocialLinks,
+      businessName:       _bizName,
     });
   });
 
@@ -1132,6 +1135,14 @@ function _renderHistory(entries) {
               <span class="le-field-lbl">URL</span>
               <a href="${entry.url}" target="_blank" rel="noopener" class="le-field-val v-url rdm-website-link" style="flex:1">Click here to see website!</a>
               <button class="le-copy-btn" data-copy="${entry.url}" aria-label="Copy URL">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>` : ''}
+            ${entry.address ? `
+            <div class="le-field-row">
+              <span class="le-field-lbl">ADDR</span>
+              <span class="le-field-val v-address">${_escHtml(entry.address)}</span>
+              <button class="le-copy-btn" data-copy="${_escHtml(entry.address)}" aria-label="Copy address">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
               </button>
             </div>` : ''}
@@ -2388,6 +2399,53 @@ function _verifTagClass(status) {
   return map[(status || '').toLowerCase()] || 'vt-unknown';
 }
 
+function _isZeroBounceStatus(status) {
+  return window.BasicEmailCheck?.isZeroBounceStatus(status) ||
+    ['valid', 'invalid', 'bounce'].includes((status || '').toLowerCase());
+}
+
+function _verifIconHtml(status) {
+  const s = (status || '').toLowerCase();
+  if (s === 'basic_valid' || s === 'valid') {
+    return '<svg class="le-email-verif-icon verif-ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+  }
+  if (s === 'basic_invalid' || s === 'invalid' || s === 'bounce') {
+    return '<svg class="le-email-verif-icon verif-bad" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+  }
+  if (s === 'unknown') {
+    return '<svg class="le-email-verif-icon verif-unk" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+  }
+  return '';
+}
+
+function _verifPendingHtml() {
+  return '<span class="spinner-sm le-email-verif-icon verif-pending" aria-hidden="true"></span>';
+}
+
+function _findEmailVerifTag(card, email) {
+  if (!card) return null;
+  if (email) {
+    const needle = email.toLowerCase().trim();
+    const tags = card.querySelectorAll('.le-email-verif-tag[data-email]');
+    for (const tag of tags) {
+      if ((tag.dataset.email || '').toLowerCase().trim() === needle) return tag;
+    }
+  }
+  return card.querySelector('.le-email-verif-tag');
+}
+
+function _markScanEmailsVerifPending() {
+  document.querySelectorAll('#cards-wrap .le-card').forEach(card => {
+    const current = (card.dataset.verification || 'unverified').toLowerCase();
+    if (_isZeroBounceStatus(current)) return;
+    card.querySelectorAll('.le-email-verif-tag').forEach(tag => {
+      tag.innerHTML = _verifPendingHtml();
+      tag.className = 'le-email-verif-tag';
+      tag.title = 'Checking…';
+    });
+  });
+}
+
 /** Find a .le-card whose dataset.emails contains the given email */
 function findRowByEmail(email) {
   const needle = email.toLowerCase().trim();
@@ -2418,14 +2476,12 @@ function collectEmails() {
 /** Basic check after scan (free, no credits) — separate from ZeroBounce auto. */
 async function _basicAutoCheck() {
   if (!window.BasicEmailCheck) return;
-  const autoOn = await new Promise(resolve => {
-    _storageGet(['le_auto_basic_check'], d => resolve(d.le_auto_basic_check !== false));
-  });
-  if (!autoOn) return;
 
   const emails = collectEmails();
   if (!emails.length) return;
   if (verificationRunning) return;
+
+  _markScanEmailsVerifPending();
 
   await window.BasicEmailCheck.checkAll(emails, {
     onProgress(done, total) {
@@ -2437,7 +2493,7 @@ async function _basicAutoCheck() {
     },
     onResult(email, status) {
       const card = findRowByEmail(email);
-      applyVerifyResult(card, status);
+      applyVerifyResult(card, status, email);
     },
     onComplete(summary) {
       verificationRunning = false;
@@ -2453,7 +2509,7 @@ async function _basicAutoCheck() {
  * status: basic_valid | basic_invalid | unknown | valid | invalid | bounce
  * ZeroBounce results are never overwritten by basic check.
  */
-function applyVerifyResult(card, status) {
+function applyVerifyResult(card, status, email) {
   if (!card) return;
 
   const current = (card.dataset.verification || 'unverified').toLowerCase();
@@ -2461,6 +2517,7 @@ function applyVerifyResult(card, status) {
   if (isBasic && window.BasicEmailCheck?.isZeroBounceStatus(current)) return;
 
   const labelFn = window.BasicEmailCheck?.statusLabel || (s => s);
+  const isZb = _isZeroBounceStatus(status);
   const dotClass = {
     valid:          's-valid',
     invalid:        's-invalid',
@@ -2478,7 +2535,7 @@ function applyVerifyResult(card, status) {
 
   const headLbl = card.querySelector('.le-card-verif-label');
   if (headLbl) {
-    if (status === 'unverified') {
+    if (status === 'unverified' || !isZb) {
       headLbl.textContent = '';
       headLbl.className = 'le-card-verif-label';
     } else {
@@ -2487,14 +2544,16 @@ function applyVerifyResult(card, status) {
     }
   }
 
-  const emailTag = card.querySelector('.le-email-verif-tag');
+  const emailTag = _findEmailVerifTag(card, email);
   if (emailTag) {
     if (status === 'unverified') {
-      emailTag.textContent = '';
+      emailTag.innerHTML = '';
       emailTag.className = 'le-email-verif-tag';
+      emailTag.title = '';
     } else {
-      emailTag.textContent = labelFn(status);
-      emailTag.className = 'le-email-verif-tag verify-tag ' + _verifTagClass(status);
+      emailTag.innerHTML = _verifIconHtml(status);
+      emailTag.className = 'le-email-verif-tag';
+      emailTag.title = labelFn(status);
     }
   }
 
@@ -2532,56 +2591,6 @@ function updateSummaryBar(summary) {
   doneText.textContent = `${valid} Valid · ${invalid} Invalid · ${bounce} Bounce · ${unknown} Unknown`;
 }
 
-// ─── Verify button ────────────────────────────────────────
-
-document.getElementById('btn-verify')?.addEventListener('click', async () => {
-  if (verificationRunning) return;
-  if (!window.BasicEmailCheck) {
-    showToast('Basic check unavailable');
-    return;
-  }
-
-  document.getElementById('verify-nokey-row')?.classList.remove('visible');
-  document.getElementById('verify-progress-row')?.classList.remove('visible');
-
-  const emails = collectEmails();
-  if (!emails.length) {
-    showToast('No emails to check');
-    return;
-  }
-
-  const btnVerify    = document.getElementById('btn-verify');
-  const progressRow  = document.getElementById('verify-progress-row');
-  const progressText = document.getElementById('verify-progress-text');
-
-  await window.BasicEmailCheck.checkAll(emails, {
-    onProgress(done, total) {
-      if (!verificationRunning) {
-        verificationRunning = true;
-        btnVerify?.classList.add('verifying');
-        progressRow?.classList.add('visible');
-      }
-      if (progressText) progressText.textContent = `Basic check… ${done} / ${total}`;
-    },
-
-    onResult(email, status) {
-      const card = findRowByEmail(email);
-      applyVerifyResult(card, status);
-    },
-
-    onComplete(summary) {
-      verificationRunning = false;
-      btnVerify?.classList.remove('verifying');
-      progressRow?.classList.remove('visible');
-      updateSummaryBar(summary);
-      _syncActiveHistoryVerification();
-      const ok  = summary.basic_valid   || 0;
-      const bad = summary.basic_invalid || 0;
-      const unk = summary.unknown       || 0;
-      showToast(`${ok} Basic OK · ${bad} Basic Fail · ${unk} Unknown`);
-    },
-  });
-});
 // ═══════════════════════════════════════════════════════════
 //  MANUAL SCAN — real extraction via content script
 // ═══════════════════════════════════════════════════════════
@@ -3015,7 +3024,7 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1, opts = {}) {
     }
     _phaseARevealed = false;
 
-    // Auto basic email check după scanare (dacă toggle-ul e activ)
+    // Auto basic email check după scanare
     setTimeout(_basicAutoCheck, 400);
     // ZeroBounce auto-verify — paid only, OFF by default
     setTimeout(_zbAutoVerify, 600);
@@ -3297,6 +3306,7 @@ async function _startManualScan() {
   _pendingLeadScore  = null;
   _pendingAddress    = results.address || '';
   window._outreachDetectorResults = [];
+  window._outreachDetectorsReady = false;
 
   if (_scanAborted) {
     _stopBarAnimation();
@@ -3623,6 +3633,69 @@ function _scoreColor(n) {
 }
 
 /**
+ * Collect normalized page signals for Outreach ComplimentBuilder.
+ * @param {Document} doc
+ * @returns {object|null}
+ */
+function _collectOutreachPageData(doc) {
+  if (!doc?.body) return null;
+  try {
+    const bodyText = (doc.body.textContent || '').toLowerCase();
+    const textKeywords = bodyText.split(/\W+/).filter(w => w.length > 2).slice(0, 2000);
+    const viewport = doc.querySelector('meta[name="viewport"]');
+    const hero = doc.querySelector('header, [class*="hero" i], main > div:first-child, section:first-of-type');
+    const heroHasHeadingAndCta = !!(hero && hero.querySelector('h1, h2') && hero.querySelector('a[href], button'));
+    const navLinks = doc.querySelectorAll('nav a, header nav a, header a');
+    const ctaButtons = doc.querySelectorAll('a.btn, button, a[class*="cta" i], a[href*="contact" i]');
+    const sections = doc.querySelectorAll('section, [class*="section" i]');
+    const heroImgs = hero ? hero.querySelectorAll('img') : [];
+    const styles = [...doc.querySelectorAll('link[rel="stylesheet"], style')];
+    const hasCustomFont = styles.some(s => (s.href || s.textContent || '').match(/fonts\.(google|googleapis)|typekit|font-face/i));
+    const headings = doc.querySelectorAll('h1, h2, h3, h4');
+    const headingLevels = new Set([...headings].map(h => h.tagName)).size;
+    const socialLinks = doc.querySelectorAll('a[href*="facebook"], a[href*="instagram"], a[href*="linkedin"], a[href*="twitter"], a[href*="x.com"]');
+    const hasLogo = !!(doc.querySelector('img[alt*="logo" i], .logo, [class*="logo" i] img, header img'));
+    const ldJson = doc.querySelector('script[type="application/ld+json"]');
+    const hasSchemaReview = !!(ldJson?.textContent?.includes('Review'));
+    const headerEl = doc.querySelector('header');
+    const phoneInHeader = !!(headerEl?.textContent?.match(/\(\d{3}\)|\d{3}[-.\s]\d{3}/));
+    const emailInHeader = !!doc.querySelector('header a[href^="mailto:"]');
+
+    return {
+      hasViewportMeta: !!viewport,
+      hasCustomFont,
+      headingLevels,
+      navLinkCount: navLinks.length,
+      sectionCount: sections.length,
+      heroHasHeadingAndCta,
+      ctaButtonCount: ctaButtons.length,
+      heroImageCount: heroImgs.length,
+      distinctAccentColors: 0,
+      hasLogo,
+      textKeywords,
+      hasSchemaReview,
+      socialLinkCount: socialLinks.length,
+      bookingProvider: bodyText.includes('calendly') ? 'calendly' : (bodyText.includes('acuity') ? 'acuity' : null),
+      phoneVisibleInHeader: phoneInHeader,
+      emailVisibleInHeader: emailInHeader,
+      hasPricing: bodyText.includes('pricing') || !!doc.querySelector('[class*="pricing" i]'),
+      hasServicesSection: bodyText.includes('services') || !!doc.querySelector('[class*="service" i]'),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function _syncOutreachScanContext(doc) {
+  window._outreachPageData = _collectOutreachPageData(doc);
+  const CB = window.Outreach?.ComplimentBuilder;
+  window._outreachPageSignals = CB?.detectSignals
+    ? CB.detectSignals(window._outreachPageData)
+    : [];
+  window._outreachDetectorsReady = true;
+}
+
+/**
  * Run TechStack + DetectorEngine after Phase A paint (non-blocking).
  * @param {Document} doc  Parsed page document
  * @param {string} url  Page URL for detector context
@@ -3635,10 +3708,14 @@ function _runScanQualityDetectorsAsync(doc, url) {
         _pendingDetResults = window.DetectorEngine?.run(doc, { url }) || [];
         const scoreSum     = window.DetectorEngine?.scoreSummary(_pendingDetResults) || { score: 0 };
         _pendingLeadScore  = _pendingDetResults.length ? scoreSum.score : null;
+        _syncOutreachScanContext(doc);
       } catch (_) {
         _pendingTechStack  = [];
         _pendingDetResults = [];
         _pendingLeadScore  = null;
+        window._outreachPageData = null;
+        window._outreachPageSignals = [];
+        window._outreachDetectorsReady = true;
       }
       resolve();
     };
@@ -3759,7 +3836,7 @@ function _buildContactCard(card, context) {
   emails.forEach((e, i) => {
     const lbl = i === 0 ? '<span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></span>' : '<span class="le-field-icon"></span>';
     const personBadge = e.personName ? `<span class="le-person-badge" title="${e.personTitle ? e.personTitle : ''}">${_escHtml(e.personName)}${e.personTitle ? ' · <em>' + _escHtml(e.personTitle) + '</em>' : ''}</span>` : '';
-    const verifTagHtml = i === 0 ? '<span class="le-email-verif-tag" title="Verification status"></span>' : '';
+    const verifTagHtml = `<span class="le-email-verif-tag" data-email="${_escHtml(e.email)}" title="Verification status"></span>`;
     emailFieldsHtml += `
       <div class="le-field-row">
         ${lbl}
@@ -4834,6 +4911,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
         _csvResultsMap.set(rawUrl, r);
 
         const bulkSocialLinks = r.socialLinks || [];
+        const _bizName = r.businessName || _hostnameFromUrl(rawUrl);
         const _newContacts = [];
         (r.emails || []).forEach(function(e) {
           _newContacts.push({
@@ -4842,6 +4920,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
             verificationStatus: 'unverified', feedbackStatus: '',
             dateExtracted: _progressDateStr,
             socialLinks: bulkSocialLinks,
+            businessName: _bizName,
           });
         });
         (r.phones || []).forEach(function(p) {
@@ -4851,6 +4930,7 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
             verificationStatus: 'unverified', feedbackStatus: '',
             dateExtracted: _progressDateStr,
             socialLinks: bulkSocialLinks,
+            businessName: _bizName,
           });
         });
         if (window.DuplicateDetector && _newContacts.length) {
@@ -5462,7 +5542,7 @@ document.getElementById('btn-partial-export')?.addEventListener('click', functio
     .map(function(c) {
       return {
         email: c.email,
-        businessName: '', sourceUrl: c.sourceUrl,
+        businessName: c.businessName || _hostnameFromUrl(c.sourceUrl), sourceUrl: c.sourceUrl,
         sourceType: 'Website', verificationStatus: c.verificationStatus,
         feedbackStatus: null, dateExtracted: c.dateExtracted,
         socialLinks: c.socialLinks || [],
@@ -7113,6 +7193,7 @@ function applyGmapsLimitLockout(lock) {
           verificationStatus: 'unverified', feedbackStatus: '',
           dateExtracted: now, socialLinks: socials,
           address: b.address || '',
+          businessName: b.name || '',
           gmapsData: { name: b.name },
         });
       });
@@ -7124,6 +7205,7 @@ function applyGmapsLimitLockout(lock) {
           verificationStatus: '', feedbackStatus: '',
           dateExtracted: now, socialLinks: socials,
           address: b.address || '',
+          businessName: b.name || '',
           gmapsData: { name: b.name },
         });
       }
@@ -7195,6 +7277,20 @@ function _updateOutreachQuotaBar(used, unlimited) {
   _setMainQuotaRingsVisible(unlimited);
   _updateQuotaRing('outreach-quota-ring', 'outreach-quota-used', 'outreach-quota-total', used, FREE_OUTREACH_MONTH_LIMIT);
 
+  const screenBar = document.getElementById('outreach-screen-quota-bar');
+  const screenUsed = document.getElementById('outreach-screen-quota-used');
+  const screenTotal = document.getElementById('outreach-screen-quota-total');
+  const screenFill = document.getElementById('outreach-screen-quota-fill');
+  if (screenBar) {
+    screenBar.style.display = unlimited ? 'none' : '';
+    if (screenUsed) screenUsed.textContent = capped;
+    if (screenTotal) screenTotal.textContent = FREE_OUTREACH_MONTH_LIMIT;
+    if (screenFill) {
+      const pct = FREE_OUTREACH_MONTH_LIMIT > 0 ? (capped / FREE_OUTREACH_MONTH_LIMIT) * 100 : 0;
+      screenFill.style.width = `${Math.min(pct, 100)}%`;
+    }
+  }
+
   const mainDesc = document.getElementById('outreach-action-desc');
   if (mainDesc && unlimited) {
     mainDesc.textContent = 'Generate cold outreach from scan results — scale your pipeline';
@@ -7252,6 +7348,8 @@ function applyOutreachLimitLockout(lock) {
   _storageGet(window.Subscription.STORAGE_KEYS, data => {
     const unlimited = window.Subscription.computeAccess(data).hasAccess;
     window.QuotaUX?.applyLimitUX('outreach', lock, unlimited);
+    const overlay = document.getElementById('outreach-limit-overlay');
+    if (overlay) overlay.classList.toggle('visible', lock && !unlimited);
   });
 }
 
@@ -7270,10 +7368,118 @@ function applyOutreachLimitLockout(lock) {
 let _outreachSiteUrl          = '';
 let _outreachBusinessName     = '';
 let _outreachLastResult       = null;
-let _outreachHasGenerated     = false;   // #4 tracks first generation
-let _outreachPreviousMessage  = '';      // #9 undo state
+let _outreachHasGenerated     = false;
+let _outreachPreviousMessage  = '';
 let _outreachPreviousSubject  = '';
-let _outreachIsModified       = false;   // #2 manual-edit tracking
+let _outreachIsModified       = false;
+let _outreachIssuesDirty      = false;
+let _outreachIssueBlocks      = [];
+
+const OUTREACH_PREFS_KEYS = ['le_outreach_recipient', 'le_outreach_sender', 'le_outreach_offer'];
+
+function _loadOutreachPrefs() {
+  _storageGet(OUTREACH_PREFS_KEYS, data => {
+    const r = document.getElementById('outreach-recipient');
+    const s = document.getElementById('outreach-sender');
+    const o = document.getElementById('outreach-offer');
+    if (r && data.le_outreach_recipient) r.value = data.le_outreach_recipient;
+    if (s && data.le_outreach_sender) s.value = data.le_outreach_sender;
+    if (o && data.le_outreach_offer) o.value = data.le_outreach_offer;
+  });
+}
+
+function _persistOutreachField(key, value) {
+  _storageSet({ [key]: (value || '').trim() });
+}
+
+function _updateOutreachContextCard() {
+  const badge = document.getElementById('outreach-context-badge');
+  const siteEl = document.getElementById('outreach-context-site');
+  const bizEl = document.getElementById('outreach-context-business');
+  const findingsEl = document.getElementById('outreach-context-findings');
+
+  const detectors = window._outreachDetectorResults || [];
+  const ready = window._outreachDetectorsReady !== false;
+  const hasSite = !!_outreachSiteUrl;
+
+  if (badge) {
+    if (!hasSite) {
+      badge.textContent = 'No scan';
+      badge.className = 'outreach-context-badge is-empty';
+    } else if (!ready) {
+      badge.textContent = 'Analyzing…';
+      badge.className = 'outreach-context-badge is-pending';
+    } else if (detectors.length > 0) {
+      badge.textContent = 'Scan ready';
+      badge.className = 'outreach-context-badge is-ready';
+    } else {
+      badge.textContent = 'Generic';
+      badge.className = 'outreach-context-badge is-generic';
+    }
+  }
+
+  if (siteEl) siteEl.textContent = _outreachSiteUrl || 'Scan a site first for personalized outreach';
+  if (bizEl) {
+    bizEl.textContent = _outreachBusinessName && _outreachBusinessName !== _outreachSiteUrl
+      ? _outreachBusinessName
+      : '';
+    bizEl.style.display = bizEl.textContent ? '' : 'none';
+  }
+
+  if (findingsEl) {
+    if (!detectors.length) {
+      findingsEl.textContent = hasSite ? 'No specific issues detected — message will use general templates.' : '';
+    } else {
+      const top = detectors.slice(0, 3).map(r => (r.message || r.type.replace(/-/g, ' ')));
+      findingsEl.textContent = top.join(' · ');
+    }
+  }
+}
+
+function _waitForOutreachDetectors(maxMs, cb) {
+  if (window._outreachDetectorsReady !== false) { cb(); return; }
+  const start = Date.now();
+  const tick = () => {
+    if (window._outreachDetectorsReady !== false || Date.now() - start >= maxMs) {
+      cb();
+      return;
+    }
+    setTimeout(tick, 120);
+  };
+  tick();
+}
+
+function _preselectIssuesFromDetectors() {
+  const C = window.Outreach?.Config;
+  const cats = window.Outreach?.IssueCategories;
+  if (!C?.getIssuesForDetectors || !cats) return;
+
+  const issueIds = C.getIssuesForDetectors(window._outreachDetectorResults || []);
+  if (!issueIds.length) return;
+
+  cats.forEach(cat => {
+    issueIds.forEach(id => {
+      const opt = cat.options.find(o => o.id === id);
+      if (opt && _issueSelections[cat.id]) {
+        _issueSelections[cat.id].add(id);
+      }
+    });
+  });
+
+  _outreachIssueBlocks.forEach(({ block, cat, preview }) => {
+    issueIds.forEach(id => {
+      const btn = block.querySelector(`.issue-option[data-opt-id="${id}"]`);
+      if (btn) btn.classList.add('is-selected');
+    });
+    _updateCategoryState(block, cat, preview);
+  });
+}
+
+function _showIssueDirtyBanner(show) {
+  _outreachIssuesDirty = show;
+  const banner = document.getElementById('outreach-issue-banner');
+  if (banner) banner.style.display = show ? '' : 'none';
+}
 
 /**
  * Open the outreach screen, optionally pre-seeding it with detector data
@@ -7282,17 +7488,16 @@ let _outreachIsModified       = false;   // #2 manual-edit tracking
  * @param {{ detectorResults?: object[], siteUrl?: string, businessName?: string }} [opts]
  */
 function openOutreachScreen(opts = {}) {
-  window._outreachDetectorResults = opts.detectorResults || [];
-  _outreachSiteUrl         = opts.siteUrl || _pageHostname() || '';
-  _outreachBusinessName    = opts.businessName || '';
+  window._outreachDetectorResults = opts.detectorResults || window._outreachDetectorResults || [];
+  _outreachSiteUrl         = opts.siteUrl || window._lastScanSiteUrl || _pageHostname() || '';
+  _outreachBusinessName    = opts.businessName || window._lastScanBusinessName || '';
 
-  // Reset session state when opening fresh
   _outreachHasGenerated    = false;
   _outreachPreviousMessage = '';
   _outreachPreviousSubject = '';
   _outreachIsModified      = false;
+  _showIssueDirtyBanner(false);
 
-  // Reset Generate / Regenerate button visibility
   const genBtn   = document.getElementById('btn-outreach-generate');
   const regenBtn = document.getElementById('btn-outreach-regen-bottom');
   if (genBtn)   genBtn.style.display   = '';
@@ -7301,15 +7506,26 @@ function openOutreachScreen(opts = {}) {
   if (undoBtn) undoBtn.style.display = 'none';
   document.getElementById('btn-outreach-regenerate')?.classList.remove('has-modified-dot');
 
-  // Reset subject wrap
   const subjectWrap = document.getElementById('outreach-subject-wrap');
   if (subjectWrap) subjectWrap.style.display = 'none';
   const subjectInput = document.getElementById('outreach-subject');
   if (subjectInput) subjectInput.value = '';
 
-  showScreen('screen-outreach');
+  const output = document.getElementById('outreach-output');
+  if (output) output.value = '';
 
-  // Refresh quota UI when entering the screen
+  const partsWrap = document.getElementById('outreach-parts-wrap');
+  if (partsWrap) partsWrap.style.display = 'none';
+
+  showScreen('screen-outreach');
+  _loadOutreachPrefs();
+  _updateOutreachContextCard();
+
+  _waitForOutreachDetectors(2500, () => {
+    _updateOutreachContextCard();
+    _preselectIssuesFromDetectors();
+  });
+
   _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_outreach_count', 'le_outreach_month']), data => {
     const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
     const month = _getCurrentMonth();
@@ -7319,11 +7535,6 @@ function openOutreachScreen(opts = {}) {
     _updateOutreachQuotaBar(used, unlimited);
     applyOutreachLimitLockout(!unlimited && used >= FREE_OUTREACH_MONTH_LIMIT);
   });
-
-  // #5 Auto-generate when context is already known from a scan
-  if ((window._outreachDetectorResults || []).length > 0 || _outreachSiteUrl) {
-    setTimeout(_outreachGenerate, 80);
-  }
 }
 
 /**
@@ -7350,9 +7561,45 @@ function _outreachLength() {
   return document.querySelector('#outreach-length-chips .outreach-chip.active')?.dataset.length || 'medium';
 }
 
-/**
- * Generate a new outreach message and render it.
- */
+function _outreachChannel() {
+  return document.querySelector('#outreach-channel-chips .outreach-chip.active')?.dataset.channel || 'email';
+}
+
+function _outreachCtaIntent() {
+  return document.querySelector('#outreach-cta-intent-chips .outreach-chip.active')?.dataset.ctaIntent || 'reply';
+}
+
+function _outreachBuildContext() {
+  return {
+    detectorResults: window._outreachDetectorResults || [],
+    tone:            _outreachTone(),
+    length:          _outreachLength(),
+    siteUrl:         _outreachSiteUrl,
+    businessName:    _outreachBusinessName,
+    recipientName:   _outreachElRecipient?.value.trim() || '',
+    senderName:      _outreachElSender?.value.trim() || '',
+    manualIssues:    _getSelectedIssueIds(),
+    customIssues:    _getCustomIssueLabels(),
+    pageData:        window._outreachPageData || null,
+    pageSignals:     window._outreachPageSignals || [],
+    offerText:       document.getElementById('outreach-offer')?.value.trim() || '',
+    ctaIntent:       _outreachCtaIntent(),
+  };
+}
+
+/** Preview regeneration — no quota consumed (persona/length/channel tweaks). */
+function _outreachPreview() {
+  if (!_outreachHasGenerated) return;
+  _outreachGenerateCore(true);
+}
+
+function _outreachGenerate() {
+  _checkAndConsumeOutreachQuota(allowed => {
+    if (!allowed) return;
+    _showIssueDirtyBanner(false);
+    _outreachGenerateCore(false);
+  });
+}
 
 // Cached DOM refs for outreach screen — set once in _initOutreachBuilder.
 let _outreachElOutput    = null;
@@ -7362,14 +7609,7 @@ let _outreachElRecipient = null;
 let _outreachElSender    = null;
 let _outreachElSubject   = null;
 
-function _outreachGenerate() {
-  _checkAndConsumeOutreachQuota(allowed => {
-    if (!allowed) return;
-    _outreachGenerateCore();
-  });
-}
-
-function _outreachGenerateCore() {
+function _outreachGenerateCore(isPreview) {
   if (!window.OutreachBuilder) {
     console.warn('[Outreach] OutreachBuilder not loaded');
     return;
@@ -7386,25 +7626,23 @@ function _outreachGenerateCore() {
   const recipientName = _outreachElRecipient?.value.trim() || '';
   const senderName    = _outreachElSender?.value.trim()    || '';
 
-  // #1 Use buildWithSubject to get subject + body together
+  if (!isPreview) {
+    _persistOutreachField('le_outreach_recipient', recipientName);
+    _persistOutreachField('le_outreach_sender', senderName);
+    _persistOutreachField('le_outreach_offer', document.getElementById('outreach-offer')?.value.trim() || '');
+  }
+
   const builder = window.OutreachBuilder.buildWithSubject || window.OutreachBuilder.build;
-  const result  = builder({
-    detectorResults: window._outreachDetectorResults || [],
-    tone:            _outreachTone(),
-    length:          _outreachLength(),
-    siteUrl:         _outreachSiteUrl,
-    businessName:    _outreachBusinessName,
-    recipientName,
-    senderName,
-    manualIssues:    _getSelectedIssueIds(),
-  });
+  const channel = _outreachChannel();
+  const result  = builder(_outreachBuildContext());
 
   _outreachLastResult = result;
   _outreachIsModified = false;
 
   // #1 Populate subject line
   const subjectWrap = document.getElementById('outreach-subject-wrap');
-  if (_outreachElSubject && result.subject) {
+  const showSubject = channel === 'email' && result.subject;
+  if (_outreachElSubject && showSubject) {
     _outreachElSubject.value = result.subject;
     if (subjectWrap) subjectWrap.style.display = '';
   } else if (subjectWrap) {
@@ -7430,11 +7668,9 @@ function _outreachGenerateCore() {
 
   // #3 Personalization score + isContextualized
   _outreachUpdateScore(result);
+  _outreachUpdateWordCount(result.message, channel);
+  _renderOutreachParts(result);
 
-  // #8 Word count + platform hint
-  _outreachUpdateWordCount(result.message);
-
-  // Enable copy buttons
   if (_outreachElCopyBtn) _outreachElCopyBtn.disabled = false;
   const copyChevron = document.getElementById('btn-outreach-copy-more');
   if (copyChevron) copyChevron.disabled = false;
@@ -7473,23 +7709,45 @@ function _outreachUpdateScore(result) {
 }
 
 /** #8 Update word count + platform hint */
-function _outreachUpdateWordCount(text) {
+function _outreachUpdateWordCount(text, channel) {
   const el = document.getElementById('outreach-word-count');
   if (!el) return;
   if (!text || !text.trim()) { el.style.display = 'none'; return; }
 
+  const ch = channel || _outreachChannel();
   const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const chars = text.trim().length;
   let hint = '';
   let cls  = '';
 
-  if      (words <= 60)  { hint = 'Good for LinkedIn DM';       cls = ''; }
-  else if (words <= 120) { hint = 'Good for cold email';         cls = ''; }
-  else if (words <= 200) { hint = 'Long — consider trimming';    cls = 'wc-warning'; }
-  else                   { hint = 'Too long for cold outreach';  cls = 'wc-danger'; }
+  if (ch === 'linkedin') {
+    if      (words <= 60 && chars <= 300) { hint = 'Good for LinkedIn DM'; cls = ''; }
+    else if (chars <= 300)                { hint = 'Trim for LinkedIn DM'; cls = 'wc-warning'; }
+    else                                  { hint = 'Too long for LinkedIn'; cls = 'wc-danger'; }
+  } else if (ch === 'whatsapp') {
+    if      (words <= 80 && chars <= 500) { hint = 'Good for WhatsApp'; cls = ''; }
+    else                                   { hint = 'Too long for WhatsApp'; cls = 'wc-warning'; }
+  } else if (words <= 60)  { hint = 'Short email / DM length'; cls = ''; }
+  else if (words <= 120) { hint = 'Good for cold email'; cls = ''; }
+  else if (words <= 200) { hint = 'Long — consider trimming'; cls = 'wc-warning'; }
+  else                   { hint = 'Too long for cold outreach'; cls = 'wc-danger'; }
 
   el.textContent   = `~${words} words · ${hint}`;
   el.className     = `outreach-word-count ${cls}`.trim();
   el.style.display = 'block';
+}
+
+function _renderOutreachParts(result) {
+  const wrap = document.getElementById('outreach-parts-wrap');
+  const container = document.getElementById('outreach-parts');
+  if (!wrap || !container || !result?.parts) return;
+
+  wrap.style.display = '';
+  const slots = ['intro', 'compliment', 'observation', 'problem', 'transition', 'cta'];
+  container.innerHTML = slots
+    .filter(s => result.parts[s])
+    .map(s => `<div class="outreach-part"><span class="outreach-part-label">${s}</span><span class="outreach-part-text">${result.parts[s]}</span></div>`)
+    .join('');
 }
 
 /**
@@ -7513,6 +7771,13 @@ function _initOutreachBuilder() {
     });
   });
 
+  document.getElementById('btn-scan-outreach')?.addEventListener('click', () => {
+    openOutreachScreen({
+      siteUrl:      window._lastScanSiteUrl || _pageHostname() || '',
+      businessName: window._lastScanBusinessName || '',
+    });
+  });
+
   // ── Persona chip selection ────────────────────────────────
   const _personaChips  = document.querySelectorAll('#persona-grid .persona-chip');
   const _personaDescEl = document.getElementById('persona-desc');
@@ -7526,18 +7791,59 @@ function _initOutreachBuilder() {
         const pid = chip.dataset.persona;
         _personaDescEl.textContent = _personaDescMap[pid]?.description || '';
       }
-      if (_outreachHasGenerated) _outreachGenerate();
+      if (_outreachHasGenerated) _outreachPreview();
     });
   });
 
-  // ── Length chip selection ─────────────────────────────────
   const _lengthChips = document.querySelectorAll('#outreach-length-chips .outreach-chip');
   _lengthChips.forEach(chip => {
     chip.addEventListener('click', () => {
       _lengthChips.forEach(c => c.classList.remove('active'));
       chip.classList.add('active');
-      if (_outreachHasGenerated) _outreachGenerate();
+      if (_outreachHasGenerated) _outreachPreview();
     });
+  });
+
+  document.querySelectorAll('#outreach-channel-chips .outreach-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#outreach-channel-chips .outreach-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      if (_outreachHasGenerated) {
+        _outreachPreview();
+        _outreachUpdateWordCount(_outreachElOutput?.value || '', chip.dataset.channel);
+        const subjectWrap = document.getElementById('outreach-subject-wrap');
+        if (subjectWrap) subjectWrap.style.display = chip.dataset.channel === 'email' ? '' : 'none';
+      }
+    });
+  });
+
+  document.querySelectorAll('#outreach-cta-intent-chips .outreach-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#outreach-cta-intent-chips .outreach-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      if (_outreachHasGenerated) _outreachPreview();
+    });
+  });
+
+  document.getElementById('outreach-offer')?.addEventListener('blur', e => {
+    _persistOutreachField('le_outreach_offer', e.target.value.trim());
+    if (_outreachHasGenerated) _outreachPreview();
+  });
+
+  _outreachElRecipient?.addEventListener('blur', e => {
+    _persistOutreachField('le_outreach_recipient', e.target.value.trim());
+  });
+  _outreachElSender?.addEventListener('blur', e => {
+    _persistOutreachField('le_outreach_sender', e.target.value.trim());
+  });
+
+  document.getElementById('btn-outreach-parts-toggle')?.addEventListener('click', () => {
+    const parts = document.getElementById('outreach-parts');
+    const btn = document.getElementById('btn-outreach-parts-toggle');
+    if (!parts || !btn) return;
+    const hidden = parts.style.display === 'none';
+    parts.style.display = hidden ? '' : 'none';
+    btn.textContent = hidden ? 'Hide message parts' : 'Show message parts';
   });
 
   // ── Generate button ───────────────────────────────────────
@@ -7651,10 +7957,11 @@ function _initOutreachBuilder() {
     const personas = TC.PERSONAS || {};
     if (descEl) descEl.textContent = personas[suggested]?.description || '';
 
-    if (_outreachHasGenerated) _outreachGenerate();
+    if (_outreachHasGenerated) _outreachPreview();
 
     const nicheLabel = niche ? ` for ${niche}` : '';
-    showToast(`Suggested: ${personas[suggested]?.label || suggested}${nicheLabel}`);
+    const reason = niche ? `detected ${niche} niche` : 'site context';
+    showToast(`Suggested: ${personas[suggested]?.label || suggested} (${reason})`);
   });
 
   // ── Issue selectors ───────────────────────────────────────
@@ -7696,11 +8003,25 @@ function _getSelectedIssueLabels() {
   return labels;
 }
 
+function _getCustomIssueLabels() {
+  const cats = window.Outreach?.IssueCategories;
+  if (!cats) return [];
+  const labels = [];
+  cats.forEach(cat => {
+    const sel = _issueSelections[cat.id];
+    if (!sel || sel.size === 0) return;
+    sel.forEach(val => {
+      if (val.startsWith('custom:')) {
+        const txt = val.slice(7).trim();
+        if (txt) labels.push(txt);
+      }
+    });
+  });
+  return labels;
+}
+
 /**
  * Returns a flat array of issue ID strings for all currently selected issues.
- * Custom issues (not in the catalogue) are omitted — they have no intelligence
- * template and are handled as a graceful fallback inside ContextualBuilder.
- *
  * @returns {string[]}
  */
 function _getSelectedIssueIds() {
@@ -7731,7 +8052,7 @@ function _initIssueSelectors() {
   const container = document.getElementById('outreach-issues');
   if (!container) return;
 
-  // Init state
+  _outreachIssueBlocks = [];
   cats.forEach(cat => { _issueSelections[cat.id] = new Set(); });
 
   container.innerHTML = '';
@@ -7794,6 +8115,7 @@ function _initIssueSelectors() {
           btn.classList.add('is-selected');
         }
         _updateCategoryState(block, cat, preview);
+        if (_outreachHasGenerated) _showIssueDirtyBanner(true);
       });
 
       optionList.appendChild(btn);
@@ -7820,6 +8142,7 @@ function _initIssueSelectors() {
       if (!_issueSelections[cat.id].has(key)) {
         _issueSelections[cat.id].add(key);
         _updateCategoryState(block, cat, preview);
+        if (_outreachHasGenerated) _showIssueDirtyBanner(true);
       }
       customInput.value = '';
       customWrap.classList.remove('is-visible');
@@ -7832,6 +8155,7 @@ function _initIssueSelectors() {
     });
 
     container.appendChild(block);
+    _outreachIssueBlocks.push({ block, cat, preview });
   });
 }
 
@@ -7877,6 +8201,7 @@ function _updateCategoryState(block, cat, preview) {
       const optBtn = block.querySelector(`.issue-option[data-opt-id="${val}"]`);
       if (optBtn) optBtn.classList.remove('is-selected');
       _updateCategoryState(block, cat, preview);
+      if (_outreachHasGenerated) _showIssueDirtyBanner(true);
     });
     preview.appendChild(tag);
   });
@@ -8395,7 +8720,7 @@ async function _runZeroBounceVerify(emails, { skipConfirm = false } = {}) {
 
     onResult(email, status) {
       const card = window.Scan.findRowByEmail(email);
-      window.Scan.applyVerifyResult(card, status);
+      window.Scan.applyVerifyResult(card, status, email);
     },
 
     onComplete(summary) {

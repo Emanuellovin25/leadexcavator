@@ -76,6 +76,61 @@ describe('HistoryStats', () => {
     expect(entry.contactCount).toBe(0);
   });
 
+  it('sessionToEntries expands gmaps session into one entry per business', () => {
+    const entries = HistoryStats.sessionToEntries({
+      id: 'gmaps_1',
+      createdAt: new Date().toISOString(),
+      name: 'Google Maps — 2 businesses',
+      type: 'gmaps',
+      contacts: [
+        { email: 'a@pizza.com', phone: '111', sourceUrl: 'https://pizza.com', gmapsData: { name: "Joe's Pizza" }, address: '1 Main St' },
+        { email: 'b@cafe.com', phone: '222', sourceUrl: 'https://cafe.com', gmapsData: { name: 'Corner Cafe' } },
+      ],
+    });
+    expect(entries).toHaveLength(2);
+    expect(new Set(entries.map(e => e.businessName))).toEqual(new Set(["Joe's Pizza", 'Corner Cafe']));
+    expect(entries[0].parentSessionId).toBe('gmaps_1');
+    expect(entries.find(e => e.businessName === "Joe's Pizza")?.address).toBe('1 Main St');
+  });
+
+  it('sessionToEntries expands csv session into one entry per URL', () => {
+    const entries = HistoryStats.sessionToEntries({
+      id: 'csv_1',
+      createdAt: new Date().toISOString(),
+      name: 'leads.csv',
+      type: 'csv',
+      contacts: [
+        { email: 'hi@foo.com', sourceUrl: 'https://foo.com', businessName: 'Foo Inc' },
+        { email: 'hi@bar.com', sourceUrl: 'https://bar.com', businessName: 'Bar LLC' },
+      ],
+    });
+    expect(entries).toHaveLength(2);
+    expect(entries.map(e => e.businessName).sort()).toEqual(['Bar LLC', 'Foo Inc']);
+    expect(entries[0].sessionType).toBe('csv');
+  });
+
+  it('sessionsToEntries flattens multi-business gmaps sessions', () => {
+    const entries = HistoryStats.sessionsToEntries([
+      {
+        id: 'gmaps_1',
+        createdAt: new Date().toISOString(),
+        name: 'Google Maps — 2 businesses',
+        type: 'gmaps',
+        contacts: [
+          { email: 'a@pizza.com', gmapsData: { name: 'Pizza Place' }, sourceUrl: 'https://pizza.com' },
+          { email: 'b@cafe.com', gmapsData: { name: 'Corner Cafe' }, sourceUrl: 'https://cafe.com' },
+        ],
+      },
+    ]);
+    expect(entries).toHaveLength(2);
+    expect(entries.every(e => e.businessName !== 'Google Maps — 2 businesses')).toBe(true);
+  });
+
+  it('resolveContactCompany prefers businessName then gmapsData.name', () => {
+    expect(HistoryStats.resolveContactCompany({ businessName: 'Acme', gmapsData: { name: 'Maps Name' } })).toBe('Acme');
+    expect(HistoryStats.resolveContactCompany({ gmapsData: { name: 'Maps Name' }, sourceUrl: 'https://example.com' })).toBe('Maps Name');
+  });
+
   it('aggregateSessions counts scans including empty sessions', () => {
     const agg = HistoryStats.aggregateSessions([
       { id: 'a', contacts: [] },
