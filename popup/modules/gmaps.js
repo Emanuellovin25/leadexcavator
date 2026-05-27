@@ -938,13 +938,15 @@ function applyGmapsLimitLockout(lock) {
         const extractor = new window.LeadExtractor({ sourceUrl: url });
         extractor.scanPage(doc, resp.html);
 
+        const relevantPages = window.LeadExtractor.detectRelevantPages(doc, url);
         const fetchFn = u => _fetchUrl(u, 6000);
         let allPages  = [];
         try {
-          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP, { homeHtml: resp.html });
+          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP, {
+            homeHtml: resp.html,
+            relevantPages,
+          });
         } catch (_) {}
-
-        const relevantPages = window.LeadExtractor.detectRelevantPages(doc, url);
         const seenPages     = new Set([url, ...allPages]);
         const extraPages    = relevantPages.filter(u => !seenPages.has(u));
         const pagesToScan   = [...allPages, ...extraPages].slice(0, CRAWL_CAP);

@@ -55,6 +55,38 @@ const RELEVANT_LINK_KEYWORDS = [
   'practice', 'doctor', 'book', 'appointment', 'schedule',
 ];
 
+// High-value paths probed when not already known via sitemap/nav/relevantPages
+const PROBE_CATEGORIES = [
+  {
+    keywords: ['contact', 'reach', 'touch', 'get-in-touch'],
+    paths: ['/contact', '/contact-us', '/contactus', '/contact_us', '/reach-us', '/get-in-touch'],
+  },
+  {
+    keywords: ['about'],
+    paths: ['/about', '/about-us', '/aboutus'],
+  },
+  {
+    keywords: ['team', 'staff', 'people'],
+    paths: ['/team', '/our-team', '/staff', '/people'],
+  },
+  {
+    keywords: ['location', 'office', 'find', 'direction'],
+    paths: ['/location', '/locations', '/find-us'],
+  },
+  {
+    keywords: ['department'],
+    paths: ['/departments', '/department'],
+  },
+  {
+    keywords: ['service'],
+    paths: ['/services', '/our-services'],
+  },
+  {
+    keywords: ['privacy', 'legal'],
+    paths: ['/privacy', '/legal'],
+  },
+];
+
 // NOTE: User-Agent rotation was previously attempted here, but the `User-Agent`
 // header is forbidden by the Fetch spec in browsers — Chrome silently drops it.
 // The array and getRandomUserAgent() have been removed to avoid dead code.
@@ -1125,8 +1157,17 @@ class LeadExtractor {
   //   3. Full <a href> extraction from origin page (fallback)
   // Returns URLs sorted: contact/about/team first, capped at maxPages.
   // ───────────────────────────────────────────────────────────
+  /** True when knownUrls already includes a page matching probe category keywords. */
+  static _probeCategoryKnown(knownUrls, keywords) {
+    for (const url of knownUrls) {
+      const lower = String(url).toLowerCase();
+      if (keywords.some(kw => lower.includes(kw))) return true;
+    }
+    return false;
+  }
+
   static async discoverAllPages(originUrl, fetchFn, maxPages = 150, options = {}) {
-    const { homeHtml } = options;
+    const { homeHtml, relevantPages = [] } = options;
     let origin;
     try { origin = new URL(originUrl).origin; } catch (_) { return []; }
 
@@ -1209,21 +1250,23 @@ class LeadExtractor {
       }
     } catch (_) {}
 
-    // ── 4. Probe high-value contact/about paths directly ───
-    // Many sites don't include contact pages in sitemaps but use predictable URLs.
-    const PROBE_PATHS = [
-      '/contact', '/contact-us', '/contactus', '/contact_us',
-      '/about', '/about-us', '/aboutus',
-      '/team', '/our-team', '/staff', '/people',
-      '/location', '/locations', '/find-us',
-      '/reach-us', '/get-in-touch',
-      '/departments', '/department',
-      '/services', '/our-services',
-      '/privacy', '/legal',
-    ];
-    const probeTargets = PROBE_PATHS
-      .map(p => origin + p)
-      .filter(u => !found.has(u));
+    // ── 4. Probe high-value paths — skip categories already in sitemap/nav/relevantPages ──
+    const normalizeUrl = u => {
+      try { return String(u).split('#')[0].replace(/\/$/, ''); } catch (_) { return String(u); }
+    };
+    const knownUrls = new Set([
+      ...found,
+      ...relevantPages.map(normalizeUrl),
+    ]);
+
+    const probeTargets = [];
+    for (const { keywords, paths } of PROBE_CATEGORIES) {
+      if (LeadExtractor._probeCategoryKnown(knownUrls, keywords)) continue;
+      for (const p of paths) {
+        const u = origin + p;
+        if (!found.has(u)) probeTargets.push(u);
+      }
+    }
 
     await Promise.allSettled(probeTargets.map(async probeUrl => {
       try {

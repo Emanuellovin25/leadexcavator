@@ -912,7 +912,10 @@ async function _startManualScan() {
   }
 
   // Full sitemap/crawl discovery runs in background; URLs append to scan queue.
-  const discoveryPromise = window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150, { homeHtml: pageData.html })
+  const discoveryPromise = window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150, {
+    homeHtml: pageData.html,
+    relevantPages,
+  })
     .then(fullSitePages => fullSitePages.filter(u => !seenUrls.has(u)))
     .catch(() => []);
 
