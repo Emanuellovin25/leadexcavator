@@ -476,9 +476,9 @@ popup/
 | [x] **6.37** Facebook `profile.php?id=` pages | Vitest numeric FB URL |
 | [x] **6.38** LinkedIn company + personal — ambele păstrate dacă diferite | Vitest two LinkedIn URLs |
 | [x] **6.39** Icon-only social — `data-social-url`, `aria-label="Facebook"` fără href | Vitest Elementor-style |
-| [ ] **6.40** Canonical social URL — strip utm_*, fbclid, trailing `/` | Vitest clean URL |
-| [ ] **6.41** Exclude share intents — facebook.com/sharer, twitter.com/intent | Vitest: nu salvează sharer |
-| [ ] **6.42** Google Business — maps.app.goo.gl, g.page normalizare | Vitest g.page URL |
+| [x] **6.40** Canonical social URL — strip utm_*, fbclid, trailing `/` | Vitest clean URL |
+| [x] **6.41** Exclude share intents — facebook.com/sharer, twitter.com/intent | Vitest: nu salvează sharer |
+| [x] **6.42** Google Business — maps.app.goo.gl, g.page normalizare | Vitest g.page URL |
 
 ### E — Resiliență fetch & UX polish
 
@@ -591,4 +591,7 @@ popup/
 | 2026-05-27 | 6 | 6.35: email priority sort — info/contact/office first in `getResults`; `sortEmailsByPriority`; Vitest 170 pass |
 | 2026-05-27 | 6 | 6.38: LinkedIn company + personal — `linkedin_company`/`linkedin_personal` slots, `_dedupSocialLinks` + scan merge; Vitest 190 pass |
 | 2026-05-27 | 6 | 6.39: icon-only social — data-social-url + aria-label Elementor-style; Vitest 7 fixtures; `_scanSocialLinks` Sources 5–6/10; 197 pass |
+| 2026-05-27 | 6 | 6.40: canonical social URL — `stripSocialTrackingParams` (utm_*, fbclid, hash, trailing `/`); Vitest 204 pass |
+| 2026-05-27 | 6 | 6.41: exclude share intents — `isSocialShareIntentUrl` (FB sharer, Twitter intent, LinkedIn sharing, Pinterest pin/create); Vitest 218 pass |
+| 2026-05-27 | 6 | 6.42: Google Business URLs — `normalizeGoogleBusinessUrl` (g.page, maps.app.goo.gl, maps?cid=); Vitest |
 | 2026-05-27 | 6 | 6.37: Facebook profile.php?id= — `_canonicalSocialUrl` preserves numeric id; raw HTML FB_PROFILE_RE; Vitest |

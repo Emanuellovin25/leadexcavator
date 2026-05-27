@@ -1134,25 +1134,128 @@ class LeadExtractor {
     return link.platform || '';
   }
 
+  /** Tracking query params stripped from canonical social URLs (6.40). */
+  static SOCIAL_TRACKING_PARAMS = new Set([
+    'fbclid', 'gclid', 'msclkid', 'mc_cid', 'mc_eid', '_ga', 'ref', 'ref_src', 'refid',
+  ]);
+
+  /**
+   * Share / intent / widget URLs — not storable profile links (6.41).
+   * @param {string} href
+   * @returns {boolean}
+   */
+  static isSocialShareIntentUrl(href) {
+    if (!href || typeof href !== 'string') return false;
+    let u;
+    try { u = new URL(href); } catch (_) { return false; }
+    const host = u.hostname.replace(/^(?:www|m|web|mbasic|business|l|mobile)\./i, '').toLowerCase();
+    const segments = u.pathname.replace(/\/$/, '').split('/').filter(Boolean).map((s) => s.toLowerCase());
+    const first = segments[0] || '';
+    const second = segments[1] || '';
+
+    if (/^(?:facebook|fb)\.com$/.test(host)) {
+      if (first === 'sharer' || first === 'sharer.php' || first === 'share' || first === 'share.php') return true;
+      if (['dialog', 'plugins', 'login', 'oauth'].includes(first)) return true;
+      return false;
+    }
+    if (/^(?:twitter|x)\.com$/.test(host)) {
+      if (['intent', 'share', 'home', 'search', 'hashtag', 'compose', 'login', 'signup', 'oauth'].includes(first)) {
+        return true;
+      }
+      if (first === 'i' && ['flow', 'redirect', 'oauth2'].includes(second)) return true;
+      return false;
+    }
+    if (host === 'linkedin.com') {
+      if (['sharing', 'sharearticle', 'feed', 'uas', 'login', 'oauth'].includes(first)) return true;
+      return false;
+    }
+    if (/^pinterest\.[a-z.]+$/.test(host)) {
+      if (first === 'pin' && ['create', 'builder'].includes(second)) return true;
+      return false;
+    }
+    return false;
+  }
+
+  /**
+   * Remove utm_* and common click-tracking params; keep meaningful query keys.
+   * @param {URLSearchParams} params
+   * @returns {URLSearchParams}
+   */
+  static stripSocialTrackingParams(params) {
+    const kept = new URLSearchParams();
+    for (const [key, value] of params.entries()) {
+      const lower = key.toLowerCase();
+      if (lower.startsWith('utm_')) continue;
+      if (LeadExtractor.SOCIAL_TRACKING_PARAMS.has(lower)) continue;
+      kept.append(key, value);
+    }
+    return kept;
+  }
+
+  /**
+   * Canonical Google Business profile URLs (6.42): g.page slug, maps.app.goo.gl short links, maps?cid=.
+   * @param {URL} u — hash already cleared
+   * @returns {string|null}
+   */
+  static normalizeGoogleBusinessUrl(u) {
+    const host = u.hostname.toLowerCase();
+
+    if (host === 'g.page') {
+      const path = u.pathname.replace(/\/$/, '');
+      if (!path || path === '/') return null;
+      return 'https://g.page' + path;
+    }
+
+    if (host === 'maps.app.goo.gl') {
+      const path = u.pathname.replace(/\/$/, '');
+      if (!path || path === '/') return null;
+      return 'https://maps.app.goo.gl' + path;
+    }
+
+    if (host === 'maps.google.com') {
+      const cid = u.searchParams.get('cid');
+      if (cid && /^\d{10,25}$/.test(cid) && /\/maps/i.test(u.pathname)) {
+        return `https://maps.google.com/maps?cid=${cid}`;
+      }
+    }
+
+    if (host === 'business.google.com') {
+      const path = u.pathname.replace(/\/$/, '') || '';
+      if (!path || path === '/') return null;
+      const kept = LeadExtractor.stripSocialTrackingParams(u.searchParams);
+      const qs = kept.toString();
+      return 'https://business.google.com' + path + (qs ? '?' + qs : '');
+    }
+
+    return null;
+  }
+
   /**
    * Normalize a social profile URL for storage.
    * Facebook numeric profiles use /profile.php?id=… — the id query param must be kept.
+   * Strips utm_*, fbclid, hash fragments, and trailing slashes (6.40).
    * @returns {string|null} canonical URL, or null when the URL is not a storable profile
    */
   _canonicalSocialUrl(href) {
     let abs;
     try { abs = new URL(href, this.sourceUrl).href; } catch (_) { return null; }
+    if (LeadExtractor.isSocialShareIntentUrl(abs)) return null;
     try {
       const u = new URL(abs);
+      u.hash = '';
       const host = u.hostname.replace(/^(?:www|m|web|mbasic|business)\./i, '');
       const isFb = /^(?:facebook|fb)\.com$/i.test(host);
-      const path = u.pathname.replace(/\/$/, '');
+      const path = u.pathname.replace(/\/$/, '') || '';
       if (isFb && /^\/profile\.php$/i.test(path)) {
         const id = u.searchParams.get('id');
         if (!id || !/^\d{5,20}$/.test(id)) return null;
         return u.origin + path + '?id=' + id;
       }
-      return u.origin + path;
+      const gbiz = LeadExtractor.normalizeGoogleBusinessUrl(u);
+      if (gbiz) return gbiz;
+      const kept = LeadExtractor.stripSocialTrackingParams(u.searchParams);
+      const qs = kept.toString();
+      return u.origin + path + (qs ? '?' + qs : '');
     } catch (_) {
       return abs;
     }
@@ -1277,7 +1380,7 @@ class LeadExtractor {
       { key: 'tripadvisor',   label: 'TripAdvisor',
         re: /tripadvisor\.[a-z.]+\/(?:Restaurant|Hotel|Attraction|ShowUserReviews|Tourism|Profile)[\-_]/i },
       { key: 'googlebiz',     label: 'Google Business',
-        re: /(?:business\.google\.com|g\.page\/|maps\.google\.com\/maps\?cid=)/i },
+        re: /(?:business\.google\.com|g\.page\/|maps\.app\.goo\.gl\/|maps\.google\.com\/maps\?cid=)/i },
 
       // ── Creator monetisation ─────────────────────────────────
       { key: 'patreon',       label: 'Patreon',
@@ -1310,6 +1413,7 @@ class LeadExtractor {
 
     const _tryAdd = (url) => {
       if (!url) return;
+      if (LeadExtractor.isSocialShareIntentUrl(url)) return;
       for (const { key, label, re } of PLATFORMS) {
         if (!re.test(url)) continue;
         const canonical = this._canonicalSocialUrl(url);
@@ -2445,6 +2549,7 @@ class LeadExtractor {
     if (!url || typeof url !== 'string') return;
     let clean;
     try { clean = new URL(url).href; } catch (_) { return; }
+    if (LeadExtractor.isSocialShareIntentUrl(clean)) return;
     // Reuse the PLATFORMS list from _scanSocialLinks by checking against known domains
     const QUICK = [
       { key: 'facebook',  label: 'Facebook',  re: /(?:facebook|fb)\.com\/(?:(?:profile\.php\?id=\d{5,20})|(?!sharer|share\/|dialog\/|plugins\/)[a-zA-Z0-9._%+\-]+)/i },

@@ -1046,6 +1046,200 @@ describe('LeadExtractor — icon-only social (6.39)', () => {
   });
 });
 
+describe('LeadExtractor — canonical social URL (6.40)', () => {
+  function canonical(href) {
+    return makeExtractor()._canonicalSocialUrl(href);
+  }
+
+  it('strips utm_* params from Instagram profile URLs', () => {
+    expect(canonical(
+      'https://www.instagram.com/acme/?utm_source=fb&utm_medium=social&utm_campaign=spring',
+    )).toBe('https://www.instagram.com/acme');
+  });
+
+  it('strips fbclid and trailing slash from LinkedIn company URLs', () => {
+    expect(canonical(
+      'https://www.linkedin.com/company/acme-corp/?fbclid=IwAR0abc123',
+    )).toBe('https://www.linkedin.com/company/acme-corp');
+  });
+
+  it('strips hash fragments', () => {
+    expect(canonical('https://x.com/acme#about')).toBe('https://x.com/acme');
+  });
+
+  it('strips tracking params from slug Facebook pages', () => {
+    expect(canonical(
+      'https://www.facebook.com/MyBusinessPage/?fbclid=abc&utm_source=website',
+    )).toBe('https://www.facebook.com/MyBusinessPage');
+  });
+
+  it('keeps only numeric id on profile.php and drops utm/fbclid', () => {
+    const id = '100064876758732';
+    expect(canonical(
+      `https://www.facebook.com/profile.php?id=${id}&fbclid=xyz&utm_source=ig`,
+    )).toBe(`https://www.facebook.com/profile.php?id=${id}`);
+  });
+
+  it('dedupes href vs tracked href to one stored social link', () => {
+    const html = [
+      '<html><body>',
+      '<a href="https://www.instagram.com/acme/">A</a>',
+      '<a href="https://www.instagram.com/acme?utm_source=newsletter&fbclid=abc">B</a>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const ig = ext.getResults().socialLinks.filter((l) => l.platform === 'Instagram');
+    expect(ig).toHaveLength(1);
+    expect(ig[0].url).toBe('https://www.instagram.com/acme');
+  });
+
+  it('stripSocialTrackingParams removes utm_ and fbclid only', () => {
+    const params = new URLSearchParams(
+      'utm_source=a&fbclid=b&sub_confirmation=1&UTM_CAMPAIGN=c',
+    );
+    const kept = globalThis.LeadExtractor.stripSocialTrackingParams(params);
+    expect(kept.toString()).toBe('sub_confirmation=1');
+  });
+});
+
+describe('LeadExtractor — exclude share intents (6.41)', () => {
+  function socialFromHref(href) {
+    const html = `<html><body><a href="${href}">Share</a></body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  function socialFromBody(body) {
+    const html = `<html><body>${body}</body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  const shareUrls = [
+    'https://www.facebook.com/sharer/sharer.php?u=https://example.com',
+    'https://facebook.com/sharer.php?u=test',
+    'https://www.facebook.com/sharer?u=test',
+    'https://www.facebook.com/share.php?u=test',
+    'https://www.facebook.com/dialog/share?app_id=1',
+    'https://twitter.com/intent/tweet?url=https://example.com&text=Hi',
+    'https://x.com/intent/post?url=test',
+    'https://twitter.com/share?url=test',
+    'https://www.linkedin.com/sharing/share-offsite/?url=test',
+    'https://pinterest.com/pin/create/button/?url=test',
+  ];
+
+  it.each(shareUrls)('does not store share intent URL %s', (url) => {
+    expect(socialFromHref(url)).toHaveLength(0);
+  });
+
+  it('does not store share URL from data-social-url (Elementor-style)', () => {
+    const links = socialFromBody(
+      '<span aria-label="Facebook" data-social-url="https://www.facebook.com/sharer/sharer.php?u=x"></span>',
+    );
+    expect(links.filter((l) => l.platform === 'Facebook')).toHaveLength(0);
+  });
+
+  it('does not store share URL embedded in raw HTML', () => {
+    const html = [
+      '<html><body><p>Share us</p>',
+      '<script>var u="https://twitter.com/intent/tweet?url=foo";</script>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().socialLinks.filter((l) => l.platform === 'Twitter/X')).toHaveLength(0);
+  });
+
+  it('still stores real profile links alongside share widgets', () => {
+    const links = socialFromBody([
+      '<a href="https://www.facebook.com/sharer/sharer.php?u=x">Share</a>',
+      '<a href="https://www.facebook.com/MyBusinessPage">Page</a>',
+      '<a href="https://twitter.com/intent/tweet?url=x">Tweet</a>',
+      '<a href="https://twitter.com/myhandle">Follow</a>',
+    ].join(''));
+    expect(links.some((l) => l.platform === 'Facebook' && l.url.includes('MyBusinessPage'))).toBe(true);
+    expect(links.some((l) => l.platform === 'Twitter/X' && l.url.includes('myhandle'))).toBe(true);
+    expect(links.some((l) => l.url.includes('sharer') || l.url.includes('intent'))).toBe(false);
+  });
+
+  it('isSocialShareIntentUrl identifies common share paths', () => {
+    const { isSocialShareIntentUrl } = globalThis.LeadExtractor;
+    expect(isSocialShareIntentUrl('https://facebook.com/sharer?u=1')).toBe(true);
+    expect(isSocialShareIntentUrl('https://twitter.com/intent/tweet')).toBe(true);
+    expect(isSocialShareIntentUrl('https://www.facebook.com/MyBusinessPage')).toBe(false);
+    expect(isSocialShareIntentUrl('https://twitter.com/myhandle')).toBe(false);
+  });
+});
+
+describe('LeadExtractor — Google Business URLs (6.42)', () => {
+  function canonical(href) {
+    return makeExtractor()._canonicalSocialUrl(href);
+  }
+
+  function socialFromHref(href) {
+    const html = `<html><body><a href="${href}">GBP</a></body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  it('normalizes g.page slug — strips trailing slash and utm params', () => {
+    expect(canonical('https://g.page/acme-corp/?utm_source=website&fbclid=abc')).toBe(
+      'https://g.page/acme-corp',
+    );
+  });
+
+  it('normalizes maps.app.goo.gl short link — strips tracking params', () => {
+    expect(canonical('https://maps.app.goo.gl/AbCdEf123?utm_source=site&fbclid=x')).toBe(
+      'https://maps.app.goo.gl/AbCdEf123',
+    );
+  });
+
+  it('keeps only cid on maps.google.com business links', () => {
+    const cid = '1234567890123456789';
+    expect(canonical(`https://maps.google.com/maps?cid=${cid}&utm_source=x`)).toBe(
+      `https://maps.google.com/maps?cid=${cid}`,
+    );
+  });
+
+  it('detects g.page as Google Business social link', () => {
+    const links = socialFromHref('https://g.page/my-business');
+    expect(links).toHaveLength(1);
+    expect(links[0].platform).toBe('Google Business');
+    expect(links[0].url).toBe('https://g.page/my-business');
+  });
+
+  it('detects maps.app.goo.gl as Google Business social link', () => {
+    const links = socialFromHref('https://maps.app.goo.gl/xyzABC123');
+    expect(links).toHaveLength(1);
+    expect(links[0].platform).toBe('Google Business');
+    expect(links[0].url).toBe('https://maps.app.goo.gl/xyzABC123');
+  });
+
+  it('dedupes g.page href with and without tracking params', () => {
+    const html = [
+      '<html><body>',
+      '<a href="https://g.page/acme-corp">A</a>',
+      '<a href="https://g.page/acme-corp/?utm_source=footer">B</a>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const gbiz = ext.getResults().socialLinks.filter((l) => l.platform === 'Google Business');
+    expect(gbiz).toHaveLength(1);
+    expect(gbiz[0].url).toBe('https://g.page/acme-corp');
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();
