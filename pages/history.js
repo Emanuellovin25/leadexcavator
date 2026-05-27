@@ -262,8 +262,9 @@ function srcIconClass(sourceType) {
    STATE
 ═══════════════════════════════════════════════════════════ */
 
-let _allSessions    = [];   // full loaded list
-let _currentSession = null; // session open in detail view
+let _allSessions       = [];   // full loaded list
+let _currentSession    = null; // session open in detail view
+let _historyIsPremium  = false; // Subscription.hasAccess at page load
 let _searchQuery    = '';   // current search string
 let _statusFilter   = 'all';     // all|valid|invalid|bounce
 
@@ -392,8 +393,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const _planData = await new Promise(r =>
     chrome.storage.local.get(window.Subscription.STORAGE_KEYS, r)
   );
-  const { hasAccess: _isPremium } = window.Subscription.computeAccess(_planData);
-  const _maxDays = window.Subscription.getHistoryRetentionDays(_isPremium);
+  _historyIsPremium = window.Subscription.computeAccess(_planData).hasAccess;
+  const _maxDays = window.Subscription.getHistoryRetentionDays(_historyIsPremium);
 
   // Pre-load lead meta
   await _loadLeadMeta();
@@ -1364,12 +1365,36 @@ function bindDetailEvents() {
    DOWNLOAD MODAL
 ═══════════════════════════════════════════════════════════ */
 
+function _refreshHistoryExportModalUI() {
+  const limit = window.Config?.FREE_CSV_EXPORT_LIMIT ?? 25;
+  const csvDesc = document.querySelector('#btn-dl-csv .modal-opt-desc');
+  const sheetsDesc = document.querySelector('#btn-dl-sheets .modal-opt-desc');
+  const sheetsBtn = document.getElementById('btn-dl-sheets');
+
+  if (csvDesc) {
+    csvDesc.textContent = _historyIsPremium
+      ? 'Save a file to your computer'
+      : `Save up to ${limit} rows per export (Free plan)`;
+  }
+  if (sheetsDesc) {
+    sheetsDesc.textContent = _historyIsPremium
+      ? 'Append to existing or create new'
+      : 'Preview only — upgrade to export for real';
+  }
+  if (sheetsBtn) sheetsBtn.classList.toggle('modal-opt-locked', !_historyIsPremium);
+}
+
 function openDownloadModal() {
   if (!_currentSession) return;
   const checkedRows = [...document.querySelectorAll('#detail-contacts .row-check input:checked')];
   const count = checkedRows.length || (_currentSession.contacts || []).length;
-  document.getElementById('modal-count-note').textContent =
-    `${count.toLocaleString()} contact${count !== 1 ? 's' : ''} ready to export`;
+  const limit = window.Config?.FREE_CSV_EXPORT_LIMIT ?? 25;
+  let note = `${count.toLocaleString()} contact${count !== 1 ? 's' : ''} ready to export`;
+  if (!_historyIsPremium && count > limit) {
+    note += ` · Free CSV exports first ${limit} rows`;
+  }
+  document.getElementById('modal-count-note').textContent = note;
+  _refreshHistoryExportModalUI();
   document.getElementById('modal-download').classList.add('open');
 }
 
@@ -1407,23 +1432,55 @@ function bindModalEvents() {
   // CSV download
   document.getElementById('btn-dl-csv')?.addEventListener('click', () => {
     document.getElementById('modal-download').classList.remove('open');
-    const { emailContacts, phoneContacts } = getExportContacts();
-    if (!emailContacts.length) { showToast('No contacts to export', true); return; }
+    const raw = getExportContacts();
+    if (!raw.emailContacts.length) { showToast('No contacts to export', true); return; }
+
+    const capped = window.Subscription.capExportContacts(
+      raw.emailContacts,
+      raw.phoneContacts,
+      _historyIsPremium
+    );
+
     if (typeof window.Exporter !== 'undefined') {
       const slug = (_currentSession?.name || 'history').replace(/[^a-z0-9]/gi, '_').toLowerCase();
-      window.Exporter.exportCsv(emailContacts, phoneContacts, `leads_${slug}.csv`);
-      showToast('CSV downloaded!');
+      window.Exporter.exportCsv(
+        capped.emailContacts,
+        capped.phoneContacts,
+        `leads_${slug}.csv`
+      );
+      if (capped.capped) {
+        showToast(
+          `Exported ${capped.exported} of ${capped.total} rows — upgrade for full export`,
+          true
+        );
+      } else {
+        showToast('CSV downloaded!');
+      }
     } else {
-      // Fallback: manual CSV if Exporter not available
-      _fallbackCsvDownload(emailContacts, phoneContacts);
+      _fallbackCsvDownload(capped.emailContacts, capped.phoneContacts);
     }
   });
 
-  // Google Sheets export
+  // Google Sheets — preview (Free) / OAuth export (Unlimited)
   document.getElementById('btn-dl-sheets')?.addEventListener('click', async () => {
     document.getElementById('modal-download').classList.remove('open');
     const { emailContacts, phoneContacts } = getExportContacts();
     if (!emailContacts.length) { showToast('No contacts to export', true); return; }
+
+    if (!_historyIsPremium) {
+      if (typeof window.Exporter?.showSheetsPreviewModal === 'function') {
+        window.Exporter.showSheetsPreviewModal(emailContacts, phoneContacts, {
+          onUpgrade: () => {
+            const url = window.Config?.UPGRADE_URL || 'https://leadexcavator.com/upgrade';
+            chrome.tabs?.create({ url }) || window.open(url, '_blank');
+          },
+        });
+      } else {
+        showToast('Google Sheets export requires PRO — upgrade to unlock', true);
+      }
+      return;
+    }
+
     if (typeof window.Exporter !== 'undefined') {
       await window.Exporter.exportSheets(emailContacts, phoneContacts, {
         onSuccess: url => {

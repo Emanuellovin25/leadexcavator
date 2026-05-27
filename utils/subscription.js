@@ -171,6 +171,57 @@ window.Subscription = (() => {
     return hasAccess ? 90 : 14;
   }
 
+  /**
+   * Apply Free-plan row cap for CSV / HubSpot exports.
+   * Unlimited returns all contacts unchanged.
+   *
+   * @param {object[]} emailContacts
+   * @param {object[]} phoneContacts
+   * @param {boolean}  unlimited  From AccessStatus.hasAccess
+   * @returns {{ emailContacts: object[], phoneContacts: object[], capped: boolean, total: number, exported: number, limit: number }}
+   */
+  function capExportContacts(emailContacts, phoneContacts, unlimited) {
+    const emails = emailContacts || [];
+    const phones = phoneContacts || [];
+    const limit  = window.Config?.FREE_CSV_EXPORT_LIMIT ?? 25;
+
+    if (unlimited) {
+      return {
+        emailContacts: emails,
+        phoneContacts: phones,
+        capped: false,
+        total: emails.length,
+        exported: emails.length,
+        limit,
+      };
+    }
+
+    const total = emails.length;
+    if (total <= limit) {
+      return {
+        emailContacts: emails,
+        phoneContacts: phones,
+        capped: false,
+        total,
+        exported: total,
+        limit,
+      };
+    }
+
+    const emailSlice = emails.slice(0, limit);
+    const urlSet     = new Set(emailSlice.map(e => e.sourceUrl));
+    const phoneSlice = phones.filter(p => urlSet.has(p.sourceUrl));
+
+    return {
+      emailContacts: emailSlice,
+      phoneContacts: phoneSlice,
+      capped: true,
+      total,
+      exported: limit,
+      limit,
+    };
+  }
+
   // ─── Async helpers ────────────────────────────────────
   /**
    * Read all subscription-related fields from storage and return
@@ -281,6 +332,8 @@ window.Subscription = (() => {
     isUnlimited,
     /** History retention days — Free vs Unlimited (uses Config.HISTORY_*_DAYS) */
     getHistoryRetentionDays,
+    /** Cap export row count for Free plan (CSV / HubSpot) */
+    capExportContacts,
     /** Async — reads storage and returns full AccessStatus */
     getStatus,
     /** Async — quick boolean check */

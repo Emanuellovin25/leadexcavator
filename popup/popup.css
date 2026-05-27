@@ -1765,6 +1765,15 @@ p      { margin: 0; }
   transition: border-color var(--transition), background var(--transition);
 }
 .modal-opt:hover { border-color: var(--accent); background: var(--surface3); }
+.modal-opt.modal-opt-locked {
+  border-color: var(--border-soft);
+  opacity: 0.92;
+}
+.modal-opt.modal-opt-locked:hover {
+  border-color: var(--accent);
+  background: var(--surface2);
+}
+.modal-opt.modal-opt-locked .modal-opt-desc { color: var(--yellow, #e8b84a); }
 .modal-opt-icon {
   width: 38px; height: 38px;
   background: var(--surface3);

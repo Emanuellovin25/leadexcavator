@@ -1087,6 +1087,8 @@ p      { margin: 0; }
   flex-shrink: 0;
 }
 .modal-opt-icon.sheets-icon { color: #34A853; }
+.modal-opt.modal-opt-locked { opacity: 0.92; }
+.modal-opt.modal-opt-locked .modal-opt-desc { color: var(--yellow, #e8b84a); }
 .modal-opt-text { flex: 1; }
 .modal-opt-title { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
 .modal-opt-desc  { display: block; font-size: 11px; color: var(--text-muted); margin-top: 2px; }

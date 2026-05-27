@@ -128,14 +128,69 @@ document.addEventListener('keydown', e => {
 const modalDownload = document.getElementById('modal-download');
 
 function openDownloadModal() {
-  modalDownload.classList.add('open');
-  modalDownload.style.display = '';
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    _refreshExportModalUI(window.Subscription.computeAccess(data).hasAccess);
+    modalDownload.classList.add('open');
+    modalDownload.style.display = '';
+  });
 }
 
 function closeDownloadModal() {
   modalDownload.classList.remove('open');
   setTimeout(() => { modalDownload.style.display = 'none'; }, 200);
   _exportContactsOverride = null;
+}
+
+/** Update export modal copy for Free vs Unlimited (CSV cap, Sheets lock). */
+function _refreshExportModalUI(unlimited) {
+  const limit = window.Config?.FREE_CSV_EXPORT_LIMIT ?? 25;
+  const csvDesc = document.querySelector('#btn-dl-csv .modal-opt-desc');
+  const sheetsDesc = document.querySelector('#btn-dl-sheets .modal-opt-desc');
+  const sheetsBtn = document.getElementById('btn-dl-sheets');
+
+  if (csvDesc) {
+    csvDesc.textContent = unlimited
+      ? 'Save a file to your computer'
+      : `Save up to ${limit} rows per export (Free plan)`;
+  }
+  if (sheetsDesc) {
+    sheetsDesc.textContent = unlimited
+      ? 'Append to existing or create new'
+      : 'Preview only — upgrade to export for real';
+  }
+  if (sheetsBtn) {
+    sheetsBtn.classList.toggle('modal-opt-locked', !unlimited);
+    sheetsBtn.setAttribute('aria-description', unlimited ? '' : 'PRO feature — preview only');
+  }
+}
+
+function _exportCapToast(capped, exported, total) {
+  if (!capped) return;
+  showToast(`Exported ${exported} of ${total} rows — upgrade for full CSV export`);
+}
+
+function _runCappedFileExport(exportFn, label) {
+  const override = _exportContactsOverride;
+  closeDownloadModal();
+  const raw = override || _collectContactsFromDOM();
+  if (!raw.emailContacts.length) { showToast('No contacts to export'); return; }
+
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    const capped = window.Subscription.capExportContacts(
+      raw.emailContacts,
+      raw.phoneContacts,
+      unlimited
+    );
+    exportFn(capped.emailContacts, capped.phoneContacts);
+    if (capped.capped) {
+      _exportCapToast(true, capped.exported, capped.total);
+    } else {
+      showToast(
+        `${label} ${capped.exported} contact${capped.exported !== 1 ? 's' : ''}…`
+      );
+    }
+  });
 }
 
 document.getElementById('btn-download')?.addEventListener('click', openDownloadModal);
@@ -146,37 +201,35 @@ modalDownload?.addEventListener('click', e => {
 
 // ─── HubSpot CRM CSV Export ───────────────────────────────
 document.getElementById('btn-dl-hubspot')?.addEventListener('click', () => {
-  const override = _exportContactsOverride;
-  closeDownloadModal();
-  const { emailContacts, phoneContacts } = override || _collectContactsFromDOM();
-  if (!emailContacts.length) { showToast('No contacts to export'); return; }
-  window.Exporter.exportHubspotCsv(emailContacts, phoneContacts);
-  showToast(`Exporting ${emailContacts.length} contact${emailContacts.length !== 1 ? 's' : ''} (HubSpot)…`);
+  _runCappedFileExport(
+    (emails, phones) => window.Exporter.exportHubspotCsv(emails, phones),
+    'Exporting'
+  );
 });
 
 // ─── CSV Export ───────────────────────────────────────────
 document.getElementById('btn-dl-csv')?.addEventListener('click', () => {
-  const override = _exportContactsOverride;
-  closeDownloadModal();
-  const { emailContacts, phoneContacts } = override || _collectContactsFromDOM();
-  if (!emailContacts.length) { showToast('No contacts to export'); return; }
-  window.Exporter.exportCsv(emailContacts, phoneContacts);
-  showToast(`Exporting ${emailContacts.length} contact${emailContacts.length !== 1 ? 's' : ''}…`);
+  _runCappedFileExport(
+    (emails, phones) => window.Exporter.exportCsv(emails, phones),
+    'Exporting'
+  );
 });
 
-// ─── Google Sheets Export (Pro only) ──────────────────────
+// ─── Google Sheets — preview (Free) / OAuth export (Unlimited) ──
 document.getElementById('btn-dl-sheets')?.addEventListener('click', () => {
   _storageGet(window.Subscription.STORAGE_KEYS, data => {
-    const { hasAccess } = window.Subscription.computeAccess(data);
-    if (!hasAccess) {
-      closeDownloadModal();
-      showErrorToast('Google Sheets export is a Pro feature — upgrade to unlock');
-      return;
-    }
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
     const override = _exportContactsOverride;
     closeDownloadModal();
     const { emailContacts, phoneContacts } = override || _collectContactsFromDOM();
     if (!emailContacts.length) { showToast('No contacts to export'); return; }
+
+    if (!unlimited) {
+      window.Exporter.showSheetsPreviewModal(emailContacts, phoneContacts, {
+        onUpgrade: openStripeCheckout,
+      });
+      return;
+    }
 
     window.Exporter.exportSheets(emailContacts, phoneContacts, {
       onStatus:  msg => showToast(msg),
@@ -1691,6 +1744,8 @@ function _applyMainScreenPlanState(status) {
   if (zbWidget) zbWidget.classList.toggle('zb-locked', !isPremium);
   // Dacă e premium, actualizăm bara cu limita corectă (250)
   if (isPremium) _zbUpdateWidget();
+
+  _refreshExportModalUI(isPremium);
 }
 
 /**

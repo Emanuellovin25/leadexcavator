@@ -12,6 +12,7 @@
    Exporter.exportPartialCsv(emailContacts, phoneContacts, count?)
    Exporter.exportSheets(emailContacts, phoneContacts,
                          { onSuccess, onError, onStatus })
+   Exporter.showSheetsPreviewModal(emailContacts, phoneContacts, { onUpgrade })
 
    Exporter.showPartialExportButton(container, getContacts, onExported?)
    Exporter.removePartialExportButton()
@@ -72,10 +73,13 @@
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
-  const PARTIAL_BTN_ID        = 'le-partial-export-btn';
-  const SHEETS_MODAL_ID       = 'le-sheets-modal';
-  const SHEETS_MODAL_STYLE_ID = 'le-sheets-modal-styles';
-  const PARTIAL_BTN_STYLE_ID  = 'le-partial-btn-styles';
+  const PARTIAL_BTN_ID              = 'le-partial-export-btn';
+  const SHEETS_MODAL_ID             = 'le-sheets-modal';
+  const SHEETS_MODAL_STYLE_ID       = 'le-sheets-modal-styles';
+  const SHEETS_PREVIEW_MODAL_ID     = 'le-sheets-preview-modal';
+  const SHEETS_PREVIEW_STYLE_ID     = 'le-sheets-preview-styles';
+  const PARTIAL_BTN_STYLE_ID        = 'le-partial-btn-styles';
+  const SHEETS_PREVIEW_ROW_CAP      = 5;
 
 
   // ───────────────────────────────────────────────────────
@@ -782,6 +786,172 @@
 
 
   // ───────────────────────────────────────────────────────
+  // GOOGLE SHEETS PREVIEW  (Free — no OAuth)
+  // ───────────────────────────────────────────────────────
+
+  /**
+   * Show a read-only preview of how a Sheets export would look.
+   * Does not call Google APIs — upgrade CTA only.
+   *
+   * @param {object[]} emailContacts
+   * @param {object[]} phoneContacts
+   * @param {object}   callbacks
+   * @param {Function} [callbacks.onUpgrade]  User tapped Upgrade
+   */
+  function showSheetsPreviewModal(emailContacts, phoneContacts, { onUpgrade } = {}) {
+    document.getElementById(SHEETS_PREVIEW_MODAL_ID)?.remove();
+
+    const dataRows   = buildRows(emailContacts, phoneContacts);
+    const preview    = dataRows.slice(0, SHEETS_PREVIEW_ROW_CAP);
+    const total      = dataRows.length;
+    const previewCols = ['Business', 'Email/s', 'Phone/s'];
+
+    const headerCells = previewCols.map(h =>
+      `<th>${h}</th>`
+    ).join('');
+
+    const bodyRows = preview.length
+      ? preview.map(row => {
+          const cells = [
+            row[1] || extractCompany(row[2]) || '—',
+            row[3] || '—',
+            row[4] || '—',
+          ];
+          return `<tr>${cells.map(c =>
+            `<td>${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>`
+          ).join('')}</tr>`;
+        }).join('')
+      : `<tr><td colspan="3" class="le-sp-empty">No contacts to preview</td></tr>`;
+
+    const modal = document.createElement('div');
+    modal.id    = SHEETS_PREVIEW_MODAL_ID;
+    modal.innerHTML = `
+      <div class="le-sp-backdrop"></div>
+      <div class="le-sp-box" role="dialog" aria-modal="true"
+           aria-label="Google Sheets preview" tabindex="-1">
+        <div class="le-sp-title">Google Sheets export</div>
+        <p class="le-sp-sub">
+          Preview only on the Free plan. Upgrade to push contacts to Google Sheets with one click.
+        </p>
+        <div class="le-sp-table-wrap">
+          <table class="le-sp-table">
+            <thead><tr>${headerCells}</tr></thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+          <div class="le-sp-lock">
+            <div class="le-sp-lock-icon" aria-hidden="true">🔒</div>
+            <div class="le-sp-lock-title">PRO feature</div>
+            <div class="le-sp-lock-desc">
+              ${total > 0
+                ? `${total.toLocaleString()} contact${total !== 1 ? 's' : ''} ready — unlock real export`
+                : 'Upgrade to export to Sheets'}
+            </div>
+          </div>
+        </div>
+        <div class="le-sp-actions">
+          <button class="le-sp-btn le-sp-close" type="button">Close</button>
+          <button class="le-sp-btn le-sp-upgrade" type="button">Upgrade to PRO</button>
+        </div>
+      </div>
+    `;
+
+    _injectSheetsPreviewStyles();
+    document.body.appendChild(modal);
+    modal.querySelector('.le-sp-box').focus();
+
+    function dismiss() { modal.remove(); }
+
+    modal.querySelector('.le-sp-backdrop').addEventListener('click', dismiss);
+    modal.querySelector('.le-sp-close').addEventListener('click', dismiss);
+    modal.querySelector('.le-sp-upgrade').addEventListener('click', () => {
+      dismiss();
+      onUpgrade?.();
+    });
+
+    modal.addEventListener('keydown', e => {
+      if (e.key === 'Escape') dismiss();
+    });
+  }
+
+  function _injectSheetsPreviewStyles() {
+    if (document.getElementById(SHEETS_PREVIEW_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id    = SHEETS_PREVIEW_STYLE_ID;
+    style.textContent = `
+      #${SHEETS_PREVIEW_MODAL_ID} {
+        position: fixed; inset: 0; z-index: 10000;
+        display: flex; align-items: center; justify-content: center;
+      }
+      .le-sp-backdrop {
+        position: absolute; inset: 0;
+        background: rgba(0,0,0,.55);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+      }
+      .le-sp-box {
+        position: relative; z-index: 1;
+        background: var(--surface, #1e1e2e);
+        border: 1px solid var(--border, #3a3a4a);
+        border-radius: 10px;
+        padding: 18px 18px 14px;
+        width: 340px; max-width: calc(100vw - 32px);
+        box-shadow: 0 8px 32px rgba(0,0,0,.45);
+        color: var(--text, #e0e0e0);
+        font-family: inherit;
+        outline: none;
+      }
+      .le-sp-title { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+      .le-sp-sub {
+        font-size: 11.5px; color: var(--text-dim, #9a9aaa);
+        line-height: 1.45; margin-bottom: 12px;
+      }
+      .le-sp-table-wrap {
+        position: relative; border-radius: 8px; overflow: hidden;
+        border: 1px solid var(--border, #3a3a4a);
+        margin-bottom: 14px;
+      }
+      .le-sp-table {
+        width: 100%; border-collapse: collapse;
+        font-size: 10.5px;
+        filter: blur(3px);
+        user-select: none; pointer-events: none;
+      }
+      .le-sp-table th, .le-sp-table td {
+        padding: 6px 8px; text-align: left;
+        border-bottom: 1px solid var(--border, #3a3a4a);
+        max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .le-sp-table th {
+        background: var(--surface2, #252535);
+        color: var(--text-dim, #9a9aaa); font-weight: 600;
+      }
+      .le-sp-empty { text-align: center; color: var(--text-dim, #9a9aaa); padding: 16px; }
+      .le-sp-lock {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: rgba(0,0,0,.35);
+        text-align: center; padding: 12px;
+      }
+      .le-sp-lock-icon { font-size: 22px; margin-bottom: 6px; }
+      .le-sp-lock-title { font-size: 12px; font-weight: 600; }
+      .le-sp-lock-desc { font-size: 10.5px; color: var(--text-dim, #9a9aaa); margin-top: 4px; max-width: 220px; }
+      .le-sp-actions { display: flex; gap: 8px; justify-content: flex-end; }
+      .le-sp-btn {
+        padding: 6px 14px; border-radius: 6px;
+        font-size: 12px; font-weight: 500; cursor: pointer;
+        border: none; font-family: inherit;
+      }
+      .le-sp-close {
+        background: var(--btn-secondary, #2a2a3a);
+        color: var(--text-dim, #9a9aaa);
+      }
+      .le-sp-upgrade { background: var(--accent, #7c6af7); color: #fff; }
+    `;
+    document.head.appendChild(style);
+  }
+
+
+  // ───────────────────────────────────────────────────────
   // GOOGLE SHEETS EXPORT  (public)
   // ───────────────────────────────────────────────────────
 
@@ -1005,6 +1175,7 @@
     exportCsv,
     exportPartialCsv,
     exportSheets,
+    showSheetsPreviewModal,
     exportHubspotCsv,
 
     // ── Partial bulk button lifecycle ─────────────────────
