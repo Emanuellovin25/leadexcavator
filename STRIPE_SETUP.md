@@ -1,28 +1,43 @@
 # Stripe Setup — Lead Excavator PRO Plan
 
-Complete these steps once. After setup the Upgrade button will be fully live for **monthly ($19.99/mo)** and **annual ($149/yr)** checkout.
+Complete these steps once. After setup the Upgrade button will be fully live for **founder pricing** (first 250 paying users) and **PRO standard** checkout.
 
 ---
 
-## Step 1 — Create PRO Prices in Stripe
+## Step 1 — Create Prices in Stripe
 
-### Monthly — $19.99/mo
+### Founder Monthly — $9.99/mo (early adopter, locked rate)
 
 1. Go to **Stripe Dashboard → Products → Add product**
-2. Name: `Lead Excavator PRO`
+2. Name: `Lead Excavator Founder`
 3. Pricing model: **Recurring · Monthly**
-4. Price: **$19.99 USD**
-5. Click **Save product**
-6. Copy the **Price ID** — looks like `price_1ABC...`
+4. Price: **$9.99 USD**
+5. Save and copy the **Price ID** → `STRIPE_PRICE_ID_FOUNDER_MONTHLY`
 
-### Annual — $149/yr
+### Founder Lifetime — $97 one-time
 
-1. On the same product, click **Add another price**
+1. On the same product (or a separate one), **Add another price**
+2. Pricing model: **One time**
+3. Price: **$97 USD**
+4. Save and copy the **Price ID** → `STRIPE_PRICE_ID_FOUNDER_LIFETIME`
+
+### PRO Monthly — $19.99/mo
+
+1. Add product (or price): `Lead Excavator PRO`
+2. Pricing model: **Recurring · Monthly**
+3. Price: **$19.99 USD**
+4. Copy **Price ID** → `STRIPE_PRICE_ID`
+
+### PRO Annual — $149/yr
+
+1. On the PRO product, **Add another price**
 2. Pricing model: **Recurring · Yearly**
 3. Price: **$149 USD**
-4. Save and copy the **annual Price ID**
+4. Copy **annual Price ID** → `STRIPE_PRICE_ID_YEARLY`
 
 Annual savings vs 12× monthly: $19.99 × 12 = $239.88 → **$90.88 saved (~38% off)**.
+
+After **250 paying customers** (founder + PRO + lifetime), founder checkout is disabled automatically and only PRO standard prices are offered.
 
 ---
 
@@ -33,8 +48,10 @@ Run these in your terminal (requires Supabase CLI):
 ```bash
 supabase secrets set STRIPE_SECRET_KEY=sk_live_...
 supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...
-supabase secrets set STRIPE_PRICE_ID=price_...              # $19.99/mo PRO
-supabase secrets set STRIPE_PRICE_ID_YEARLY=price_...       # $149/yr PRO
+supabase secrets set STRIPE_PRICE_ID=price_...                      # $19.99/mo PRO
+supabase secrets set STRIPE_PRICE_ID_YEARLY=price_...               # $149/yr PRO
+supabase secrets set STRIPE_PRICE_ID_FOUNDER_MONTHLY=price_...      # $9.99/mo founder
+supabase secrets set STRIPE_PRICE_ID_FOUNDER_LIFETIME=price_...     # $97 lifetime
 supabase secrets set STRIPE_SUCCESS_URL=https://leadexcavator.com/success
 supabase secrets set STRIPE_CANCEL_URL=https://leadexcavator.com/upgrade
 ```
@@ -62,8 +79,13 @@ The migration block at the bottom safely adds new columns to an existing `referr
 ALTER TABLE referral_users
   ADD COLUMN IF NOT EXISTS subscription_id      TEXT,
   ADD COLUMN IF NOT EXISTS subscription_status  TEXT,
-  ADD COLUMN IF NOT EXISTS subscription_ends_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS subscription_ends_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS is_paid_customer     BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS billing_tier         TEXT,
+  ADD COLUMN IF NOT EXISTS lifetime_access    BOOLEAN NOT NULL DEFAULT false;
 ```
+
+`is_paid_customer` counts toward the 250 founder cap. Only users who complete checkout increment this counter — free installs do not.
 
 ---
 
@@ -97,19 +119,20 @@ Pricing constants (`PRO_MONTHLY_PRICE`, `PRO_YEARLY_PRICE`, savings helpers) are
 ## How the Full Flow Works
 
 ```
-User picks Monthly or Annual in Settings
-  → settings.js calls Referral.createCheckout({ billingInterval })
-  → create-checkout Edge Function picks STRIPE_PRICE_ID or STRIPE_PRICE_ID_YEARLY
+User picks Founder or PRO Standard in Settings
+  → settings.js calls Referral.createCheckout({ planTier, billingInterval })
+  → create-checkout checks paid-customer count (< 250 for founder)
+  → Picks founder or PRO Stripe price ID; lifetime uses payment mode
   → Extension opens Stripe-hosted Checkout page in new tab
   → User completes payment
   → Stripe fires webhook → stripe-webhook Edge Function
-  → User's plan set to 'unlimited_paid' in DB
+  → User's plan set to 'unlimited_paid', is_paid_customer = true
   → Next popup open: checkPlan() returns 'unlimited_paid'
   → CSV limits removed, PRO features unlocked
   → If user was referred → referrer gets 14 free days
 ```
 
-Side-panel limit prompts still open checkout with **monthly** by default; full monthly/annual choice is in Settings.
+Side-panel limit prompts open checkout with **founder monthly** when spots remain, otherwise PRO monthly. Full plan choice is in Settings.
 
 ---
 

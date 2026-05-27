@@ -20,6 +20,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { getEarlyAdopterStatus } from '../_shared/early-adopter.ts'
 
 // ─── CORS headers (Chrome extensions need these) ──────────
 const CORS = {
@@ -119,7 +120,12 @@ function resolveEffectivePlan(user: Record<string, unknown>): {
   const subStatus  = user.subscription_status  as string | null
   const subEndsAt  = user.subscription_ends_at as string | null
   const bonusExp   = user.bonus_expires_at     as string | null
+  const lifetime   = user.lifetime_access      as boolean | null
   const now        = new Date()
+
+  if (plan === 'unlimited_paid' && lifetime === true) {
+    return { plan: 'unlimited_paid', needsUpdate: false }
+  }
 
   if (plan === 'unlimited_paid') {
     // Active or retrying payment → no change needed
@@ -166,6 +172,8 @@ function planResponse(user: Record<string, unknown>, extra: Record<string, unkno
     subscriptionStatus: user.subscription_status  ?? null,
     subscriptionEndsAt: user.subscription_ends_at ?? null,
     remainingBonusDays: remainingBonusDays(user.bonus_expires_at as string | null),
+    lifetimeAccess:     user.lifetime_access      ?? false,
+    billingTier:        user.billing_tier         ?? null,
     ...extra,
   }
 }
@@ -382,9 +390,12 @@ async function handleGetStats(body: Record<string, unknown>): Promise<Response> 
   const rewards   = allEvents.filter(e => e.reward_granted === true).length
   const freeDays  = rewards * REWARD_DAYS
 
+  const earlyAdopter = await getEarlyAdopterStatus(supabase)
+
   return json({
     referralCode: user.referral_code,
     ...planResponse(user),
+    earlyAdopter,
     stats: {
       invited:  installs, // everyone who installed counts as "invited"
       installs,
@@ -392,6 +403,17 @@ async function handleGetStats(body: Record<string, unknown>): Promise<Response> 
       freeDays,
     },
   })
+}
+
+// ─── Action: getEarlyAdopterStatus ───────────────────────
+// Returns founder deal availability (paid users only count toward cap).
+//
+// Body: { } (no fields required)
+// Returns: { available, paidCount, cap, spotsLeft }
+
+async function handleGetEarlyAdopterStatus(): Promise<Response> {
+  const status = await getEarlyAdopterStatus(supabase)
+  return json(status)
 }
 
 // ─── Action: checkPlan ────────────────────────────────────
@@ -407,7 +429,7 @@ async function handleCheckPlan(body: Record<string, unknown>): Promise<Response>
 
   const { data: user } = await supabase
     .from('referral_users')
-    .select('plan, bonus_expires_at, referral_code, subscription_status, subscription_ends_at')
+    .select('plan, bonus_expires_at, referral_code, subscription_status, subscription_ends_at, lifetime_access, billing_tier')
     .eq('install_id', installId)
     .maybeSingle()
 
@@ -432,6 +454,7 @@ async function handleCheckPlan(body: Record<string, unknown>): Promise<Response>
   return json({
     referralCode: user.referral_code,
     ...planResponse(user),
+    earlyAdopter: await getEarlyAdopterStatus(supabase),
   })
 }
 
@@ -457,11 +480,12 @@ serve(async (req: Request) => {
 
   try {
     switch (action) {
-      case 'register':     return await handleRegister(body)
-      case 'trackInstall': return await handleTrackInstall(body)
-      case 'getStats':     return await handleGetStats(body)
-      case 'checkPlan':    return await handleCheckPlan(body)
-      default:             return err(`Unknown action: ${action}`)
+      case 'register':              return await handleRegister(body)
+      case 'trackInstall':          return await handleTrackInstall(body)
+      case 'getStats':              return await handleGetStats(body)
+      case 'checkPlan':             return await handleCheckPlan(body)
+      case 'getEarlyAdopterStatus': return await handleGetEarlyAdopterStatus()
+      default:                      return err(`Unknown action: ${action}`)
     }
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : String(e)

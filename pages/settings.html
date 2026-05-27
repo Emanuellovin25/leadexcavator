@@ -50,79 +50,116 @@
   <!-- ══════════════════════════════════════════════════
        ACCOUNT ZONE — Referral Stats, Plan, Invite, ZeroBounce
   ══════════════════════════════════════════════════ -->
-  <div class="monetize-zone" id="account-monetize-zone" style="padding: 0 16px 8px;">
+  <div class="monetize-zone" id="account-monetize-zone">
 
-    <!-- Referral Stats Strip -->
-    <div class="ref-stats-strip" id="ref-stats-strip">
-      <div class="ref-stats-header">
-        <span class="ref-stats-title">Referral Stats</span>
-        <div class="ref-stats-code-wrap">
-          <span class="ref-stats-code-lbl">your code</span>
-          <span class="ref-stats-code" id="ref-stats-code" title="Click to copy your referral code">—</span>
+    <!-- PRO Hero — full width stacked upgrade card -->
+    <div class="pro-hero promo-plan promo-card" id="pro-hero-card">
+
+      <!-- Animated founder meter -->
+      <div class="founder-meter" id="founder-spots-bar" hidden>
+        <div class="founder-meter-head">
+          <span class="founder-meter-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20M5 20l-1-9 5 4 3-7 3 7 5-4-1 9"/></svg>
+          </span>
+          <p class="founder-meter-title">Founder spots</p>
+          <p class="founder-meter-pct js-founder-pct">0% claimed</p>
+        </div>
+        <div class="founder-meter-body">
+          <p class="founder-meter-stat js-founder-spots-label">250 / 250 spots left</p>
+          <div class="founder-meter-range founder-spots-track" role="progressbar" aria-valuemin="0" aria-valuemax="250" aria-valuenow="0">
+            <div class="founder-meter-fill js-founder-spots-fill"></div>
+          </div>
+          <p class="founder-meter-compare js-founder-compare">Founder $9.99/mo — PRO $19.99/mo after 250 founders</p>
         </div>
       </div>
-      <div class="ref-stats-grid">
+
+      <div class="pro-hero-divider" aria-hidden="true"></div>
+
+      <div class="pro-hero-head">
+        <span class="promo-plan-crown" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20M5 20l-1-9 5 4 3-7 3 7 5-4-1 9"/></svg>
+        </span>
+        <span class="promo-plan-heading">PRO Plan</span>
+        <span class="pro-hero-badge" id="pro-hero-badge">Founder</span>
+      </div>
+
+      <div class="pro-hero-price" id="pro-hero-price">
+        <span class="promo-plan-amount" id="promo-pro-price">$9.99</span><span class="promo-plan-period" id="promo-pro-period"> /mo</span>
+      </div>
+
+      <div class="plan-chips founder-interval-toggle founder-deal-block" id="promo-founder-block" hidden role="tablist" aria-label="Founder billing">
+        <button type="button" class="plan-chip pro-billing-opt is-active" data-interval="monthly">$9.99/mo</button>
+        <button type="button" class="plan-chip pro-billing-opt" data-interval="lifetime">Lifetime $97</button>
+      </div>
+
+      <div class="pro-standard-billing" id="promo-standard-billing">
+        <div class="plan-chips pro-billing-toggle" data-pricing-scope="promo" role="tablist" aria-label="Billing interval">
+          <button type="button" class="plan-chip pro-billing-opt is-active" data-interval="monthly">Monthly · <span class="js-pro-monthly-label">$19.99/mo</span></button>
+          <button type="button" class="plan-chip pro-billing-opt" data-interval="yearly">Annual · <span class="js-pro-yearly-label">$149/yr</span></button>
+        </div>
+      </div>
+
+      <p class="pro-annual-savings" id="promo-pro-savings" hidden>Save $90.88/yr vs monthly (~38% off)</p>
+
+      <button type="button" class="founder-pro-link js-show-pro-standard">See PRO standard pricing ($19.99/mo)</button>
+
+      <div class="pro-features">
+        <p class="pro-features-title">What's included</p>
+        <ul class="pro-features-grid">
+          <li>Unlimited scans &amp; crawl</li>
+          <li>Google Maps extraction</li>
+          <li>Bulk CSV · 5,000 URLs</li>
+          <li>Outreach Builder</li>
+          <li>Full CSV export</li>
+          <li>Google Sheets export</li>
+          <li>Unlimited history</li>
+          <li>250 email verifications</li>
+          <li>Phone extraction</li>
+          <li>Social links extraction</li>
+        </ul>
+      </div>
+
+      <button class="promo-plan-cta" id="btn-upgrade-pro">Upgrade to PRO &rarr;</button>
+    </div>
+
+    <!-- Invite — stats + referral code + CTA -->
+    <div class="invite-banner promo-referral" id="invite-banner">
+      <div class="invite-banner-head">
+        <span class="invite-banner-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+        </span>
+        <p class="invite-banner-title">Invite a friend</p>
+        <p class="invite-banner-tagline">Earn <strong>14 free days</strong> when they subscribe to PRO</p>
+      </div>
+
+      <div class="invite-banner-stats ref-stats-grid">
         <div class="ref-stat">
           <span class="ref-stat-num loading" id="ref-stat-installs">·</span>
           <span class="ref-stat-lbl">Installs</span>
         </div>
-        <div class="ref-stat-div"></div>
+        <div class="ref-stat-div" aria-hidden="true"></div>
         <div class="ref-stat">
           <span class="ref-stat-num loading" id="ref-stat-paid">·</span>
           <span class="ref-stat-lbl">Paid</span>
         </div>
-        <div class="ref-stat-div"></div>
+        <div class="ref-stat-div" aria-hidden="true"></div>
         <div class="ref-stat">
           <span class="ref-stat-num ref-stat-gold loading" id="ref-stat-days">·</span>
-          <span class="ref-stat-lbl">Free Days</span>
+          <span class="ref-stat-lbl">Free days</span>
         </div>
       </div>
+
+      <div class="invite-banner-actions">
+        <button type="button" class="invite-ref-code" id="ref-stats-code" title="Click to copy referral link">—</button>
+        <button class="invite-banner-cta promo-referral-cta" id="btn-referral">Invite &amp; Earn</button>
+      </div>
+
       <div class="ref-bonus-banner" id="ref-bonus-banner">
         <span class="ref-bonus-dot"></span>
         <span id="ref-bonus-label">Unlimited bonus active</span>
-      </div>
-    </div>
-
-    <!-- Promo Cards: Unlimited Plan + Invite a Friend -->
-    <div class="promo-cards">
-      <div class="promo-card promo-plan">
-        <div class="promo-plan-heading-row">
-          <span class="promo-plan-crown">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20M5 20l-1-9 5 4 3-7 3 7 5-4-1 9"/></svg>
-          </span>
-          <span class="promo-plan-heading">PRO Plan</span>
-        </div>
-        <p class="promo-plan-desc">Build a lead pipeline — unlimited scans, exports, and history.</p>
-        <div class="pro-billing-toggle" role="tablist" aria-label="Billing interval">
-          <button type="button" class="pro-billing-opt is-active" data-interval="monthly">Monthly</button>
-          <button type="button" class="pro-billing-opt" data-interval="yearly">Annual</button>
-        </div>
-        <p class="promo-plan-price-big">
-          <span class="promo-plan-amount" id="promo-pro-price">$19.99</span><span class="promo-plan-period" id="promo-pro-period"> /mo</span>
-        </p>
-        <p class="pro-annual-savings" id="promo-pro-savings" hidden>Save $90.88/yr vs monthly (~38% off)</p>
-        <ul class="promo-plan-list">
-          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unlimited scans &amp; bulk CSV</span></li>
-          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unlimited local history</span></li>
-          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>250 ZeroBounce verifications / 30 days</span></li>
-        </ul>
-        <button class="promo-plan-cta" id="btn-upgrade-pro">Upgrade to PRO &rarr;</button>
-      </div>
-
-      <div class="promo-card promo-referral">
-        <div class="promo-referral-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-            <circle cx="9" cy="7" r="4"/>
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-          </svg>
-        </div>
-        <p class="promo-referral-title">Invite a friend</p>
-        <p class="promo-referral-highlight">Get 14 days free</p>
-        <p class="promo-referral-sub">when they subscribe</p>
-        <p class="promo-referral-note">More friends, more free days for you.</p>
-        <button class="promo-referral-cta" id="btn-referral">&#127873; Invite &amp; Earn</button>
       </div>
     </div>
 
@@ -439,6 +476,14 @@
         <p class="upgrade-headline">Unlock the full power</p>
         <p class="upgrade-sub">Everything in the free plan, plus:</p>
       </div>
+      <div class="founder-deal-block" id="upgrade-founder-block" hidden>
+        <p class="founder-deal-note">Lock in founder pricing before spots run out</p>
+        <div class="founder-interval-toggle pro-billing-toggle" data-pricing-scope="upgrade" role="tablist" aria-label="Founder billing">
+          <button type="button" class="pro-billing-opt is-active" data-interval="monthly">$9.99/mo</button>
+          <button type="button" class="pro-billing-opt" data-interval="lifetime">Lifetime $97</button>
+        </div>
+        <button type="button" class="founder-pro-link js-show-pro-standard">See PRO standard pricing ($19.99/mo)</button>
+      </div>
       <ul class="upgrade-features">
         <li class="upgrade-feature">
           <span class="upgrade-check">✓</span>
@@ -465,9 +510,11 @@
           <span><strong>Unlimited local history</strong> — keep every past scan on this device</span>
         </li>
       </ul>
-      <div class="pro-billing-toggle pro-billing-toggle--upgrade" role="tablist" aria-label="Billing interval">
+      <div class="pro-standard-billing" id="upgrade-standard-billing">
+      <div class="pro-billing-toggle pro-billing-toggle--upgrade" data-pricing-scope="upgrade" role="tablist" aria-label="Billing interval">
         <button type="button" class="pro-billing-opt is-active" data-interval="monthly">Monthly · <span id="upgrade-monthly-price">$19.99/mo</span></button>
         <button type="button" class="pro-billing-opt" data-interval="yearly">Annual · <span id="upgrade-yearly-price">$149/yr</span></button>
+      </div>
       </div>
       <p class="pro-annual-savings pro-annual-savings--upgrade" id="upgrade-pro-savings" hidden>Save $90.88/yr vs paying monthly (~38% off)</p>
       <button class="btn-upgrade" id="btn-upgrade">

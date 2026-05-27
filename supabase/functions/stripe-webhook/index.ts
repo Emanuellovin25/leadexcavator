@@ -58,9 +58,9 @@ async function findUser(
   customerId: string | null,
   email: string | null,
   installId: string | null = null
-): Promise<{ install_id: string; referred_by: string | null; plan: string; bonus_expires_at: string | null } | null> {
+): Promise<{ install_id: string; referred_by: string | null; plan: string; bonus_expires_at: string | null; lifetime_access: boolean | null } | null> {
 
-  const SELECT = 'install_id, referred_by, plan, bonus_expires_at'
+  const SELECT = 'install_id, referred_by, plan, bonus_expires_at, lifetime_access'
 
   // 1. Try by installId from metadata (most reliable)
   if (installId) {
@@ -112,15 +112,18 @@ async function activateSubscription(
   installId: string,
   customerId: string | null,
   subscriptionId: string | null,
-  periodEnd: number | null           // Unix timestamp
+  periodEnd: number | null,
+  billingTier: string | null = null
 ): Promise<void> {
   const update: Record<string, unknown> = {
     plan:                'unlimited_paid',
     subscription_status: 'active',
+    is_paid_customer:    true,
   }
   if (customerId)     update.stripe_customer_id   = customerId
   if (subscriptionId) update.subscription_id      = subscriptionId
   if (periodEnd)      update.subscription_ends_at = new Date(periodEnd * 1000).toISOString()
+  if (billingTier)    update.billing_tier         = billingTier
 
   const { error } = await supabase
     .from('referral_users')
@@ -129,6 +132,29 @@ async function activateSubscription(
 
   if (error) console.error('[stripe-webhook] activateSubscription error:', error.message)
   else console.log(`[stripe-webhook] ✓ Activated for installId=${installId}`)
+}
+
+async function activateLifetime(
+  installId: string,
+  customerId: string | null,
+  billingTier: string
+): Promise<void> {
+  const update: Record<string, unknown> = {
+    plan:                'unlimited_paid',
+    subscription_status: 'lifetime',
+    lifetime_access:     true,
+    is_paid_customer:    true,
+    billing_tier:        billingTier,
+  }
+  if (customerId) update.stripe_customer_id = customerId
+
+  const { error } = await supabase
+    .from('referral_users')
+    .update(update)
+    .eq('install_id', installId)
+
+  if (error) console.error('[stripe-webhook] activateLifetime error:', error.message)
+  else console.log(`[stripe-webhook] ✓ Lifetime activated for installId=${installId}`)
 }
 
 // ─── Helper: update subscription status ───────────────────
@@ -292,7 +318,7 @@ async function handleCheckoutCompleted(event: Stripe.Event): Promise<void> {
     return
   }
 
-  // ── Subscription flow (default) ──────────────────────
+  // ── Subscription / lifetime flow ─────────────────────
   let user = await findUser(customerId, email, installId)
   if (!user) {
     if (!installId) {
@@ -300,7 +326,6 @@ async function handleCheckoutCompleted(event: Stripe.Event): Promise<void> {
         { customerId, email })
       return
     }
-    // User paid before popup finished registering — auto-insert so access isn't lost
     console.warn('[stripe-webhook] checkout.session.completed — user not found, auto-inserting',
       { customerId, email, installId })
     const { error: insertErr } = await supabase
@@ -317,6 +342,17 @@ async function handleCheckoutCompleted(event: Stripe.Event): Promise<void> {
     }
   }
 
+  const billingTier = session.metadata?.billingTier as string | undefined
+
+  // ── Founder lifetime (one-time payment) ──────────────
+  if (session.mode === 'payment' && session.metadata?.lifetime === 'true') {
+    await activateLifetime(user.install_id, customerId, billingTier || 'founder_lifetime')
+    if (user.referred_by) {
+      await grantReferralReward(user.referred_by, user.install_id)
+    }
+    return
+  }
+
   // Get subscription period end
   let periodEnd: number | null = null
   if (subId) {
@@ -326,7 +362,7 @@ async function handleCheckoutCompleted(event: Stripe.Event): Promise<void> {
     } catch (_) { /* non-critical */ }
   }
 
-  await activateSubscription(user.install_id, customerId, subId, periodEnd)
+  await activateSubscription(user.install_id, customerId, subId, periodEnd, billingTier || null)
 
   // Trigger referral reward if they were referred
   if (user.referred_by) {
@@ -356,6 +392,11 @@ async function handleSubscriptionUpdated(event: Stripe.Event): Promise<void> {
   if (!user) {
     console.warn('[stripe-webhook] subscription.updated — no matching user',
       { customerId, subId, status })
+    return
+  }
+
+  if (user.lifetime_access === true) {
+    console.log('[stripe-webhook] subscription.updated — skipped (lifetime access)')
     return
   }
 
@@ -392,6 +433,11 @@ async function handleSubscriptionDeleted(event: Stripe.Event): Promise<void> {
   const user = await findUser(customerId, email, installId)
   if (!user) {
     console.warn('[stripe-webhook] subscription.deleted — no matching user', { customerId, subId })
+    return
+  }
+
+  if (user.lifetime_access === true) {
+    console.log('[stripe-webhook] subscription.deleted — skipped (lifetime access)')
     return
   }
 

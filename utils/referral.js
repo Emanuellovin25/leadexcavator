@@ -339,7 +339,7 @@ async function getLink() {
  * Clear the stats cache so the next getStats() call fetches fresh data.
  */
 async function invalidateCache() {
-  await _set({ [_K.STATS_CACHE]: null });
+  await _set({ [_K.STATS_CACHE]: null, le_early_adopter_cache: null });
 }
 
 /**
@@ -392,7 +392,24 @@ async function bonusExpiryLabel() {
  * @returns {Promise<string>}  Stripe Checkout URL
  */
 async function createCheckout(opts = {}) {
-  const billingInterval = opts.billingInterval === 'yearly' ? 'yearly' : 'monthly';
+  let billingInterval = 'monthly';
+  if (opts.billingInterval === 'yearly') billingInterval = 'yearly';
+  else if (opts.billingInterval === 'lifetime') billingInterval = 'lifetime';
+
+  let planTier = opts.planTier === 'founder' ? 'founder' : opts.planTier === 'standard' ? 'standard' : null;
+  if (!planTier) {
+    try {
+      const ea = await getEarlyAdopterStatus();
+      planTier = ea.available ? 'founder' : 'standard';
+    } catch (_) {
+      planTier = 'standard';
+    }
+  }
+
+  if (planTier === 'founder' && billingInterval === 'yearly') {
+    billingInterval = 'monthly';
+  }
+
   const installId = await _installId();
 
   let email = null;
@@ -410,9 +427,37 @@ async function createCheckout(opts = {}) {
     } catch (_) {}
   }
 
-  const result = await _postJson(window.Config.CHECKOUT_FUNCTION_URL, { installId, email, billingInterval });
+  const result = await _postJson(window.Config.CHECKOUT_FUNCTION_URL, {
+    installId, email, billingInterval, planTier,
+  });
   if (!result.url) throw new Error('No checkout URL returned from server');
   return result.url;
+}
+
+/**
+ * Fetch early-adopter deal availability (paid users only count toward cap).
+ * Cached for STATS_CACHE_TTL_MS.
+ *
+ * @returns {Promise<{ available: boolean, paidCount: number, cap: number, spotsLeft: number }>}
+ */
+async function getEarlyAdopterStatus(forceRefresh = false) {
+  const cfg = window.Config;
+  const ttl = cfg?.STATS_CACHE_TTL_MS ?? 60000;
+  const cacheKey = 'le_early_adopter_cache';
+
+  if (!forceRefresh) {
+    try {
+      const cached = await _get([cacheKey]);
+      const entry = cached[cacheKey];
+      if (entry?.data && (Date.now() - entry.fetchedAt) < ttl) {
+        return entry.data;
+      }
+    } catch (_) {}
+  }
+
+  const data = await _api('getEarlyAdopterStatus', {});
+  await _set({ [cacheKey]: { data, fetchedAt: Date.now() } });
+  return data;
 }
 
 /**
@@ -461,6 +506,7 @@ window.Referral = {
   getStats,
   getLink,
   createCheckout,
+  getEarlyAdopterStatus,
   verifyCheckoutSession,
   cancelSubscription,
   invalidateCache,

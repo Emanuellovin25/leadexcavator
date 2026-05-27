@@ -1,22 +1,22 @@
 // ═══════════════════════════════════════════════════════════
 // LEAD EXCAVATOR — Supabase Edge Function: /create-checkout
 //
-// Creates a Stripe Checkout Session for the PRO (Unlimited) plan
-// and returns the hosted checkout URL to the extension.
+// Creates a Stripe Checkout Session for PRO or Founder (early adopter) plans.
 //
 // Flow:
-//   1. Extension sends { installId, email?, billingInterval? }
+//   1. Extension sends { installId, email?, planTier?, billingInterval? }
 //   2. Function finds/creates a Stripe Customer
-//   3. Function creates a Checkout Session (subscription mode)
-//   4. Returns { url } → extension opens it in a new tab
-//   5. After payment, Stripe calls /stripe-webhook
+//   3. Founder tier (while spots remain): $9.99/mo or $97 lifetime
+//   4. Standard tier: $19.99/mo or $149/yr PRO
+//   5. Returns { url } → extension opens it in a new tab
 //
 // Required Supabase Secrets:
-//   STRIPE_SECRET_KEY        — sk_live_... (or sk_test_... for testing)
-//   STRIPE_PRICE_ID          — price_... ($19.99/mo PRO recurring price)
-//   STRIPE_PRICE_ID_YEARLY   — price_... ($149/yr PRO recurring price)
-//   STRIPE_SUCCESS_URL       — e.g. https://leadexcavator.com/success
-//   STRIPE_CANCEL_URL        — e.g. https://leadexcavator.com/upgrade
+//   STRIPE_SECRET_KEY              — sk_live_... (or sk_test_...)
+//   STRIPE_PRICE_ID                — $19.99/mo PRO
+//   STRIPE_PRICE_ID_YEARLY         — $149/yr PRO
+//   STRIPE_PRICE_ID_FOUNDER_MONTHLY — $9.99/mo founder (locked rate)
+//   STRIPE_PRICE_ID_FOUNDER_LIFETIME — $97 one-time founder lifetime
+//   STRIPE_SUCCESS_URL / STRIPE_CANCEL_URL
 //
 // Deploy: supabase functions deploy create-checkout
 // ═══════════════════════════════════════════════════════════
@@ -24,8 +24,8 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import Stripe from 'https://esm.sh/stripe@14.21.0?target=deno'
+import { getEarlyAdopterStatus } from '../_shared/early-adopter.ts'
 
-// ─── Clients ──────────────────────────────────────────────
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY')!, {
   apiVersion: '2023-10-16',
   httpClient: Stripe.createFetchHttpClient(),
@@ -36,7 +36,6 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 )
 
-// ─── CORS (Chrome extensions need this) ───────────────────
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -50,9 +49,7 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-// ─── Main Handler ─────────────────────────────────────────
 serve(async (req: Request) => {
-  // Preflight
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
@@ -63,19 +60,37 @@ serve(async (req: Request) => {
     return json({ error: 'Invalid JSON body' }, 400)
   }
 
-  const installId        = (body.installId as string | undefined)?.trim()
-  const email            = (body.email as string | undefined)?.toLowerCase().trim() || undefined
-  const billingInterval  = (body.billingInterval as string | undefined)?.trim() || 'monthly'
+  const installId       = (body.installId as string | undefined)?.trim()
+  const email           = (body.email as string | undefined)?.toLowerCase().trim() || undefined
+  const planTierRaw     = (body.planTier as string | undefined)?.trim() || 'standard'
+  const billingInterval = (body.billingInterval as string | undefined)?.trim() || 'monthly'
 
   if (!installId) return json({ error: 'installId is required' }, 400)
-  if (billingInterval !== 'monthly' && billingInterval !== 'yearly') {
-    return json({ error: 'billingInterval must be monthly or yearly' }, 400)
+
+  const planTier = planTierRaw === 'founder' ? 'founder' : 'standard'
+
+  if (!['monthly', 'yearly', 'lifetime'].includes(billingInterval)) {
+    return json({ error: 'billingInterval must be monthly, yearly, or lifetime' }, 400)
   }
 
-  // ── 1. Look up existing user ───────────────────────────
+  if (billingInterval === 'lifetime' && planTier !== 'founder') {
+    return json({ error: 'lifetime_requires_founder' }, 400)
+  }
+
+  if (planTier === 'founder' && billingInterval === 'yearly') {
+    return json({ error: 'founder_yearly_not_available' }, 400)
+  }
+
+  const earlyAdopter = await getEarlyAdopterStatus(supabase)
+  const useFounder = planTier === 'founder' && earlyAdopter.available
+
+  if (planTier === 'founder' && !earlyAdopter.available) {
+    return json({ error: 'founder_sold_out', earlyAdopter }, 400)
+  }
+
   const { data: user, error: dbErr } = await supabase
     .from('referral_users')
-    .select('stripe_customer_id, plan, subscription_id, subscription_status')
+    .select('stripe_customer_id, plan, subscription_id, subscription_status, lifetime_access')
     .eq('install_id', installId)
     .maybeSingle()
 
@@ -84,18 +99,19 @@ serve(async (req: Request) => {
     return json({ error: 'Database error' }, 500)
   }
 
-  // ── 2. Block if already an active paying subscriber ────
-  if (
-    user?.plan === 'unlimited_paid' &&
-    user?.subscription_status === 'active'
-  ) {
+  const hasActiveSub = user?.plan === 'unlimited_paid' && (
+    user?.lifetime_access === true ||
+    user?.subscription_status === 'active' ||
+    user?.subscription_status === 'past_due' ||
+    user?.subscription_status === 'lifetime'
+  )
+
+  if (hasActiveSub) {
     return json({ error: 'already_subscribed' }, 400)
   }
 
-  // ── 3. Resolve or create Stripe Customer ──────────────
   let customerId: string | null = user?.stripe_customer_id || null
 
-  // If no customer ID yet, search by email first (avoids duplicates)
   if (!customerId && email) {
     try {
       const existing = await stripe.customers.list({ email, limit: 1 })
@@ -108,7 +124,6 @@ serve(async (req: Request) => {
     }
   }
 
-  // Create a new customer if still not found
   if (!customerId) {
     try {
       const customer = await stripe.customers.create({
@@ -123,58 +138,89 @@ serve(async (req: Request) => {
     }
   }
 
-  // Persist customer ID in DB (safe upsert — doesn't reset other fields)
   await supabase
     .from('referral_users')
     .update({ stripe_customer_id: customerId })
     .eq('install_id', installId)
 
-  // ── 4. Create Stripe Checkout Session ─────────────────
-  const monthlyPriceId = Deno.env.get('STRIPE_PRICE_ID')
-  const yearlyPriceId  = Deno.env.get('STRIPE_PRICE_ID_YEARLY')
-  const successUrl     = Deno.env.get('STRIPE_SUCCESS_URL') || 'https://leadexcavator.com/success'
-  const cancelUrl      = Deno.env.get('STRIPE_CANCEL_URL')  || 'https://leadexcavator.com/upgrade'
-
-  const priceId = billingInterval === 'yearly' ? yearlyPriceId : monthlyPriceId
-
-  if (!priceId) {
-    const missing = billingInterval === 'yearly' ? 'STRIPE_PRICE_ID_YEARLY' : 'STRIPE_PRICE_ID'
-    console.error(`[create-checkout] ${missing} secret not set`)
-    return json({ error: 'Payment not configured — contact support' }, 500)
-  }
+  const successUrl = Deno.env.get('STRIPE_SUCCESS_URL') || 'https://leadexcavator.com/success'
+  const cancelUrl  = Deno.env.get('STRIPE_CANCEL_URL')  || 'https://leadexcavator.com/upgrade'
 
   let session: Stripe.Checkout.Session
+
   try {
-    session = await stripe.checkout.sessions.create({
-      customer: customerId,
-      mode:     'subscription',
+    if (billingInterval === 'lifetime') {
+      const priceId = Deno.env.get('STRIPE_PRICE_ID_FOUNDER_LIFETIME')
+      if (!priceId) {
+        console.error('[create-checkout] STRIPE_PRICE_ID_FOUNDER_LIFETIME not set')
+        return json({ error: 'Payment not configured — contact support' }, 500)
+      }
 
-      line_items: [{
-        price:    priceId,
-        quantity: 1,
-      }],
+      session = await stripe.checkout.sessions.create({
+        customer: customerId,
+        mode:     'payment',
+        line_items: [{ price: priceId, quantity: 1 }],
+        metadata: {
+          installId,
+          planTier:    'founder',
+          billingTier: 'founder_lifetime',
+          lifetime:    'true',
+        },
+        success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url:  cancelUrl,
+        allow_promotion_codes:      true,
+        billing_address_collection: 'auto',
+      })
+    } else {
+      let priceId: string | undefined
+      let billingTier: string
 
-      // installId in metadata — webhook uses this to find the user
-      metadata: { installId, billingInterval },
-      subscription_data: {
-        metadata: { installId, billingInterval },
-      },
+      if (useFounder) {
+        priceId = Deno.env.get('STRIPE_PRICE_ID_FOUNDER_MONTHLY')
+        billingTier = 'founder_monthly'
+        if (!priceId) {
+          console.error('[create-checkout] STRIPE_PRICE_ID_FOUNDER_MONTHLY not set')
+          return json({ error: 'Payment not configured — contact support' }, 500)
+        }
+      } else if (billingInterval === 'yearly') {
+        priceId = Deno.env.get('STRIPE_PRICE_ID_YEARLY')
+        billingTier = 'pro_yearly'
+        if (!priceId) {
+          console.error('[create-checkout] STRIPE_PRICE_ID_YEARLY not set')
+          return json({ error: 'Payment not configured — contact support' }, 500)
+        }
+      } else {
+        priceId = Deno.env.get('STRIPE_PRICE_ID')
+        billingTier = 'pro_monthly'
+        if (!priceId) {
+          console.error('[create-checkout] STRIPE_PRICE_ID not set')
+          return json({ error: 'Payment not configured — contact support' }, 500)
+        }
+      }
 
-      success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url:  cancelUrl,
-
-      // Let users apply promo/coupon codes at checkout
-      allow_promotion_codes:      true,
-      billing_address_collection: 'auto',
-
-      // customer is already set above via the Stripe customer object — no need for customer_email
-    })
+      session = await stripe.checkout.sessions.create({
+        customer: customerId,
+        mode:     'subscription',
+        line_items: [{ price: priceId, quantity: 1 }],
+        metadata: { installId, planTier: useFounder ? 'founder' : 'standard', billingTier, billingInterval },
+        subscription_data: {
+          metadata: { installId, planTier: useFounder ? 'founder' : 'standard', billingTier, billingInterval },
+        },
+        success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url:  cancelUrl,
+        allow_promotion_codes:      true,
+        billing_address_collection: 'auto',
+      })
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.error('[create-checkout] Session creation failed:', msg)
     return json({ error: 'Failed to create checkout session' }, 500)
   }
 
-  console.log(`[create-checkout] ✓ Session created for installId=${installId} interval=${billingInterval}`)
-  return json({ url: session.url })
+  console.log(
+    `[create-checkout] ✓ Session for installId=${installId}`,
+    `tier=${useFounder ? 'founder' : 'standard'} interval=${billingInterval}`
+  )
+  return json({ url: session.url, earlyAdopter: useFounder ? earlyAdopter : undefined })
 })

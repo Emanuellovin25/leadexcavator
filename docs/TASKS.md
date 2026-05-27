@@ -249,13 +249,13 @@ Rezumat rapid:
   - PRO anual = $149/an
   - afișează economia anuală: $90.88/an, aproximativ 38% discount
   - verifică Stripe price IDs / checkout flow pentru lunar și anual
-- [ ] **2.5.15** Implementează early adopter deal pentru primii 250 useri plătitori:
+- [x] **2.5.15** Implementează early adopter deal pentru primii 250 useri plătitori:
   - $9.99/lună lifetime
   - $97 lifetime deal
   - eligibility calculată doar din useri plătitori, nu free installs
   - backend/DB trebuie să poată număra paid users activi sau lifetime buyers
   - după 250 paid users, ascunde early deal și afișează doar PRO standard
-- [ ] **2.5.16** Adaugă live FOMO progress bar pentru early adopters:
+- [x] **2.5.16** Adaugă live FOMO progress bar pentru early adopters:
   - exemplu: 10 useri plătitori → `240 / 250 spots left`
   - se actualizează doar când crește numărul de useri plătitori
   - vizibil în upgrade/paywall/settings unde utilizatorul decide să cumpere
@@ -396,4 +396,4 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.9: History retention — Free 14 zile local, Unlimited fără cap zile, banner + empty state, `filterSessionsByRetention`, copy fără cloud sync |
 | 2026-05-27 | 2.5 | 2.5.10: Basic email check — `utils/basic-email-check.js`, Edge Function `check-email-basic`, btn Basic Check, statusuri distincte în UI/export/history/dashboard |
 | 2026-05-27 | 2.5 | 2.5.11: ZeroBounce UX — widget popup cu Selected/Unverified/All, confirm modal credite, auto-verify OFF default (paid), usage 250/30 zile + top-up, mesaje limit reached |
-| 2026-05-27 | 2.5 | 2.5.14: PRO pricing — $19.99/mo + $149/yr checkout, billing toggle Settings, STRIPE_PRICE_ID_YEARLY, savings UI |
+| 2026-05-27 | 2.5 | 2.5.16: FOMO bar X/250 spots left, $9.99/$97 founder buttons, live refresh + sold-out hide |

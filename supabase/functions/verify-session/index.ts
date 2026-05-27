@@ -102,6 +102,8 @@ serve(async (req: Request) => {
   const subscription   = session.subscription as Stripe.Subscription | null
   const subscriptionId = subscription?.id ?? null
   const periodEnd      = subscription?.current_period_end ?? null
+  const isLifetime     = session.mode === 'payment' && session.metadata?.lifetime === 'true'
+  const billingTier    = (session.metadata?.billingTier as string | undefined) || null
 
   // ── 2. Find user by installId, customerId, or email ───
   const SELECT = 'install_id, plan, bonus_expires_at, referred_by, referral_code'
@@ -146,12 +148,15 @@ serve(async (req: Request) => {
   // ── 3. Update user record ──────────────────────────────
   const update: Record<string, unknown> = {
     plan:                'unlimited_paid',
-    subscription_status: 'active',
+    subscription_status: isLifetime ? 'lifetime' : 'active',
+    is_paid_customer:    true,
   }
   if (customerId)     update.stripe_customer_id   = customerId
   if (subscriptionId) update.subscription_id      = subscriptionId
   if (periodEnd)      update.subscription_ends_at = new Date(periodEnd * 1000).toISOString()
   if (customerEmail)  update.email                = customerEmail.toLowerCase()
+  if (billingTier)    update.billing_tier         = billingTier
+  if (isLifetime)     update.lifetime_access      = true
 
   const { error: updateErr } = await supabase
     .from('referral_users')
@@ -179,7 +184,7 @@ serve(async (req: Request) => {
   // ── 5. Fetch final state and return ───────────────────
   const { data: fresh } = await supabase
     .from('referral_users')
-    .select('plan, bonus_expires_at, subscription_status, subscription_ends_at')
+    .select('plan, bonus_expires_at, subscription_status, subscription_ends_at, lifetime_access, billing_tier')
     .eq('install_id', resolvedInstallId)
     .maybeSingle()
 
@@ -195,6 +200,8 @@ serve(async (req: Request) => {
     subscriptionStatus: subStatus,
     subscriptionEndsAt: subEndsAt,
     remainingBonusDays: remainingBonusDays(bonusExpiresAt),
+    lifetimeAccess:     fresh?.lifetime_access ?? false,
+    billingTier:        fresh?.billing_tier ?? null,
   })
 })
 

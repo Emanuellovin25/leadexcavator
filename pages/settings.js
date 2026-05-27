@@ -43,8 +43,14 @@ const EMAIL_VERIF_PAID_LIMIT  = window.Config.EMAIL_VERIF_PAID_LIMIT;
 // Fallback upgrade URL: used when Supabase is not configured or checkout fails
 const PAYMENT_URL = window.Config?.UPGRADE_URL || 'https://leadexcavator.com/upgrade';
 
-/** Selected PRO billing interval for checkout (monthly default). */
+/** Selected plan tier and billing interval for checkout. */
+let _planTier = 'founder';
 let _billingInterval = 'monthly';
+let _founderAvailable = false;
+let _earlyAdopterStatus = { paidCount: 0, cap: 250, spotsLeft: 250, available: true };
+let _founderPollTimer = null;
+let _founderVisibilityBound = false;
+let _showStandardPricing = false;
 const OAUTH_SCOPES      = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file',
@@ -135,7 +141,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initIcpKeywords(data['le_icp_keywords'] || []);
   initTheme(data[KEYS.THEME] || 'dark');
   initShortcuts();
-  initProPricing();
+  await initProPricing();
   initUpgrade(premiumStatus);
   initFooterLinks();
   initVersion();
@@ -576,14 +582,116 @@ function _setUpgradeBtnState(loading, label) {
     if (ctaLabel) ctaLabel.textContent = label || 'Loading…';
     else btn.textContent = label || 'Loading…';
   } else {
-    _applyBillingInterval(_billingInterval);
+    _applyPricingUI();
   }
 }
 
-/** Build display strings for the selected PRO billing interval. */
-function _proBillingDisplay(interval) {
+/** Update founder FOMO progress bar from cached status. */
+function _updateFounderProgressBar() {
+  const cfg = window.Config || {};
+  const cap = _earlyAdopterStatus.cap || cfg.EARLY_ADOPTER_PAID_USER_CAP || 250;
+  const paid = _earlyAdopterStatus.paidCount || 0;
+  const spotsLeft = _earlyAdopterStatus.spotsLeft ?? Math.max(0, cap - paid);
+  const pct = cap > 0 ? Math.min(100, (paid / cap) * 100) : 0;
+  const urgent = spotsLeft <= 25;
+
+  document.querySelectorAll('.js-founder-spots-label').forEach(el => {
+    el.textContent = `${spotsLeft} / ${cap} spots left`;
+  });
+  document.querySelectorAll('.js-founder-pct').forEach(el => {
+    el.textContent = `${Math.round(pct)}% claimed`;
+  });
+  document.querySelectorAll('.js-founder-spots-fill').forEach(el => {
+    el.style.width = pct + '%';
+  });
+  document.querySelectorAll('.founder-spots-track, .founder-meter-range').forEach(el => {
+    el.setAttribute('aria-valuemax', String(cap));
+    el.setAttribute('aria-valuenow', String(paid));
+  });
+  document.querySelectorAll('.founder-meter').forEach(el => {
+    el.classList.toggle('is-urgent', urgent);
+  });
+  document.querySelectorAll('.js-founder-compare').forEach(el => {
+    el.textContent = `Founder ${cfg.EARLY_ADOPTER_MONTHLY_PRICE_LABEL || '$9.99/mo'} — PRO ${cfg.PRO_MONTHLY_PRICE_LABEL || '$19.99/mo'} after ${cap} founders`;
+  });
+}
+
+function _onFounderVisibility() {
+  if (document.visibilityState === 'visible') _refreshEarlyAdopterStatus(true);
+}
+
+function _startFounderPoll() {
+  if (_founderPollTimer) clearInterval(_founderPollTimer);
+  if (!_founderAvailable) return;
+  _founderPollTimer = setInterval(() => _refreshEarlyAdopterStatus(true), 45000);
+  if (!_founderVisibilityBound) {
+    document.addEventListener('visibilitychange', _onFounderVisibility);
+    _founderVisibilityBound = true;
+  }
+}
+
+function _stopFounderPoll() {
+  if (_founderPollTimer) {
+    clearInterval(_founderPollTimer);
+    _founderPollTimer = null;
+  }
+}
+
+/** Fetch live founder cap status and refresh pricing UI. */
+async function _refreshEarlyAdopterStatus(force = false) {
+  if (!window.Referral?.getEarlyAdopterStatus) return;
+
+  try {
+    const status = await window.Referral.getEarlyAdopterStatus(force);
+    _earlyAdopterStatus = status;
+    const wasAvailable = _founderAvailable;
+    _founderAvailable = !!status.available;
+
+    if (_founderAvailable) {
+      if (_planTier !== 'standard') _planTier = 'founder';
+      _startFounderPoll();
+    } else {
+      _planTier = 'standard';
+      _showStandardPricing = false;
+      _stopFounderPoll();
+    }
+
+    _applyPricingUI();
+    if (wasAvailable === _founderAvailable) _updateFounderProgressBar();
+  } catch (err) {
+    console.warn('[settings] early adopter refresh failed:', err.message);
+    _founderAvailable = false;
+    _planTier = 'standard';
+    _applyPricingUI();
+  }
+}
+
+/** Build display strings for the selected billing tier + interval. */
+function _pricingDisplay() {
   const cfg = window.Config;
-  if (interval === 'yearly') {
+  const founder = _planTier === 'founder' && _founderAvailable;
+
+  if (founder && _billingInterval === 'lifetime') {
+    return {
+      amount: '$' + cfg.EARLY_ADOPTER_LIFETIME_PRICE,
+      period: ' once',
+      savings: '',
+      cta: 'Upgrade — Founder Lifetime ' + cfg.EARLY_ADOPTER_LIFETIME_PRICE_LABEL,
+      note: 'One-time payment · Unlimited access forever',
+    };
+  }
+
+  if (founder) {
+    return {
+      amount: '$' + cfg.EARLY_ADOPTER_MONTHLY_PRICE.toFixed(2),
+      period: '/mo',
+      savings: 'Then PRO becomes ' + cfg.PRO_MONTHLY_PRICE_LABEL + ' after 250 founders',
+      cta: 'Upgrade — Founder ' + cfg.EARLY_ADOPTER_MONTHLY_PRICE_LABEL,
+      note: 'Locked founder rate · Cancel anytime',
+    };
+  }
+
+  if (_billingInterval === 'yearly') {
     return {
       amount: '$' + cfg.PRO_YEARLY_PRICE,
       period: '/yr',
@@ -592,6 +700,7 @@ function _proBillingDisplay(interval) {
       note: 'Annual subscription · Cancel anytime',
     };
   }
+
   return {
     amount: '$' + cfg.PRO_MONTHLY_PRICE.toFixed(2),
     period: '/mo',
@@ -601,28 +710,101 @@ function _proBillingDisplay(interval) {
   };
 }
 
-/** Sync all PRO pricing UI to the selected billing interval. */
-function _applyBillingInterval(interval) {
-  _billingInterval = interval === 'yearly' ? 'yearly' : 'monthly';
-  const info = _proBillingDisplay(_billingInterval);
+/** Sync all pricing UI to tier + interval. */
+function _applyPricingUI() {
+  const founderTier = _planTier === 'founder' && _founderAvailable;
+  const info = _pricingDisplay();
 
-  document.querySelectorAll('.pro-billing-opt').forEach(btn => {
+  const promoFounder = document.getElementById('promo-founder-block');
+  if (promoFounder) {
+    promoFounder.hidden = !_founderAvailable;
+    promoFounder.querySelectorAll('.pro-billing-opt').forEach(btn => {
+      btn.classList.toggle('is-active', founderTier && btn.dataset.interval === _billingInterval);
+    });
+  }
+
+  document.querySelectorAll('.founder-deal-block').forEach(el => {
+    if (el.id === 'promo-founder-block') return;
+    el.hidden = !founderTier;
+  });
+
+  const spotsBar = document.getElementById('founder-spots-bar');
+  if (spotsBar) spotsBar.hidden = !_founderAvailable;
+
+  document.querySelectorAll('.founder-interval-toggle').forEach(group => {
+    if (group.id === 'promo-founder-block') return;
+    group.hidden = !founderTier;
+    group.querySelectorAll('.pro-billing-opt').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.interval === _billingInterval);
+    });
+  });
+
+  document.querySelectorAll('.js-show-pro-standard').forEach(btn => {
+    if (btn.closest('#account-monetize-zone')) {
+      btn.hidden = !_founderAvailable || _showStandardPricing;
+      return;
+    }
+    btn.hidden = !founderTier;
+  });
+
+  document.querySelectorAll('.pro-standard-billing').forEach(el => {
+    if (el.id === 'promo-standard-billing') {
+      el.hidden = _founderAvailable && founderTier && !_showStandardPricing;
+      return;
+    }
+    el.hidden = founderTier;
+  });
+
+  document.querySelectorAll('.pro-standard-billing .pro-billing-opt, .pro-billing-toggle[data-pricing-scope] .pro-billing-opt').forEach(btn => {
+    if (btn.closest('.founder-interval-toggle')) return;
+    if (!btn.closest('.pro-standard-billing') && !btn.closest('#promo-standard-billing')) return;
     btn.classList.toggle('is-active', btn.dataset.interval === _billingInterval);
   });
 
+  document.querySelectorAll('.js-founder-monthly-label').forEach(el => {
+    el.textContent = window.Config.EARLY_ADOPTER_MONTHLY_PRICE_LABEL;
+  });
+  document.querySelectorAll('.js-founder-lifetime-label').forEach(el => {
+    el.textContent = window.Config.EARLY_ADOPTER_LIFETIME_PRICE_LABEL;
+  });
+
+  const heroBadge = document.getElementById('pro-hero-badge');
+  if (heroBadge) heroBadge.classList.toggle('is-hidden', !founderTier);
+
+  _updateFounderProgressBar();
+
   const promoPrice = document.getElementById('promo-pro-price');
   const promoPeriod = document.getElementById('promo-pro-period');
-  if (promoPrice) promoPrice.textContent = info.amount;
-  if (promoPeriod) promoPeriod.textContent = ' ' + info.period;
+  const heroPrice = document.getElementById('pro-hero-price');
+  const nextAmount = info.amount;
+  const nextPeriod = ' ' + info.period.trim();
+  if (promoPrice && promoPrice.textContent !== nextAmount && heroPrice) {
+    heroPrice.classList.add('is-updating');
+    requestAnimationFrame(() => {
+      if (promoPrice) promoPrice.textContent = nextAmount;
+      if (promoPeriod) promoPeriod.textContent = nextPeriod;
+      heroPrice.classList.remove('is-updating');
+    });
+  } else {
+    if (promoPrice) promoPrice.textContent = nextAmount;
+    if (promoPeriod) promoPeriod.textContent = nextPeriod;
+  }
 
+  document.querySelectorAll('.js-pro-monthly-label').forEach(el => {
+    el.textContent = window.Config.PRO_MONTHLY_PRICE_LABEL;
+  });
+  document.querySelectorAll('.js-pro-yearly-label').forEach(el => {
+    el.textContent = window.Config.PRO_YEARLY_PRICE_LABEL;
+  });
   const monthlyPrice = document.getElementById('upgrade-monthly-price');
   const yearlyPrice = document.getElementById('upgrade-yearly-price');
   if (monthlyPrice) monthlyPrice.textContent = window.Config.PRO_MONTHLY_PRICE_LABEL;
   if (yearlyPrice) yearlyPrice.textContent = window.Config.PRO_YEARLY_PRICE_LABEL;
 
+  const showYearlySavings = !founderTier && _billingInterval === 'yearly';
   document.querySelectorAll('.pro-annual-savings').forEach(el => {
-    el.hidden = _billingInterval !== 'yearly';
-    if (_billingInterval === 'yearly') el.textContent = info.savings;
+    el.hidden = !showYearlySavings;
+    if (showYearlySavings) el.textContent = info.savings;
   });
 
   const ctaLabel = document.getElementById('upgrade-cta-label');
@@ -630,17 +812,37 @@ function _applyBillingInterval(interval) {
 
   const noteEl = document.getElementById('upgrade-billing-note');
   if (noteEl) noteEl.textContent = info.note;
+
+  const promoCta = document.getElementById('btn-upgrade-pro');
+  if (promoCta) promoCta.textContent = info.cta + ' →';
 }
 
-/** Wire monthly/annual toggles and populate PRO prices from Config. */
-function initProPricing() {
+/** Wire pricing toggles and load founder availability. */
+async function initProPricing() {
   if (!window.Config) return;
-  _applyBillingInterval('monthly');
+
+  await _refreshEarlyAdopterStatus(true);
+
+  document.querySelectorAll('.js-show-pro-standard').forEach(btn => {
+    btn.addEventListener('click', () => {
+      _planTier = 'standard';
+      _billingInterval = 'monthly';
+      if (btn.closest('#account-monetize-zone')) _showStandardPricing = true;
+      _applyPricingUI();
+    });
+  });
 
   document.querySelectorAll('.pro-billing-opt').forEach(btn => {
     btn.addEventListener('click', () => {
       const interval = btn.dataset.interval;
-      if (interval) _applyBillingInterval(interval);
+      if (!interval || interval === _billingInterval) return;
+      _billingInterval = interval;
+      if (interval === 'yearly') _planTier = 'standard';
+      else if (_founderAvailable && (interval === 'monthly' || interval === 'lifetime')) {
+        _planTier = 'founder';
+        if (btn.closest('#account-monetize-zone')) _showStandardPricing = false;
+      }
+      _applyPricingUI();
     });
   });
 }
@@ -660,11 +862,17 @@ async function _openStripeCheckout() {
   _setUpgradeBtnState(true, 'Opening checkout…');
 
   try {
-    const url = await window.Referral.createCheckout({ billingInterval: _billingInterval });
+    const url = await window.Referral.createCheckout({
+      planTier: _planTier === 'founder' && _founderAvailable ? 'founder' : 'standard',
+      billingInterval: _billingInterval,
+    });
     _openTab(url);
   } catch (err) {
     if (err.errorCode === 'already_subscribed') {
       showToast('You already have an active subscription!', false);
+    } else if (err.errorCode === 'founder_sold_out') {
+      await _refreshEarlyAdopterStatus(true);
+      showToast('Founder pricing sold out — showing PRO standard pricing.', false);
     } else {
       console.warn('[settings] createCheckout failed, falling back:', err.message);
       _openTab(PAYMENT_URL);
@@ -802,14 +1010,11 @@ function initAccountZone(premiumStatus) {
   const isPremium = window.Subscription.isUnlimited(premiumStatus);
 
   // ── Plan state: hide upgrade card for paid users ─────────
-  const promoPlan = document.querySelector('#account-monetize-zone .promo-plan');
-  if (promoPlan) promoPlan.style.display = isPremium ? 'none' : '';
+  const proHero = document.getElementById('pro-hero-card');
+  if (proHero) proHero.style.display = isPremium ? 'none' : '';
 
-  const promoRef = document.querySelector('#account-monetize-zone .promo-referral');
-  if (promoRef) {
-    promoRef.style.maxWidth = isPremium ? '100%' : '';
-    promoRef.classList.toggle('referral-centered', isPremium);
-  }
+  const inviteBanner = document.getElementById('invite-banner');
+  if (inviteBanner) inviteBanner.classList.toggle('invite-banner--solo', isPremium);
 
   // ── ZeroBounce widget lock ───────────────────────────────
   const zbWidget = document.getElementById('zb-widget');
@@ -974,6 +1179,14 @@ async function _acct_initReferralStats(premiumStatus) {
     const fetchedLink = await window.Referral.getLink();
     if (fetchedLink) _acct_referralLink = fetchedLink;
 
+    if (stats.earlyAdopter) {
+      _earlyAdopterStatus = stats.earlyAdopter;
+      _founderAvailable = !!stats.earlyAdopter.available;
+      if (!_founderAvailable) _planTier = 'standard';
+      else if (_planTier !== 'standard') _planTier = 'founder';
+      _applyPricingUI();
+    }
+
     if (stats.bonusExpiresAt && new Date(stats.bonusExpiresAt) > new Date()) {
       const label = await window.Referral.bonusExpiryLabel();
       if (bonusEl) bonusEl.classList.add('visible');
@@ -983,12 +1196,11 @@ async function _acct_initReferralStats(premiumStatus) {
     // Re-apply plan state after fresh server sync
     const freshData = await storageGet(Object.values(KEYS));
     const freshStatus = window.Subscription.computeAccess(freshData);
-    const promoPlan = document.querySelector('#account-monetize-zone .promo-plan');
-    if (promoPlan) promoPlan.style.display = freshStatus.hasAccess ? 'none' : '';
-    const promoRef = document.querySelector('#account-monetize-zone .promo-referral');
-    if (promoRef) {
-      promoRef.style.maxWidth = freshStatus.hasAccess ? '100%' : '';
-      promoRef.classList.toggle('referral-centered', freshStatus.hasAccess);
+    const proHero = document.getElementById('pro-hero-card');
+    if (proHero) proHero.style.display = freshStatus.hasAccess ? 'none' : '';
+    const inviteBanner = document.getElementById('invite-banner');
+    if (inviteBanner) {
+      inviteBanner.classList.toggle('invite-banner--solo', freshStatus.hasAccess);
     }
     const zbWidget = document.getElementById('zb-widget');
     if (zbWidget) zbWidget.classList.toggle('zb-locked', !freshStatus.hasAccess);

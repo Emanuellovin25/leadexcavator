@@ -43,8 +43,9 @@ window.Subscription = (() => {
   const KEYS = {
     PLAN:         'le_plan',                 // 'free' | 'unlimited' | 'unlimited_paid'
     BONUS_EXP:    'le_plan_expires',         // ISO string — referral bonus expiry
-    SUB_STATUS:   'le_subscription_status',  // 'active' | 'past_due' | 'canceled' | null
+    SUB_STATUS:   'le_subscription_status',  // 'active' | 'past_due' | 'canceled' | 'lifetime' | null
     SUB_ENDS_AT:  'le_subscription_ends_at', // ISO string — Stripe period end
+    LIFETIME:     'le_lifetime_access',      // true = one-time founder lifetime purchase
   };
 
   // Flat array — pass to _storageGet to ensure all fields are loaded
@@ -72,10 +73,16 @@ window.Subscription = (() => {
     const bonusRaw  = data[KEYS.BONUS_EXP]   || null;
     const subStatus = data[KEYS.SUB_STATUS]  || null;
     const subEndRaw = data[KEYS.SUB_ENDS_AT] || null;
+    const lifetime  = !!data[KEYS.LIFETIME];
     const now       = new Date();
 
     const bonusDate  = bonusRaw  ? new Date(bonusRaw)  : null;
     const subEndDate = subEndRaw ? new Date(subEndRaw) : null;
+
+    // ── Path 0: Founder lifetime (never expires) ─────────
+    if (lifetime || subStatus === 'lifetime') {
+      return _result(true, 'stripe', 'unlimited_paid', 'lifetime', bonusDate, null);
+    }
 
     // ── Path 1: Stripe subscription ──────────────────────
     if (plan === 'unlimited_paid') {
@@ -289,6 +296,10 @@ window.Subscription = (() => {
 
     if (serverData.subscriptionEndsAt !== undefined) {
       update[KEYS.SUB_ENDS_AT] = serverData.subscriptionEndsAt;
+    }
+
+    if (serverData.lifetimeAccess !== undefined) {
+      update[KEYS.LIFETIME] = !!serverData.lifetimeAccess;
     }
 
     if (Object.keys(update).length > 0) {

@@ -73,7 +73,7 @@ serve(async (req: Request) => {
   // ── 1. Look up user ───────────────────────────────────
   const { data: user, error: dbErr } = await supabase
     .from('referral_users')
-    .select('plan, subscription_id, subscription_status, subscription_ends_at, bonus_expires_at')
+    .select('plan, subscription_id, subscription_status, subscription_ends_at, bonus_expires_at, lifetime_access')
     .eq('install_id', installId)
     .maybeSingle()
 
@@ -84,6 +84,10 @@ serve(async (req: Request) => {
 
   if (!user) {
     return json({ error: 'User not found' }, 404)
+  }
+
+  if (user.lifetime_access === true) {
+    return json({ error: 'lifetime_no_subscription' }, 400)
   }
 
   // ── 2. Validate state ────────────────────────────────
