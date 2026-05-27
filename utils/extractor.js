@@ -170,6 +170,25 @@ class LeadExtractor {
 
 
   // ───────────────────────────────────────────────────────────
+  // 2b. FORMS — mailto: action + hidden name="email"
+  // ───────────────────────────────────────────────────────────
+  _scanForms(doc) {
+    try {
+      doc.querySelectorAll('form[action]').forEach(form => {
+        const action = (form.getAttribute('action') || '').trim();
+        if (!/^mailto:/i.test(action)) return;
+        const raw = action.replace(/^mailto:/i, '').split('?')[0].split('#')[0].trim();
+        if (raw) this._addEmail(raw, 'form-mailto');
+      });
+      doc.querySelectorAll('input[type="hidden"][name="email"], input[type="hidden"][name="Email"]').forEach(inp => {
+        const val = (inp.getAttribute('value') || '').trim();
+        if (val && val.includes('@')) this._addEmail(val, 'form-hidden-email');
+      });
+    } catch (_) {}
+  }
+
+
+  // ───────────────────────────────────────────────────────────
   // 3 + 4. OBFUSCATED TEXT (spaces / words)
   //   "ion @ company . ro"  →  plain regex with whitespace stripped
   //   "ion [at] company [dot] ro"  →  decode then regex
@@ -1212,6 +1231,7 @@ class LeadExtractor {
   // Targeted scanners for iframe / embedded snapshot docs (no recursion, no rawHtml).
   _runIframeScanners(doc) {
     this._scanMailtoLinks(doc);
+    this._scanForms(doc);
     this._scanAttributes(doc);
     this._scanMetaPhoneTags(doc);
     this._scanFragmentedPhones(doc);
@@ -2469,6 +2489,7 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _runSyncScanners(doc, rawHtml) {
     this._scanMailtoLinks(doc);
+    this._scanForms(doc);
     this._scanAttributes(doc);
     this._scanMetaPhoneTags(doc);
     this._scanFragmentedPhones(doc);

@@ -463,7 +463,7 @@ popup/
 | [x] **6.29** Zero-width strip + homoglyph basic normalize pe local part | Vitest `\u200b`, cyrillic lookalike |
 | [x] **6.30** CSS `content:` — pass computed style în `content.js` pe `.email`, `[data-email]` | Manual site cu email în ::before |
 | [x] **6.31** Click-to-reveal extins — „Email us”, „Show address”, etc. în `content.js` | Manual accordion email |
-| [ ] **6.32** Formulare — `action=mailto:` + hidden inputs `name=email` | Vitest form fixture |
+| [x] **6.32** Formulare — `action=mailto:` + hidden inputs `name=email` | Vitest form fixture |
 | [ ] **6.33** Split email DOM — span-uri adiacente `user` + `@` + `domain` | Vitest split spans |
 | [ ] **6.34** Punycode/IDN — normalizare domeniu în `_isValidEmail` | Vitest xn-- domain |
 | [ ] **6.35** Sort email priority — info/contact/office primele în card | Vitest sort order |
@@ -585,3 +585,4 @@ popup/
 | 2026-05-27 | 6 | 6.29: zero-width strip + homoglyph normalize local part — `stripZeroWidthChars`, `normalizeHomoglyphText`; Vitest 139 pass |
 | 2026-05-27 | 6 | 6.30: CSS ::before/::after content on `.email`, `[data-email]` — content.js computed style → `le-css-content` snapshot; extractor ingest; Vitest 142 pass |
 | 2026-05-27 | 6 | 6.31: click-to-reveal extins — `utils/contact-reveal.js`, aria-expanded accordions, safe anchors; Vitest 148 pass |
+| 2026-05-27 | 6 | 6.32: form emails — `_scanForms` mailto action + hidden name=email; Vitest 153 pass |

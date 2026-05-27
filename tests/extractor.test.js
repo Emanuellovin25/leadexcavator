@@ -584,6 +584,76 @@ describe('LeadExtractor — CSS content pseudo-element emails (6.30)', () => {
   });
 });
 
+describe('LeadExtractor — form emails (6.32)', () => {
+  it('extracts email from form action mailto:', () => {
+    const html = [
+      '<html><body>',
+      '<form action="mailto:contact@acme.co" method="post">',
+      '<input type="text" name="message">',
+      '<button type="submit">Send</button>',
+      '</form>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const row = ext.getResults().emails.find((e) => e.email === 'contact@acme.co');
+    expect(row).toBeDefined();
+    expect(row.source).toBe('form-mailto');
+  });
+
+  it('strips query string from mailto form action', () => {
+    const html = [
+      '<form action="mailto:sales@acme.co?subject=Hello&amp;body=Hi">',
+      '</form>',
+    ].join('');
+    const doc = new DOMParser().parseFromString('<html><body>' + html + '</body></html>', 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('sales@acme.co');
+  });
+
+  it('extracts email from hidden input name="email"', () => {
+    const html = [
+      '<html><body>',
+      '<form action="/api/contact">',
+      '<input type="hidden" name="email" value="hidden@acme.co">',
+      '</form>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const row = ext.getResults().emails.find((e) => e.email === 'hidden@acme.co');
+    expect(row).toBeDefined();
+    expect(row.source).toBe('form-hidden-email');
+  });
+
+  it('collects both mailto action and hidden email on one page', () => {
+    const html = [
+      '<html><body>',
+      '<form action="mailto:form@acme.co">',
+      '<input type="hidden" name="email" value="preset@acme.co">',
+      '</form>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const emails = ext.getResults().emails.map((e) => e.email);
+    expect(emails).toContain('form@acme.co');
+    expect(emails).toContain('preset@acme.co');
+  });
+
+  it('_scanForms ignores hidden inputs without name="email"', () => {
+    const html = '<input type="hidden" name="recipient" value="other@acme.co">';
+    const doc = new DOMParser().parseFromString('<html><body>' + html + '</body></html>', 'text/html');
+    const ext = makeExtractor();
+    ext._scanForms(doc);
+    expect(ext.getResults().emails).toHaveLength(0);
+  });
+});
+
 describe('LeadExtractor — same-origin iframe scan (6.27)', () => {
   it('extracts tel and mailto from le-iframe embedded snapshot', () => {
     const parent = '<html><body><p>Main page only</p></body></html>';
