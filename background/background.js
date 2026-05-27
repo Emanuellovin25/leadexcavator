@@ -195,13 +195,41 @@ chrome.action.onClicked.addListener((tab) => {
 
 // ─── Tab Navigation Detection → notify side panel ────────
 
+const _NON_INJECTABLE_PREFIXES = ['chrome://', 'chrome-extension://', 'edge://', 'about:', 'devtools://'];
+
+function _isInjectableUrl(url) {
+  if (!url) return false;
+  return !_NON_INJECTABLE_PREFIXES.some(p => url.startsWith(p));
+}
+
+/**
+ * Ensures content/content.js is ready before the user scans.
+ * PING first to avoid double-injection when manifest content_scripts already ran.
+ */
+async function _preinjectContentScript(tabId) {
+  if (!tabId) return;
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: 'PING' });
+    return;
+  } catch (_) {
+    // Not injected yet (extension reload, SPA, or race before document_idle)
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['content/content.js'],
+    });
+  } catch (_) {
+    // Restricted page — ignore
+  }
+}
+
 /**
  * Sends a PAGE_CHANGED message to the side panel.
  * Silently ignores errors when the panel is closed.
  */
 function notifyPageChanged(url, title) {
-  // Skip chrome:// and extension pages
-  if (!url || url.startsWith('chrome://') || url.startsWith('chrome-extension://')) return;
+  if (!_isInjectableUrl(url)) return;
 
   chrome.runtime.sendMessage({
     type:  'PAGE_CHANGED',
@@ -212,10 +240,17 @@ function notifyPageChanged(url, title) {
   });
 }
 
+function _onActiveTabReady(tabId, url, title) {
+  if (_isInjectableUrl(url)) {
+    _preinjectContentScript(tabId).catch(() => {});
+  }
+  notifyPageChanged(url, title);
+}
+
 // Page finishes loading in the active tab
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete' && tab.active && tab.url) {
-    notifyPageChanged(tab.url, tab.title);
+    _onActiveTabReady(tabId, tab.url, tab.title);
   }
 });
 
@@ -223,7 +258,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   chrome.tabs.get(tabId, (tab) => {
     if (chrome.runtime.lastError) return;
-    if (tab.url) notifyPageChanged(tab.url, tab.title);
+    if (tab.url) _onActiveTabReady(tabId, tab.url, tab.title);
   });
 });
 
@@ -231,7 +266,8 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
   chrome.tabs.query({ active: true, windowId }, (tabs) => {
-    if (tabs[0]?.url) notifyPageChanged(tabs[0].url, tabs[0].title);
+    const tab = tabs[0];
+    if (tab?.url) _onActiveTabReady(tab.id, tab.url, tab.title);
   });
 });
 

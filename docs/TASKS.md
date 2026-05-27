@@ -430,7 +430,7 @@ popup/
 | [x] **6.6** Early exit — oprește crawl când ≥1 email + ≥1 telefon de pe pagini scor ≥8 | Vitest helper early-exit; manual site mic termină în <10 pagini |
 | [x] **6.7** Reduce hardcoded paths — doar linkuri DOM + max 5 fallback-uri (`/contact`, `/contact-us`, `/about`, `/team`, `/locations`) | `npm test`; manual: mai puține 404 în network tab |
 | [x] **6.8** Cache discovery per hostname — `chrome.storage.session` `le_discovery_*`, TTL 30 min | Manual: al doilea scan același site skip sitemap fetch |
-| [ ] **6.9** Pre-inject `content.js` la `PAGE_CHANGED` (tab activ) | Manual: primul scan după navigare fără delay inject |
+| [x] **6.9** Pre-inject `content.js` la `PAGE_CHANGED` (tab activ) | Manual: primul scan după navigare fără delay inject |
 | [ ] **6.10** Moduri scan + Config — `SCAN_MODE` (`current` / `smart` / `full`), cap pagini per mod + plan în `utils/config.js`; UI selector scan screen | Manual: mod „Pagina curentă” fără multi-page; Free cap smart |
 | [ ] **6.11** Update incremental cards după fiecare batch multi-page (ca bulk CSV) | Manual: card se îmbogățește live pe site cu contact pe /about |
 | [ ] **6.12** Dedup fetch URLs — `Set` global per sesiune scan | Manual/log: același URL fetch o singură dată |
@@ -563,3 +563,4 @@ popup/
 | 2026-05-27 | 6 | 6.5: skip PROBE_PATHS by category when contact/about known in nav/sitemap/relevantPages; Vitest `scan-discovery.test.js` |
 | 2026-05-27 | 6 | 6.7: reduce hardcoded paths — DOM links + 5 fallback probes; Vitest 70 pass |
 | 2026-05-27 | 6 | 6.8: discovery cache per hostname — `chrome.storage.session` `le_discovery_*`, TTL 30 min; Vitest cache tests |
+| 2026-05-27 | 6 | 6.9: pre-inject `content.js` on active tab navigation — PING then `executeScript` in `background.js`; 73 Vitest pass |
