@@ -183,7 +183,7 @@ function initEmailVerification(premiumStatus) {
   }
 
   if (!isPremium) {
-    if (labelEl) labelEl.textContent = 'ZeroBounce not included — upgrade to PRO for 250 credits / 30 days';
+    if (labelEl) labelEl.textContent = 'ZeroBounce not included — PRO builds a verified lead pipeline (250 credits / 30 days)';
     if (fillEl)  { fillEl.style.width = '0%'; fillEl.className = 'usage-bar-fill fill-safe'; }
     if (resetEl) resetEl.textContent = 'Basic email check (format + domain) is free from scan results';
     if (usageBlock) usageBlock.style.display = '';
@@ -365,14 +365,14 @@ function initUsage(usageData, premiumStatus) {
   const pct      = Math.min(100, limit > 0 ? Math.round((count / limit) * 100) : 0);
 
   if (isPremium) {
-    labelEl.textContent  = 'Unlimited extractions — Unlimited plan';
-    badgeEl.textContent  = 'UNLIMITED';
+    labelEl.textContent  = 'Build a lead pipeline — unlimited extractions on PRO';
+    badgeEl.textContent  = 'PRO';
     badgeEl.classList.add('badge-pro');
     fillEl.style.width   = '100%';
     fillEl.className     = 'usage-bar-fill fill-safe';
     noteEl.textContent   = 'No monthly limit on your plan';
   } else {
-    labelEl.textContent  = `${count} / ${limit} free extraction${limit !== 1 ? 's' : ''} used this month`;
+    labelEl.textContent  = `${count} / ${limit} scans used — find your first leads`;
     fillEl.style.width   = `${pct}%`;
     fillEl.className     = 'usage-bar-fill ' + (pct < 60 ? 'fill-safe' : pct < 85 ? 'fill-warn' : 'fill-danger');
     noteEl.textContent   = nextResetLabel();
@@ -612,7 +612,7 @@ function _updateFounderProgressBar() {
     el.classList.toggle('is-urgent', urgent);
   });
   document.querySelectorAll('.js-founder-compare').forEach(el => {
-    el.textContent = `Founder ${cfg.EARLY_ADOPTER_MONTHLY_PRICE_LABEL || '$9.99/mo'} — PRO ${cfg.PRO_MONTHLY_PRICE_LABEL || '$19.99/mo'} after ${cap} founders`;
+    el.textContent = window.Config.COPY_FOUNDER_TAGLINE || window.Config.COPY_FOUNDER_COMPARE;
   });
 }
 
@@ -685,7 +685,7 @@ function _pricingDisplay() {
     return {
       amount: '$' + cfg.EARLY_ADOPTER_MONTHLY_PRICE.toFixed(2),
       period: '/mo',
-      savings: 'Then PRO becomes ' + cfg.PRO_MONTHLY_PRICE_LABEL + ' after 250 founders',
+      savings: window.Config.COPY_FOUNDER_TAGLINE || ('Then PRO becomes ' + cfg.PRO_MONTHLY_PRICE_LABEL + ' after 250 founders'),
       cta: 'Upgrade — Founder ' + cfg.EARLY_ADOPTER_MONTHLY_PRICE_LABEL,
       note: 'Locked founder rate · Cancel anytime',
     };

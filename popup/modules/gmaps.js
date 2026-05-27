@@ -689,6 +689,25 @@ function applyGmapsLimitLockout(lock) {
     }
   }
 
+  /** Merge incoming Maps fields into stored result + refresh card if already rendered. */
+  function _gmapsMergeIntoExisting(existing, b) {
+    let changed = false;
+    if (b.phone && !existing.phone) {
+      existing.phone = b.phone;
+      changed = true;
+      _gmapsUpdateCardPhones(existing, [b.phone]);
+    }
+    if (b.website && !existing.website) { existing.website = b.website; changed = true; }
+    if (b.email   && !existing.email)   { existing.email   = b.email;   changed = true; }
+    if (b.address && !existing.address) { existing.address = b.address; changed = true; }
+    if (b.socialLinks?.length && !existing.socialLinks?.length) {
+      existing.socialLinks = b.socialLinks;
+      changed = true;
+      _gmapsUpdateCardSocials(existing, b.socialLinks);
+    }
+    if (changed) _gmapsUpsertRow(existing, 'done');
+  }
+
   // ── Deduplicate results by name/phone/website ─────────────
   function _dedupeGmapsResults(results) {
     // Dedupe only by _idx — each Maps place is a unique business even if they share a website.
@@ -713,16 +732,6 @@ function applyGmapsLimitLockout(lock) {
 
     const unique = _dedupeGmapsResults(_gmapsResults);
     unique.forEach(business => {
-      // Filter duplicate phones
-      if (business.phone) {
-        const normPhone = business.phone.replace(/\s+/g, '');
-        if (_gmapsSeenPhones.has(normPhone)) {
-          business = Object.assign({}, business, { phone: '' });
-        } else {
-          _gmapsSeenPhones.add(normPhone);
-        }
-      }
-
       // Filter duplicate emails — look up by _idx first, fall back to name
       const rawEmails = (business._idx !== undefined ? emailsMap.get(business._idx) : null) || emailsMap.get(business.name || '') || [];
       // Fall back to email scraped directly from the Maps place page (Phase 2) if website scan found nothing
@@ -1067,12 +1076,7 @@ function applyGmapsLimitLockout(lock) {
         b._idx = msg.index;
         const existing = _gmapsResults.find(r => r._idx === msg.index);
         if (existing) {
-          if (b.phone   && !existing.phone)                           existing.phone       = b.phone;
-          if (b.website && !existing.website)                         existing.website     = b.website;
-          if (b.email   && !existing.email)                           existing.email       = b.email;
-          if (b.address && !existing.address)                         existing.address     = b.address;
-          if (b.socialLinks?.length && !existing.socialLinks?.length) existing.socialLinks = b.socialLinks;
-          _gmapsUpsertRow(existing, 'done');
+          _gmapsMergeIntoExisting(existing, b);
         } else {
           _consumeGmapsBusinessQuota((allowed, atLimit) => {
             if (!allowed) {
@@ -1094,15 +1098,7 @@ function applyGmapsLimitLockout(lock) {
       const b = msg.business;
       if (b) {
         const existing = _gmapsResults.find(r => r._idx === msg.index);
-        if (existing) {
-          if (b.phone   && !existing.phone)                           existing.phone       = b.phone;
-          if (b.website && !existing.website)                         existing.website     = b.website;
-          if (b.email   && !existing.email)                           existing.email       = b.email;
-          if (b.address && !existing.address)                         existing.address     = b.address;
-          if (b.socialLinks?.length && !existing.socialLinks?.length) existing.socialLinks = b.socialLinks;
-          // Re-render the row with merged data
-          _gmapsUpsertRow(existing, 'done');
-        }
+        if (existing) _gmapsMergeIntoExisting(existing, b);
       }
       return;
     }

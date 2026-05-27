@@ -1108,56 +1108,6 @@
   <span id="toast-msg">Copied!</span>
 </div>
 
-<script src="../utils/config.js"></script>
-<script src="../utils/storage.js"></script>
-<script src="../utils/extractor.js"></script>
-<script src="../utils/verifier.js"></script>
-<script src="../utils/basic-email-check.js"></script>
-<script src="../utils/exporter.js"></script>
-<script src="../utils/deduplicator.js"></script>
-<script src="../utils/subscription.js"></script>
-<script src="../utils/referral.js"></script>
-
-<!-- ── Website Detectors (load before engine) ────────────────── -->
-<script src="../utils/detectors/seo/missingMetaDetector.js"></script>
-<script src="../utils/detectors/ux/mobileResponsiveDetector.js"></script>
-<script src="../utils/detectors/conversion/ctaDetector.js"></script>
-<script src="../utils/detectors/trust/httpsDetector.js"></script>
-<script src="../utils/detectors/performance/heavyPageDetector.js"></script>
-<script src="../utils/detectors/social/socialPresenceDetector.js"></script>
-<script src="../utils/detectors/technical/schemaMarkupDetector.js"></script>
-<script src="../utils/detectors/technical/techStackDetector.js"></script>
-<script src="../utils/detectors/detectorEngine.js"></script>
-
-<!-- ── Outreach Opportunity Scorer ───────────────────────────── -->
-<script src="../utils/outreach/scoring/opportunityScorer.js"></script>
-
-<!-- ── Outreach Template Engine (load before popup.js) ────────── -->
-<script src="../utils/outreach/config/outreachConfig.js"></script>
-<script src="../utils/outreach/config/issueCategories.js"></script>
-<script src="../utils/outreach/config/issueDefinitions.js"></script>
-<script src="../utils/outreach/config/issueContextTemplates.js"></script>
-<script src="../utils/outreach/config/issueMergeGroups.js"></script>
-<script src="../utils/outreach/tones/toneConfig.js"></script>
-<script src="../utils/outreach/templates/intros.js"></script>
-<script src="../utils/outreach/templates/compliments.js"></script>
-<script src="../utils/outreach/templates/observations.js"></script>
-<script src="../utils/outreach/templates/problems.js"></script>
-<script src="../utils/outreach/templates/transitions.js"></script>
-<script src="../utils/outreach/templates/ctas.js"></script>
-<script src="../utils/outreach/generators/randomizer.js"></script>
-<script src="../utils/outreach/generators/randomizerEngine.js"></script>
-<script src="../utils/outreach/generators/imperfectionEngine.js"></script>
-<script src="../utils/outreach/generators/anticlicheScorer.js"></script>
-<script src="../utils/outreach/generators/subjectLineEngine.js"></script>
-<script src="../utils/outreach/compliments/complimentSignals.js"></script>
-<script src="../utils/outreach/compliments/complimentMappings.js"></script>
-<script src="../utils/outreach/compliments/complimentCompatibility.js"></script>
-<script src="../utils/outreach/compliments/complimentBuilder.js"></script>
-<script src="../utils/outreach/generators/templateEngine.js"></script>
-<script src="../utils/outreach/builders/contextualMessageBuilder.js"></script>
-<script src="../utils/outreach/builders/outreachBuilder.js"></script>
-
 <!-- ─── Recent Scan Detail Modal ─── -->
 <div class="modal-overlay" id="recent-detail-modal">
   <div class="modal-card recent-detail-card">
@@ -1279,17 +1229,72 @@
   </button>
 </nav>
 
+<!-- ═══════════════════════════════════════════════════════════
+     SCRIPTS — all at end of <body> (DOM ready before modules run)
+     Order: utils → detectors → outreach engine → popup/modules → orchestrator
+═══════════════════════════════════════════════════════════ -->
+
+<!-- Utils (window.Config, LeadExtractor, Verifier, Exporter, Subscription, …) -->
+<script src="../utils/config.js"></script>
+<script src="../utils/storage.js"></script>
+<script src="../utils/extractor.js"></script>
+<script src="../utils/verifier.js"></script>
+<script src="../utils/basic-email-check.js"></script>
+<script src="../utils/exporter.js"></script>
+<script src="../utils/deduplicator.js"></script>
+<script src="../utils/subscription.js"></script>
+<script src="../utils/referral.js"></script>
+
+<!-- Website detectors (before detectorEngine) -->
+<script src="../utils/detectors/seo/missingMetaDetector.js"></script>
+<script src="../utils/detectors/ux/mobileResponsiveDetector.js"></script>
+<script src="../utils/detectors/conversion/ctaDetector.js"></script>
+<script src="../utils/detectors/trust/httpsDetector.js"></script>
+<script src="../utils/detectors/performance/heavyPageDetector.js"></script>
+<script src="../utils/detectors/social/socialPresenceDetector.js"></script>
+<script src="../utils/detectors/technical/schemaMarkupDetector.js"></script>
+<script src="../utils/detectors/technical/techStackDetector.js"></script>
+<script src="../utils/detectors/detectorEngine.js"></script>
+
+<!-- Outreach scoring + template engine -->
+<script src="../utils/outreach/scoring/opportunityScorer.js"></script>
+<script src="../utils/outreach/config/outreachConfig.js"></script>
+<script src="../utils/outreach/config/issueCategories.js"></script>
+<script src="../utils/outreach/config/issueDefinitions.js"></script>
+<script src="../utils/outreach/config/issueContextTemplates.js"></script>
+<script src="../utils/outreach/config/issueMergeGroups.js"></script>
+<script src="../utils/outreach/tones/toneConfig.js"></script>
+<script src="../utils/outreach/templates/intros.js"></script>
+<script src="../utils/outreach/templates/compliments.js"></script>
+<script src="../utils/outreach/templates/observations.js"></script>
+<script src="../utils/outreach/templates/problems.js"></script>
+<script src="../utils/outreach/templates/transitions.js"></script>
+<script src="../utils/outreach/templates/ctas.js"></script>
+<script src="../utils/outreach/generators/randomizer.js"></script>
+<script src="../utils/outreach/generators/randomizerEngine.js"></script>
+<script src="../utils/outreach/generators/imperfectionEngine.js"></script>
+<script src="../utils/outreach/generators/anticlicheScorer.js"></script>
+<script src="../utils/outreach/generators/subjectLineEngine.js"></script>
+<script src="../utils/outreach/compliments/complimentSignals.js"></script>
+<script src="../utils/outreach/compliments/complimentMappings.js"></script>
+<script src="../utils/outreach/compliments/complimentCompatibility.js"></script>
+<script src="../utils/outreach/compliments/complimentBuilder.js"></script>
+<script src="../utils/outreach/generators/templateEngine.js"></script>
+<script src="../utils/outreach/builders/contextualMessageBuilder.js"></script>
+<script src="../utils/outreach/builders/outreachBuilder.js"></script>
+
+<!-- Side panel modules (window.*) — load before popup.js -->
 <script src="modules/core.js"></script>
 <script src="modules/onboarding.js"></script>
 <script src="modules/lead-meta.js"></script>
 <script src="modules/recent-activity.js"></script>
+<script src="modules/history-bridge.js"></script>
 <script src="modules/export-ui.js"></script>
 <script src="modules/stats.js"></script>
-<script src="modules/gmaps.js"></script>
-<script src="modules/csv-bulk.js"></script>
 <script src="modules/scan.js"></script>
+<script src="modules/csv-bulk.js"></script>
+<script src="modules/gmaps.js"></script>
 <script src="modules/outreach-ui.js"></script>
-<script src="modules/history-bridge.js"></script>
 <script src="modules/account.js"></script>
 <script src="popup.js"></script>
 </body>

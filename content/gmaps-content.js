@@ -199,6 +199,55 @@ window._leGmapsLoaded = true;
   }
 
   /**
+   * Extract phone from a Maps search-result listing row (sidebar feed).
+   * Phones are often plain text, not tel: links.
+   */
+  function _phoneFromListingNode(startNode, feed) {
+    if (!startNode) return '';
+    let node = startNode;
+    for (let depth = 0; depth < 10 && node && node !== feed; depth++) {
+      const tel = node.querySelector('a[href^="tel:"]');
+      if (tel) {
+        const p = _cleanPhone(tel.getAttribute('href').replace(/^tel:/i, ''));
+        if (p) return p;
+      }
+      for (const el of node.querySelectorAll('[data-item-id^="phone:"], [data-item-id^="tel:"]')) {
+        const id = el.getAttribute('data-item-id') || '';
+        const fromId = _cleanPhone(id.replace(/^(?:phone|tel):/i, ''));
+        if (fromId) return fromId;
+        const fromLabel = _extractPhoneFromText(el.getAttribute('aria-label') || '');
+        if (fromLabel) return fromLabel;
+      }
+      for (const el of node.querySelectorAll('[aria-label]')) {
+        const label = (el.getAttribute('aria-label') || '').trim();
+        if (/^(?:Phone|Tel|Telefon|Telephone|Fax|Call|Apel)\s*:/i.test(label)) {
+          const p = _extractPhoneFromText(label.replace(/^[^:]+:\s*/i, '')) ||
+            _cleanPhone(label.replace(/^[^:]+:\s*/i, ''));
+          if (p) return p;
+        }
+      }
+      for (const btn of node.querySelectorAll('button[aria-label], [data-tooltip]')) {
+        const p = _extractPhoneFromText(btn.getAttribute('aria-label') || '') ||
+          _extractPhoneFromText(btn.getAttribute('data-tooltip') || '');
+        if (p) return p;
+      }
+      node = node.parentElement;
+    }
+
+    const article = startNode.closest?.('div.Nv2PK, [role="article"]') || startNode.parentElement;
+    if (article) {
+      for (const el of article.querySelectorAll('span, div, button')) {
+        const t = (el.textContent || '').trim();
+        if (t.length < 8 || t.length > 28) continue;
+        if (!/\d/.test(t)) continue;
+        const p = _extractPhoneFromText(t);
+        if (p && _digitCount(p) >= 9) return p;
+      }
+    }
+    return '';
+  }
+
+  /**
    * Extract a phone from URL query parameters
    * e.g. ?phone=+40752667733  ?tel=0752667733
    */
@@ -440,26 +489,21 @@ window._leGmapsLoaded = true;
       }
       if (!name || name.length < 2 || SKIP_NAMES.test(name)) continue;
 
-      // Phone: look in the nearest container (li or parent chain up to 5 levels)
-      let phone = '';
-      let node = a.parentElement;
-      for (let i = 0; i < 5 && node && node !== feed; i++) {
-        const tel = node.querySelector('a[href^="tel:"]');
-        if (tel) { phone = _cleanPhone(tel.getAttribute('href').replace('tel:', '')); break; }
-        node = node.parentElement;
-      }
+      // Phone: sidebar listing (tel: link, aria-label, or visible number text)
+      const listingRoot = a.closest('div.Nv2PK, [role="article"]') || a.parentElement;
+      let phone = _phoneFromListingNode(listingRoot, feed);
 
       // Website: attempt from authority link in nearby container
       let website = '';
-      node = a.parentElement;
-      for (let i = 0; i < 5 && node && node !== feed; i++) {
-        const web = node.querySelector('a[data-item-id="authority"]') ||
-                    node.querySelector('a[aria-label*="website" i]');
+      let webNode = listingRoot;
+      for (let i = 0; i < 8 && webNode && webNode !== feed; i++) {
+        const web = webNode.querySelector('a[data-item-id="authority"]') ||
+                    webNode.querySelector('a[aria-label*="website" i]');
         if (web) {
           const raw = _cleanGoogleUrl(web.href || '');
           if (raw && !_isGoogleUrl(raw)) { website = raw; break; }
         }
-        node = node.parentElement;
+        webNode = webNode.parentElement;
       }
 
       results.push({ href: a.href, name, phone, website });

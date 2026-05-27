@@ -847,6 +847,14 @@ a      { color: inherit; }
 .pro-hero-badge.is-hidden {
   display: none;
 }
+.pro-hero-tagline {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary, #8b949e);
+  letter-spacing: 0.01em;
+}
 .pro-hero-price {
   text-align: center;
   line-height: 1;

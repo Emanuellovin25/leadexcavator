@@ -123,6 +123,37 @@ window.Config = Object.freeze({
   /** Default upgrade label — PRO monthly (early-adopter UI uses EARLY_ADOPTER_*). */
   get PLAN_PRICE() { return this.PRO_MONTHLY_PRICE_LABEL; },
 
+  // ─── Product copy — Free vs PRO positioning ─────────────
+  COPY_FREE_TAGLINE:    'Find your first leads',
+  COPY_PRO_TAGLINE:     'Build a lead pipeline',
+  COPY_FOUNDER_TAGLINE: 'Lock in founder pricing before PRO becomes $19.99/mo',
+
+  /** Scan limit overlay — value first, then pipeline unlock. */
+  get COPY_LIMIT_SCAN_DESC() {
+    return `You've used all ${this.FREE_SCAN_MONTH_LIMIT} Free scans this month — full-site crawl was included on every one. Upgrade to PRO to build a lead pipeline with unlimited scans.`;
+  },
+  /** Google Maps limit overlay. */
+  get COPY_LIMIT_GMAPS_DESC() {
+    return `You've saved ${this.FREE_GMAPS_MONTH_LIMIT} businesses this month — a solid start finding your first leads. PRO unlocks unlimited Maps extraction to build your full pipeline.`;
+  },
+  /** Bulk CSV limit overlay. */
+  get COPY_LIMIT_BULK_DESC() {
+    return `You've processed ${this.FREE_BULK_MONTH_LIMIT} bulk URLs this month — page crawl was included on each. Upgrade to PRO to build a lead pipeline with unlimited CSV extraction.`;
+  },
+  /** Outreach limit overlay. */
+  get COPY_LIMIT_OUTREACH_DESC() {
+    return `You've used all ${this.FREE_OUTREACH_MONTH_LIMIT} outreach generations this month. Upgrade to PRO to build a lead pipeline with unlimited message generation.`;
+  },
+  /** Free CSV export modal line. */
+  get COPY_EXPORT_CSV_FREE() {
+    return `Export up to ${this.FREE_CSV_EXPORT_LIMIT} rows — sample your first leads. PRO unlocks full CSV export for your pipeline.`;
+  },
+  COPY_EXPORT_SHEETS_FREE: 'Preview only — PRO unlocks real Google Sheets export for your pipeline',
+  /** Founder FOMO compare line (settings progress bar). */
+  get COPY_FOUNDER_COMPARE() {
+    return `Founder ${this.EARLY_ADOPTER_MONTHLY_PRICE_LABEL} — PRO ${this.PRO_MONTHLY_PRICE_LABEL} after ${this.EARLY_ADOPTER_PAID_USER_CAP} founders`;
+  },
+
   // ─── Runtime check: is the extension configured? ──────
   get isConfigured() {
     return (

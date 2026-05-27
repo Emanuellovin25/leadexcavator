@@ -20,7 +20,7 @@ Plan de îmbunătățire în faze independente.
 | 1 | Quick wins (curățenie) | ✅ done |
 | 2 | Tooling (lint/format) | ✅ done |
 | 2.5 | Productizare Free vs Unlimited | ✅ done |
-| 3 | Split popup.js | 🔄 in progress |
+| 3 | Split popup.js | ✅ done |
 | 4 | Teste + bundler (opțional) | ⬜ pending |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
@@ -343,8 +343,8 @@ popup/
 - [x] **3.6** Extrage `outreach-ui.js` (issue picker, message generator UI)
 - [x] **3.7** Extrage `history-bridge.js` + `account.js` (plan badge, referral, ZB widget)
 - [x] **3.8** Slim `popup.js` — doar init, nav, message listeners, wiring
-- [ ] **3.9** Actualizează `popup.html` script order; smoke test complet
-- [ ] **3.10** Marchează Faza 3 ✅
+- [x] **3.9** Actualizează `popup.html` script order; smoke test complet
+- [x] **3.10** Marchează Faza 3 ✅
 
 ### Reguli stricte Faza 3
 
@@ -408,3 +408,5 @@ popup/
 | 2026-05-27 | 3 | 3.6: extracted `popup/modules/outreach-ui.js` — issue picker, message generator UI, outreach quota |
 | 2026-05-27 | 3 | 3.7: extracted `history-bridge.js` + `account.js` — history screen, plan badge, referral, ZB widget |
 | 2026-05-27 | 3 | 3.8: slim `popup.js` (~246 lines) — `core`, `onboarding`, `lead-meta`, `recent-activity` modules |
+| 2026-05-27 | 3 | 3.9: `popup.html` — all scripts at end of body; module order (history-bridge before features); automated smoke → `docs/PHASE3_SMOKE_TEST.md` |
+| 2026-05-27 | 3 | 3.10: Faza 3 ✅ — lint 0 errors, syntax check 12 modules + popup.js, 57/57 script refs |

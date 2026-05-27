@@ -479,13 +479,13 @@ function _renderRetentionBanner() {
 
   const freeDays = window.Config?.HISTORY_FREE_DAYS ?? 14;
   const hidden   = Math.max(0, _storedSessionCount - _allSessions.length);
-  let html = `Showing the last <strong>${freeDays} days</strong> of scans stored on this device. History is not synced to the cloud.`;
+  let html = `Showing the last <strong>${freeDays} days</strong> on Free — enough to find your first leads. History stays on this device only (no cloud sync).`;
 
   if (hidden > 0) {
-    html += ` <span class="hist-retention-hidden">${hidden} older session${hidden !== 1 ? 's' : ''} hidden on Free.</span>`;
+    html += ` <span class="hist-retention-hidden">${hidden} older session${hidden !== 1 ? 's' : ''} stored locally but hidden on Free.</span>`;
   }
 
-  html += ` <button type="button" class="hist-retention-upgrade" id="hist-retention-upgrade">Upgrade for unlimited local history</button>`;
+  html += ` <button type="button" class="hist-retention-upgrade" id="hist-retention-upgrade">PRO keeps your full pipeline history</button>`;
   banner.innerHTML = html;
   banner.classList.add('visible');
 
@@ -523,7 +523,7 @@ function renderList(query) {
     if (titleEl && descEl && !_historyIsPremium && _storedSessionCount > 0) {
       const freeDays = window.Config?.HISTORY_FREE_DAYS ?? 14;
       titleEl.textContent = 'No recent history';
-      descEl.textContent = `You have ${_storedSessionCount} older session${_storedSessionCount !== 1 ? 's' : ''} outside the Free plan’s last ${freeDays} days. Upgrade to view unlimited local history.`;
+      descEl.textContent = `You have ${_storedSessionCount} older session${_storedSessionCount !== 1 ? 's' : ''} outside Free’s last ${freeDays} days. PRO keeps your full pipeline history locally.`;
     } else if (titleEl && descEl) {
       titleEl.textContent = 'No history yet';
       descEl.textContent = 'Your past scans will appear here once you start extracting contacts.';
@@ -1479,7 +1479,8 @@ function bindDetailEvents() {
 ═══════════════════════════════════════════════════════════ */
 
 function _refreshHistoryExportModalUI() {
-  const limit = window.Config?.FREE_CSV_EXPORT_LIMIT ?? 25;
+  const cfg = window.Config || {};
+  const limit = cfg.FREE_CSV_EXPORT_LIMIT ?? 25;
   const csvDesc = document.querySelector('#btn-dl-csv .modal-opt-desc');
   const sheetsDesc = document.querySelector('#btn-dl-sheets .modal-opt-desc');
   const sheetsBtn = document.getElementById('btn-dl-sheets');
@@ -1487,12 +1488,12 @@ function _refreshHistoryExportModalUI() {
   if (csvDesc) {
     csvDesc.textContent = _historyIsPremium
       ? 'Save a file to your computer'
-      : `Save up to ${limit} rows per export (Free plan)`;
+      : (cfg.COPY_EXPORT_CSV_FREE || `Export up to ${limit} rows — sample your first leads`);
   }
   if (sheetsDesc) {
     sheetsDesc.textContent = _historyIsPremium
       ? 'Append to existing or create new'
-      : 'Preview only — upgrade to export for real';
+      : (cfg.COPY_EXPORT_SHEETS_FREE || 'Preview only — PRO unlocks real Google Sheets export');
   }
   if (sheetsBtn) sheetsBtn.classList.toggle('modal-opt-locked', !_historyIsPremium);
 }
@@ -1504,7 +1505,7 @@ function openDownloadModal() {
   const limit = window.Config?.FREE_CSV_EXPORT_LIMIT ?? 25;
   let note = `${count.toLocaleString()} contact${count !== 1 ? 's' : ''} ready to export`;
   if (!_historyIsPremium && count > limit) {
-    note += ` · Free CSV exports first ${limit} rows`;
+    note += ` · Free exports first ${limit} rows — PRO unlocks your full pipeline`;
   }
   document.getElementById('modal-count-note').textContent = note;
   _refreshHistoryExportModalUI();
@@ -1563,7 +1564,7 @@ function bindModalEvents() {
       );
       if (capped.capped) {
         showToast(
-          `Exported ${capped.exported} of ${capped.total} rows — upgrade for full export`,
+          `Exported ${capped.exported} of ${capped.total} rows — PRO unlocks full export for your pipeline`,
           true
         );
       } else {
@@ -1589,7 +1590,7 @@ function bindModalEvents() {
           },
         });
       } else {
-        showToast('Google Sheets export requires PRO — upgrade to unlock', true);
+        showToast('Google Sheets export requires PRO — build your lead pipeline', true);
       }
       return;
     }

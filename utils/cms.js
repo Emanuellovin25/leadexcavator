@@ -44,10 +44,10 @@ window.CMS = (() => {
     'onboarding.email_prompt':     'Enter your email to sync your plan across devices',
     'onboarding.free_limit_notice':'You can extract up to 10 leads per month on the Free plan.',
 
-    'banner.limit_reached':        'Monthly limit reached. Upgrade to Unlimited for endless leads.',
-    'banner.upgrade_prompt':       "You're on the Free plan. Upgrade for unlimited extractions, CSV export, and email verification.",
-    'banner.trial_expiring':       'Your free access expires in {days} days. Upgrade to keep going.',
-    'banner.csv_limit':            'CSV upload limit reached. Upgrade to upload unlimited files.',
+    'banner.limit_reached':        'Free limit reached — PRO builds your lead pipeline.',
+    'banner.upgrade_prompt':       'Free helps you find your first leads. PRO unlocks unlimited scans, export, and verification.',
+    'banner.trial_expiring':       'Your free access expires in {days} days. Upgrade to keep building your pipeline.',
+    'banner.csv_limit':            'Free bulk limit reached. PRO unlocks unlimited CSV extraction for your pipeline.',
 
     'features.extraction':         'Extract emails, phones, websites, addresses, ratings, and more from any Google Maps search.',
     'features.csv_export':         'Export all your leads to CSV with one click. Compatible with Excel, Google Sheets, and any CRM.',
