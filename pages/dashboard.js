@@ -81,20 +81,18 @@ async function loadAndRender() {
   ]);
 
   // Plan badge — Subscription.computeAccess (Stripe + referral + grace)
-  const isPremium = window.Subscription.isUnlimited(
-    window.Subscription.computeAccess(data)
-  );
+  const { hasAccess } = window.Subscription.computeAccess(data);
+  const isPremium = window.Subscription.isUnlimited({ hasAccess });
   const badge = document.getElementById('plan-badge');
   if (badge) {
     badge.textContent = isPremium ? 'Pro' : 'Free';
     badge.className   = `dash-plan-badge ${isPremium ? 'badge-paid' : 'badge-free'}`;
   }
 
-  // Sessions — apply plan retention, then optional period filter
+  // Sessions — apply plan retention (read-side), then optional period filter
   const hist        = data.le_history || { sessions: [] };
   const allSessions = Array.isArray(hist.sessions) ? hist.sessions : [];
-  const maxDays     = window.Subscription.getHistoryRetentionDays(isPremium);
-  const retained    = window.Subscription.filterSessionsByRetention(allSessions, maxDays);
+  const { visible: retained } = window.HistoryStats.resolveVisibleSessions(allSessions, hasAccess);
 
   const cutoff  = periodDays > 0 ? Date.now() - periodDays * 86400000 : 0;
   const sessions = cutoff
@@ -121,59 +119,27 @@ async function loadAndRender() {
 
 // ─── Aggregate sessions → stats ───────────────────────────
 function aggregate(sessions) {
+  if (window.HistoryStats?.aggregateSessions) {
+    return window.HistoryStats.aggregateSessions(sessions, { phoneMode: 'all' });
+  }
   let totalLeads = 0, emails = 0, phones = 0, scans = 0, emptyScans = 0;
   const verif  = { valid: 0, invalid: 0, bounce: 0, unverified: 0, basic_valid: 0, basic_invalid: 0, unknown: 0 };
   const domains = {};
-
   for (const s of sessions) {
     scans++;
     const contacts = Array.isArray(s.contacts) ? s.contacts : [];
     totalLeads += contacts.length;
-
     if (contacts.length === 0) emptyScans++;
-
     for (const c of contacts) {
       if (c.email) emails++;
-      if (c.phone && !c.email) phones++;
-
-      // Verification
+      if (c.phone) phones++;
       const vs = (c.verificationStatus || 'unverified').toLowerCase();
       if (vs in verif) verif[vs]++;
       else verif.unverified++;
     }
-
-    // Session-level stats (fallback if contacts list is incomplete)
-    if (s.stats) {
-      const st = s.stats;
-      // Only use session stats if contacts array seems sparse.
-      // st.total includes both emails and phones — use st.emails if available,
-      // otherwise leave emails unchanged to avoid double-counting phones.
-      if (contacts.length === 0 && st.total > 0) {
-        totalLeads += st.total;
-        emails     += st.emails ?? 0; // only count emails, not phones
-        verif.valid          += st.valid          || 0;
-        verif.invalid        += st.invalid        || 0;
-        verif.bounce         += st.bounce         || 0;
-        verif.unverified     += st.unverified     || 0;
-        verif.basic_valid    += st.basic_valid    || 0;
-        verif.basic_invalid  += st.basic_invalid  || 0;
-        verif.unknown        += st.unknown        || 0;
-      }
-    }
-
-    // Domain aggregation
-    const domain = s.name || extractDomain(s.contacts?.[0]?.sourceUrl || '');
-    if (domain && domain !== 'Unknown') {
-      if (!domains[domain]) domains[domain] = 0;
-      domains[domain] += contacts.length || (s.stats?.total || 0);
-    }
   }
-
   const successRate = scans > 0 ? Math.round(((scans - emptyScans) / scans) * 100) : 0;
-  const avgPerScan  = (scans - emptyScans) > 0
-    ? (totalLeads / (scans - emptyScans)).toFixed(1)
-    : '—';
-
+  const avgPerScan  = (scans - emptyScans) > 0 ? (totalLeads / (scans - emptyScans)).toFixed(1) : '—';
   return { totalLeads, emails, phones, scans, emptyScans, successRate, avgPerScan, verif, domains };
 }
 

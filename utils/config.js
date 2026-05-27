@@ -38,6 +38,8 @@ window.Config = Object.freeze({
   FREE_GMAPS_MONTH_LIMIT:    25,   // Google Maps businesses saved
   FREE_BULK_MONTH_LIMIT:     10,   // Bulk CSV URLs processed
   FREE_CSV_EXPORT_LIMIT:     25,   // Max rows per CSV export (Free)
+  /** Bump to force-zero all monthly usage counters on next side-panel open (see resetMonthlyQuotas). */
+  QUOTA_RESET_VERSION:       1,
 
   // ─── Backward-compat aliases (prefer FREE_* keys above) ─
   UNLIMITED_SENTINEL:    999999,   // sentinel = no practical cap (Unlimited plan)
@@ -74,6 +76,78 @@ window.Config = Object.freeze({
   }),
   /** Max level-2 sub-pages when plan budget allows (see getScanL2Cap). */
   SCAN_L2_PAGE_CAP: 20,
+
+  // ─── Bulk CSV crawl (Faza 7) — shared scan depth via resolveActiveScanMode ─
+  BULK_URL_CONCURRENCY:   5,
+  BULK_BATCH_DELAY_MS:    800,
+  BULK_PAGE_CONCURRENCY:  8,
+
+  // ─── Google Maps extraction (Faza 8) ────────────────────
+  GMAPS_SCROLL_MS:              90_000,
+  GMAPS_SCROLL_TICK_MS:         500,
+  GMAPS_SCROLL_STABLE_TICKS:    5,
+  GMAPS_SCROLL_RETRY_WAIT_MS:   3000,
+  GMAPS_SCROLL_RETRY_COUNT:     2,
+  GMAPS_FETCH_BATCH:            8,
+  GMAPS_FETCH_TIMEOUT_MS:       9000,
+  GMAPS_FETCH_RETRY_DELAY_MS:   2000,
+  GMAPS_FETCH_RETRY_COUNT:      1,
+  GMAPS_CLICK_BUDGET_MS:        60_000,
+  GMAPS_CLICK_CAP_FREE:         50,
+  GMAPS_CLICK_CAP_PAID:         150,
+  GMAPS_WATCHDOG_MS:            45_000,
+  GMAPS_SITE_CONCURRENCY:       4,
+  GMAPS_PAGE_CONCURRENCY:       5,
+  /** Total pages per business website (homepage counts as 1). */
+  GMAPS_CRAWL_CAP_FREE:         15,
+  GMAPS_CRAWL_CAP_PAID:         30,
+  /** Conditional OCR/PDF on homepage when crawl found no emails. */
+  GMAPS_DEEP_SCAN_CAP_FREE:     0,
+  GMAPS_DEEP_SCAN_CAP_PAID:     10,
+
+  /** Stable vs brittle Maps DOM selectors — update here when Google changes UI. */
+  GMAPS_SELECTORS: Object.freeze({
+    feed: [
+      'div[role="feed"]',
+      '.m6QErb[aria-label]',
+      '.m6QErb[data-value]',
+      '[role="main"] div[tabindex="-1"]',
+      '.m6QErb',
+    ],
+    placeLink: 'a[href*="/maps/place/"]',
+    placeLinkAlt: 'a.hfpxzc',
+    cardClass: 'div.Nv2PK',
+    endOfList: '.HlvSq, .lXJj5c, .PbZDve',
+    panelTitle: 'h1.DUwDvf, .fontHeadlineLarge, h1[jslog], h1',
+    panelBody: '.Io6YTe, .fontBodyMedium, .rogA2c, .CsEnBe, .DkEaL, .UsdlK',
+    websiteItemId: 'a[data-item-id="authority"]',
+  }),
+
+  getGmapsClickCap(unlimited) {
+    return unlimited ? this.GMAPS_CLICK_CAP_PAID : this.GMAPS_CLICK_CAP_FREE;
+  },
+
+  getGmapsCrawlCap(unlimited) {
+    return unlimited ? this.GMAPS_CRAWL_CAP_PAID : this.GMAPS_CRAWL_CAP_FREE;
+  },
+
+  getGmapsDeepScanCap(unlimited) {
+    return unlimited ? this.GMAPS_DEEP_SCAN_CAP_PAID : this.GMAPS_DEEP_SCAN_CAP_FREE;
+  },
+
+  /** Website crawl depth for GMaps Phase 3 — aligned with Scan Page caps. */
+  resolveGmapsScanSettings(unlimited) {
+    const mode = this.resolveActiveScanMode(unlimited);
+    const maxPages = this.getGmapsCrawlCap(unlimited);
+    const maxAdditional = Math.max(0, maxPages - 1);
+    return {
+      mode,
+      unlimited: !!unlimited,
+      maxPages,
+      maxAdditional,
+      skipMultiPage: maxAdditional <= 0,
+    };
+  },
 
   // ─── History retention (local chrome.storage only — no cloud sync) ─
   HISTORY_FREE_DAYS:  14,   // Free plan: show/keep last 14 days on this device

@@ -139,6 +139,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.Scan.indexHistoryHosts(d.le_history?.sessions || []);
   });
 
+  window.HistoryBridge?.migrateScanHistoryOnce?.();
+
   initOnboarding();
   resetMonthlyQuotas(() => {
     window.QuotaUX.init(() => {

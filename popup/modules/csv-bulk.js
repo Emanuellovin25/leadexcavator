@@ -76,6 +76,73 @@ let _bulkContacts      = [];     // accumulated contacts across all processed UR
 let _bulkQuotaStopped  = false;  // true when Free monthly URL cap hit mid-run
 let _bulkQuotaChain    = Promise.resolve(); // serializes quota consumption (parallel batches)
 let _bulkPendingForResume = null; // remaining URLs saved when quota stops mid-run
+let _bulkScanSettings  = null;   // shared scan mode caps (Faza 7)
+let _bulkDeepScan      = false;
+let _bulkTotalUrls     = 0;
+let _bulkUrlsCompleted = 0;
+
+/** Shared scan depth — same as Scan Page (le_scan_mode via Config.resolveActiveScanMode). */
+function _resolveBulkScanSettings() {
+  return new Promise(resolve => {
+    _storageGet(window.Subscription.STORAGE_KEYS, data => {
+      const unlimited = window.Subscription.computeAccess(data).hasAccess;
+      const mode = window.Config.resolveActiveScanMode(unlimited);
+      const maxPages = window.Config.getScanPageCap(mode, unlimited);
+      const maxAdditional = window.Config.getScanMaxAdditional(mode, unlimited);
+      resolve({
+        mode,
+        maxPages,
+        maxAdditional,
+        skipMultiPage: mode === 'current' || maxPages <= 1,
+        unlimited,
+      });
+    });
+  });
+}
+
+function _getBulkDeepScanEnabled() {
+  const storageKey = window.Config?.DEEP_SCAN_STORAGE_KEY || 'le_deep_scan';
+  return new Promise(resolve => {
+    _storageGet([storageKey], data => resolve(data[storageKey] === true));
+  });
+}
+
+/** Incremental card refresh while a single URL is still crawling (Faza 7.10). */
+function _csvUpdateCardIncremental(url, partialResult) {
+  const safeId = _csvCardId(url);
+  const oldEl  = document.getElementById(safeId);
+  if (!oldEl || oldEl.dataset.csvState === 'locked') return;
+
+  const emails = partialResult.emails || [];
+  const phones = partialResult.phones || [];
+  if (!emails.length && !phones.length) return;
+
+  const newCard = _buildContactCard({
+    emails:        emails.map(e => ({ email: e.email || e })),
+    phones:        phones.map(p => typeof p === 'object' ? (p.phone || '') : p),
+    socialLinks:   partialResult.socialLinks || [],
+    businessName:  _hostnameFromUrl(url),
+    sourceUrl:     url,
+    sourceType:    'Website',
+    dateExtracted: new Date().toISOString(),
+    leadScore:     partialResult.leadScore ?? null,
+    techStack:     partialResult.techStack || [],
+    contactPages:  partialResult.contactPages || [],
+  }, 'csv');
+  newCard.id = safeId;
+  newCard.dataset.csvState = 'scanning';
+  if (oldEl.classList.contains('is-checked')) {
+    newCard.classList.add('is-checked');
+    const chk = newCard.querySelector('.le-card-chk');
+    if (chk) chk.classList.add('on');
+  }
+  const brief = newCard.querySelector('.le-card-brief');
+  if (brief) {
+    brief.innerHTML = '<span class="url-row-spinner" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>Scanning…';
+  }
+  oldEl.replaceWith(newCard);
+  bindFeedbackRow(newCard);
+}
 
 /**
  * Central CSV handler — called from both click-to-browse and drag-drop.
@@ -211,6 +278,10 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
   _bulkQuotaStopped = false;
   _bulkQuotaChain   = Promise.resolve();
   _bulkPendingForResume = null;
+  _bulkScanSettings = await _resolveBulkScanSettings();
+  _bulkDeepScan = await _getBulkDeepScanEnabled();
+  _bulkTotalUrls = urls.length;
+  _bulkUrlsCompleted = 0;
 
   // Abort any in-flight extraction
   if (_bulkExtractor) {
@@ -219,16 +290,44 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
   }
 
   const progressWrap = document.getElementById('bulk-progress-wrap');
-  const counterEl    = document.querySelector('.bulk-counter');
-  const etaEl        = document.querySelector('.bulk-eta');
-  const barFill      = document.querySelector('.bulk-bar-fill');
-  const urlList      = document.getElementById('url-list');
+  const counterEl    = document.querySelector('#bulk-progress-wrap .bulk-counter');
+  const etaEl        = document.querySelector('#bulk-progress-wrap .bulk-eta');
+  const barFill      = document.querySelector('#bulk-progress-wrap .bulk-bar-fill');
   const partialWrap  = document.getElementById('partial-export-wrap');
+  const stopBtn      = document.getElementById('btn-csv-stop');
 
   if (progressWrap) progressWrap.style.display = '';
   if (partialWrap)  partialWrap.style.display  = 'none';
+  if (stopBtn)      stopBtn.style.display       = '';
 
-  _bulkExtractor = new window.BulkExtractor({ blacklist });
+  _bulkExtractor = new window.BulkExtractor({
+    blacklist,
+    scanSettings: _bulkScanSettings,
+    deepScanEnabled: _bulkDeepScan,
+    onUrlProgress(info) {
+      if (_bulkQuotaStopped || _bulkExtractor?._aborted) return;
+      if (info.results) {
+        _csvUpdateCardIncremental(info.url, {
+          ...info.results,
+          contactPages: info.relevantPages,
+        });
+      }
+      const counterElLive = document.querySelector('#bulk-progress-wrap .bulk-counter');
+      const barFillLive   = document.querySelector('#bulk-progress-wrap .bulk-bar-fill');
+      const etaElLive     = document.querySelector('#bulk-progress-wrap .bulk-eta');
+      if (!counterElLive || !info.urlIndex) return;
+      const urlIdx = info.urlIndex - 1;
+      const pageEst = Math.max(1, info.pageTotalEstimate || 1);
+      const pageDone = Math.min(info.pagesScanned || 0, pageEst);
+      const urlFrac = pageDone / pageEst;
+      const overallPct = _bulkTotalUrls > 0
+        ? Math.round(((urlIdx + urlFrac) / _bulkTotalUrls) * 100)
+        : 0;
+      if (barFillLive) barFillLive.style.width = `${Math.min(99, overallPct)}%`;
+      counterElLive.textContent = `${urlIdx + 1} / ${_bulkTotalUrls} URLs · page ${pageDone}/${pageEst}`;
+      if (etaElLive) etaElLive.textContent = info.phase === 'deep' ? 'Deep scan…' : 'Crawling site…';
+    },
+  });
   _bulkContacts  = [];
   const _csvResultsMap = new Map();
 
@@ -260,18 +359,19 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
     const remaining = total - done;
     const etaSec    = msPerUrl > 0 ? Math.round((remaining * msPerUrl) / 1000) : 0;
 
-    if (counterEl) counterEl.textContent = done.toLocaleString() + ' / ' + total.toLocaleString() + ' processed';
-    if (barFill)   barFill.style.width   = pct + '%';
-    if (etaEl) {
-      etaEl.textContent = (etaSec > 0 && done < total)
-        ? (etaSec < 60 ? '~' + etaSec + 's left' : '~' + Math.ceil(etaSec / 60) + ' min left')
-        : '';
+    if (progress.phase !== 'url_progress') {
+      if (counterEl) counterEl.textContent = done.toLocaleString() + ' / ' + total.toLocaleString() + ' URLs processed';
+      if (barFill && progress.phase === 'url_done') barFill.style.width = pct + '%';
+      if (etaEl) {
+        etaEl.textContent = (etaSec > 0 && done < total)
+          ? (etaSec < 60 ? '~' + etaSec + 's left' : '~' + Math.ceil(etaSec / 60) + ' min left')
+          : (progress.status === 'done' ? 'Done' : '');
+      }
     }
 
     saveBulkProgress(done, total, _bulkFilename, urls.slice(done));
 
     if (progress.phase === 'scanning' && progress.currentUrl) {
-      // Update the pre-rendered card (not a URL row) to show a spinner.
       _csvUpdateCardScanning(progress.currentUrl);
     }
 
@@ -330,12 +430,40 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
 
   await _bulkQuotaChain;
 
+  if (stopBtn) stopBtn.style.display = 'none';
+
   const totalContacts = _bulkContacts.length;
+  const wasAborted = _bulkExtractor && _bulkExtractor.progress?.status === 'aborted';
+  const aggregateStats = _bulkExtractor?.getAggregateFetchStats?.() || null;
 
   // Final progress display
-  if (counterEl) counterEl.textContent = total.toLocaleString() + ' / ' + total.toLocaleString() + ' processed';
+  if (counterEl) counterEl.textContent = total.toLocaleString() + ' / ' + total.toLocaleString() + ' URLs processed';
   if (barFill)   barFill.style.width   = '100%';
-  if (etaEl)     etaEl.textContent     = 'Done';
+  if (etaEl)     etaEl.textContent     = wasAborted ? 'Stopped' : 'Done';
+
+  // Outcome toasts (Faza 7.8)
+  const SF = window.ScanFeedback;
+  if (SF?.buildBulkOutcomeToasts) {
+    let blockedCount = 0;
+    let zeroContactCount = 0;
+    results.forEach(r => {
+      if (r?.status === 'blocked') blockedCount++;
+      else if (r && !(r.emails?.length || r.phones?.length)) zeroContactCount++;
+    });
+    const toasts = SF.buildBulkOutcomeToasts({
+      totalUrls: total,
+      blockedCount,
+      zeroContactCount,
+      aggregateFetchStats: aggregateStats,
+      stopped: wasAborted,
+    });
+    toasts.forEach((t, i) => {
+      setTimeout(() => {
+        if (t.isError) showErrorToast(t.msg);
+        else showToast(t.msg);
+      }, 800 + i * 2800);
+    });
+  }
 
   // Cards were built by _csvPreRenderPending and updated live by _csvUpdateCardDone
   // as each URL completed. No full rebuild needed.
@@ -360,6 +488,8 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
   if (_bulkQuotaStopped) {
     showToast('Done — ' + _bulkContacts.length + ' contact' + (_bulkContacts.length !== 1 ? 's' : '')
       + ' found (monthly bulk limit reached)');
+  } else if (wasAborted && _bulkContacts.length > 0) {
+    showToast(`Stopped — ${_bulkContacts.length} contact${_bulkContacts.length !== 1 ? 's' : ''} saved`);
   }
 
   // Persist to le_history (full-page history.html)
@@ -695,6 +825,7 @@ function _csvUpdateCardDone(url, result) {
       dateExtracted: new Date().toISOString(),
       leadScore:     result.leadScore  ?? null,
       techStack:     result.techStack  || [],
+      contactPages:  result.contactPages || [],
     }, 'csv');
     // Turn the status dot green to signal contacts were found.
     const dot = newCard.querySelector('.le-card-status');
@@ -784,6 +915,7 @@ function _csvBuildAllResultCards(urls, resultsMap) {
         dateExtracted: new Date().toISOString(),
         leadScore:     result?.leadScore ?? null,
         techStack:     result?.techStack || [],
+        contactPages:  result?.contactPages || [],
       }, 'csv');
       // _buildContactCard already binds checkbox for csv context
     } else {
@@ -848,6 +980,14 @@ function _csvBuildNoContactCard(url, result) {
   return el;
 }
 
+// ─── Stop bulk mid-run (Faza 7.11) ────────────────────────
+document.getElementById('btn-csv-stop')?.addEventListener('click', () => {
+  if (!_bulkExtractor) return;
+  _bulkExtractor.abort();
+  document.getElementById('btn-csv-stop')?.style.setProperty('display', 'none');
+  showToast('Stopping bulk scan…');
+});
+
 // ─── Abort bulk when file is cleared ─────────────────────
 document.getElementById('btn-csv-clear')?.addEventListener('click', function() {
   if (_bulkExtractor) {
@@ -859,6 +999,7 @@ document.getElementById('btn-csv-clear')?.addEventListener('click', function() {
   if (urlListClear) { urlListClear.innerHTML = ''; urlListClear.style.display = 'none'; }
   const progressWrap = document.getElementById('bulk-progress-wrap');
   if (progressWrap) progressWrap.style.display = 'none';
+  document.getElementById('btn-csv-stop')?.style.setProperty('display', 'none');
   document.getElementById('partial-export-wrap')?.style.setProperty('display', 'none');
   document.getElementById('bulk-paywall-banner')?.remove();
   const csvCardsWrap = document.getElementById('csv-cards-wrap');
@@ -914,6 +1055,9 @@ csvInput?.addEventListener('change', () => {
   csvInput.value = ''; // reset so same file can be re-selected
 });
 function initQuota() {
+  document.getElementById('btn-csv-goto-scan')?.addEventListener('click', () => {
+    if (typeof showScreen === 'function') showScreen('screen-scan');
+  });
   _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_bulk_urls', 'le_bulk_month']), data => {
     const status    = window.Subscription.computeAccess(data);
     const unlimited = status.hasAccess;
@@ -1156,6 +1300,119 @@ function discardBulkProgress() {
   try { chrome.storage.local.remove('le_bulk_pending_urls'); } catch (_) {}
 }
 
+function _parseCsvCardContactPages(card) {
+  try {
+    const raw = card?.dataset?.contactPages;
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function _seedCsvExtractorFromCard(merged, card) {
+  (card.dataset.emails || '').split(',').forEach(raw => {
+    const e = raw.trim();
+    if (e) merged._addEmail(e, 'card');
+  });
+  (card.dataset.phones || '').split(',').forEach(raw => {
+    const p = raw.trim();
+    if (p) merged._addPhone(p);
+  });
+  if (card.dataset.businessName) merged._businessName = card.dataset.businessName;
+  try {
+    const social = JSON.parse(card.dataset.socialLinks || '[]');
+    (social || []).forEach(sl => {
+      const key = window.LeadExtractor?.socialLinkStorageKey(sl) || sl.platform;
+      if (key) merged._socialLinks.set(key, sl);
+    });
+  } catch (_) {}
+}
+
+/** Re-scan contact/about pages only on a CSV result card (Faza 7.12). */
+async function scanContactPagesOnly(card) {
+  if (_bulkExtractor && _bulkExtractor.progress?.status === 'running') {
+    showToast('Wait for the bulk scan to finish');
+    return;
+  }
+  const sourceUrl = card?.dataset?.sourceUrl;
+  if (!sourceUrl) {
+    showErrorToast('No site URL on this card');
+    return;
+  }
+  const SCU = window.ScanContactUrls;
+  if (!SCU || !window.LeadExtractor?.crawlContactPagesOnly) {
+    showErrorToast('Contact rescan unavailable');
+    return;
+  }
+
+  let contactUrls = SCU.resolveContactPageUrls(
+    sourceUrl,
+    _parseCsvCardContactPages(card),
+    [],
+  );
+  if (!contactUrls.length) {
+    showErrorToast('No contact page found — run a full scan first');
+    return;
+  }
+
+  card.classList.add('le-card-scanning');
+  const brief = card.querySelector('.le-card-brief');
+  if (brief) brief.textContent = 'Scanning contact pages…';
+
+  let blacklist = window.DEFAULT_BLACKLIST_DOMAINS || [];
+  try {
+    const stored = await new Promise(r => chrome.storage.local.get(['le_blacklist'], r));
+    if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
+  } catch (_) {}
+
+  const merged = new window.LeadExtractor({ sourceUrl, blacklist });
+  _seedCsvExtractorFromCard(merged, card);
+
+  const rawFetchFn = (url, opts) => new Promise(resolve => {
+    try {
+      chrome.runtime.sendMessage({
+        action: 'fetchUrl',
+        url,
+        fetchKind: opts?.kind === 'probe' ? 'probe' : 'page',
+      }, res => resolve(res || null));
+    } catch (_) {
+      resolve(null);
+    }
+  });
+  const fetchFn = window.LeadExtractor.createDedupFetchFn(rawFetchFn);
+
+  const reachable = [];
+  for (const pageUrl of contactUrls) {
+    const resp = await fetchFn(pageUrl, { kind: 'page' });
+    if (resp?.html && !(resp.status >= 400)) reachable.push(pageUrl);
+  }
+  if (!reachable.length) {
+    card.classList.remove('le-card-scanning');
+    if (brief) brief.textContent = 'Contact page not reachable';
+    showErrorToast('Contact page not reachable — try a full scan');
+    return;
+  }
+
+  const crawl = await window.LeadExtractor.crawlContactPagesOnly(
+    sourceUrl,
+    reachable,
+    merged,
+    fetchFn,
+    {},
+  );
+
+  card.dataset.contactPages = JSON.stringify(crawl.contactPages);
+  card.classList.remove('le-card-scanning');
+
+  _csvUpdateCardDone(sourceUrl, {
+    ...crawl.results,
+    status: 'success',
+    contactPages: crawl.contactPages,
+    sourceUrl,
+  });
+  showToast('Contact page scan complete');
+}
+
   /** Called from popup _buildContactCard when a CSV card checkbox toggles. */
   function onCardCheckboxToggle(isOn) {
     if (!isOn) {
@@ -1166,5 +1423,5 @@ function discardBulkProgress() {
     _updateCsvSelCount();
   }
 
-  return { initQuota, initResumeBanner, onCardCheckboxToggle };
+  return { initQuota, initResumeBanner, onCardCheckboxToggle, scanContactPagesOnly };
 })();

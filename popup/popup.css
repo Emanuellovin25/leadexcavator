@@ -1616,7 +1616,35 @@ p      { margin: 0; }
 
 .bulk-progress-wrap { margin: 12px 16px 0; flex-shrink: 0; display: none; }
 .bulk-progress-wrap.visible { display: block; }
-.bulk-progress-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.bulk-progress-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+.btn-csv-stop {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+.btn-csv-stop:hover { background: rgba(239, 68, 68, 0.08); }
+.csv-scan-hint {
+  margin: 8px 16px 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+.csv-scan-hint-link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+}
 .bulk-counter { font-size: 12px; font-weight: 600; color: var(--text); }
 .bulk-eta     { font-size: 11px; color: var(--text-muted); }
 .bulk-bar-track { height: 4px; background: var(--surface2); border-radius: 2px; overflow: hidden; }

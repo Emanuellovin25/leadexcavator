@@ -976,6 +976,12 @@ function initUpgrade(premiumStatus) {
 ═══════════════════════════════════════════════════════════ */
 
 function initFooterLinks() {
+  document.getElementById('btn-open-dashboard')?.addEventListener('click', () => {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+      chrome.tabs.create({ url: chrome.runtime.getURL('pages/dashboard.html') });
+    }
+  });
+
   document.getElementById('btn-open-history')?.addEventListener('click', () => {
     if (typeof chrome !== 'undefined' && chrome.tabs) {
       chrome.tabs.create({ url: chrome.runtime.getURL('pages/history.html') });

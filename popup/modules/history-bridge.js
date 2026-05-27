@@ -19,8 +19,6 @@ let _historyWriteQueue = Promise.resolve();
 function _appendSession(session) {
   _historyWriteQueue = _historyWriteQueue.then(() => new Promise(resolve => {
     chrome.storage.local.get([...window.Subscription.STORAGE_KEYS, 'le_history'], stored => {
-      const { hasAccess: isPremium } = window.Subscription.computeAccess(stored);
-      const maxDays  = window.Subscription.getHistoryRetentionDays(isPremium);
       const hist     = stored.le_history || { sessions: [] };
       let sessions   = Array.isArray(hist.sessions) ? hist.sessions : [];
 
@@ -29,7 +27,7 @@ function _appendSession(session) {
       }
 
       sessions.unshift(session);
-      sessions = window.Subscription.filterSessionsByRetention(sessions, maxDays);
+      // Retention is filter-on-read only — do not delete older sessions on save (Free upgrade path).
       if (sessions.length > 500) sessions = sessions.slice(0, 500);
 
       // Check storage quota before writing — chrome.storage.local is capped at 10 MB.
@@ -61,74 +59,37 @@ let _histAllEntries         = [];   // full loaded history for live search
 let _histSearchTimer        = null;
 
 function _saveToHistory(entry) {
-  if (!entry || (!entry.emails?.length && !entry.phones?.length)) return;
+  if (!entry) return;
   if (typeof chrome === 'undefined' || !chrome.storage) return;
 
-  // ── 1. Write to scanHistory (inline popup history) ──────
-  chrome.storage.local.get(['scanHistory'], ({ scanHistory }) => {
-    const list = Array.isArray(scanHistory) ? scanHistory : [];
-    list.push(entry);
-    if (list.length > 500) list.splice(0, list.length - 500);
-    chrome.storage.local.set({ scanHistory: list });
-  });
-
-  // ── 2. Write to le_history (full-page history.html) ─────
   const now              = new Date().toISOString();
   const entrySocialLinks = entry.socialLinks || [];
   const contacts         = [];
-  const domColl          = _collectContactsFromDOM('#cards-wrap');
 
-  if (domColl.emailContacts.length || domColl.phoneContacts.length) {
-    domColl.emailContacts.forEach(c => {
-      contacts.push({
-        email:              c.email || '',
-        phone:              '',
-        sourceUrl:          c.sourceUrl || entry.url || '',
-        sourceType:         c.sourceType || 'Website',
-        verificationStatus: c.verificationStatus || 'unverified',
-        feedbackStatus:     c.feedbackStatus || '',
-        dateExtracted:      c.dateExtracted || now,
-        socialLinks:        c.socialLinks?.length ? c.socialLinks : entrySocialLinks,
-      });
+  (entry.emails || []).forEach(e => {
+    contacts.push({
+      email:              e.email || '',
+      phone:              '',
+      sourceUrl:          entry.url || '',
+      sourceType:         'Website',
+      verificationStatus: 'unverified',
+      feedbackStatus:     '',
+      dateExtracted:      now,
+      socialLinks:        entrySocialLinks,
     });
-    domColl.phoneContacts.forEach(c => {
-      contacts.push({
-        email:              '',
-        phone:              c.phone || '',
-        sourceUrl:          c.sourceUrl || entry.url || '',
-        sourceType:         'Website',
-        verificationStatus: 'unverified',
-        feedbackStatus:     '',
-        dateExtracted:      c.dateExtracted || now,
-        socialLinks:        c.socialLinks?.length ? c.socialLinks : entrySocialLinks,
-      });
+  });
+  (entry.phones || []).forEach(phone => {
+    contacts.push({
+      email:              '',
+      phone:              typeof phone === 'string' ? phone : (phone.phone || ''),
+      sourceUrl:          entry.url || '',
+      sourceType:         'Website',
+      verificationStatus: 'unverified',
+      feedbackStatus:     '',
+      dateExtracted:      now,
+      socialLinks:        entrySocialLinks,
     });
-  } else {
-    (entry.emails || []).forEach(e => {
-      contacts.push({
-        email:              e.email || '',
-        phone:              '',
-        sourceUrl:          entry.url || '',
-        sourceType:         'Website',
-        verificationStatus: 'unverified',
-        feedbackStatus:     '',
-        dateExtracted:      now,
-        socialLinks:        entrySocialLinks,
-      });
-    });
-    (entry.phones || []).forEach(phone => {
-      contacts.push({
-        email:              '',
-        phone:              typeof phone === 'string' ? phone : (phone.phone || ''),
-        sourceUrl:          entry.url || '',
-        sourceType:         'Website',
-        verificationStatus: 'unverified',
-        feedbackStatus:     '',
-        dateExtracted:      now,
-        socialLinks:        entrySocialLinks,
-      });
-    });
-  }
+  });
 
   const sessionId = entry.id || (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2, 9)));
   window._lastHistorySessionId = sessionId;
@@ -147,8 +108,12 @@ function _saveToHistory(entry) {
 
 function _loadHistory(cb) {
   if (typeof chrome === 'undefined' || !chrome.storage) { cb([]); return; }
-  chrome.storage.local.get(['scanHistory'], ({ scanHistory }) => {
-    cb(Array.isArray(scanHistory) ? scanHistory : []);
+  chrome.storage.local.get([...window.Subscription.STORAGE_KEYS, 'le_history'], stored => {
+    const { hasAccess } = window.Subscription.computeAccess(stored);
+    const hist          = stored.le_history || { sessions: [] };
+    const allSessions   = Array.isArray(hist.sessions) ? hist.sessions : [];
+    const { visible }   = window.HistoryStats.resolveVisibleSessions(allSessions, hasAccess);
+    cb(window.HistoryStats.sessionsToEntries(visible));
   });
 }
 
@@ -183,11 +148,7 @@ function _renderHistory(entries) {
   const sortedDates = Object.keys(byDate).sort().reverse();
 
   sortedDates.forEach((date, di) => {
-    // Deduplicate by hostname — keep latest per hostname
-    const seen = new Map();
-    byDate[date].slice().sort((a, b) => b.timestamp - a.timestamp)
-      .forEach(e => { if (!seen.has(e.hostname)) seen.set(e.hostname, e); });
-    const unique = Array.from(seen.values());
+    const unique = byDate[date].slice().sort((a, b) => b.timestamp - a.timestamp);
     const count  = unique.length;
 
     const dayEl = document.createElement('div');
@@ -455,6 +416,22 @@ document.getElementById('btn-hist-clear')?.addEventListener('click', () => {
   });
 });
 
+function _deleteHistorySessions(idsToRemove) {
+  if (!idsToRemove.size || typeof chrome === 'undefined' || !chrome.storage) return Promise.resolve();
+  return new Promise(resolve => {
+    _historyWriteQueue = _historyWriteQueue.then(() => new Promise(res => {
+      chrome.storage.local.get(['le_history'], stored => {
+        const hist     = stored.le_history || { sessions: [] };
+        const sessions = (Array.isArray(hist.sessions) ? hist.sessions : [])
+          .filter(s => !idsToRemove.has(s.id));
+        chrome.storage.local.set({ le_history: { sessions } }, () => {
+          chrome.storage.local.remove(['scanHistory'], () => res());
+        });
+      });
+    })).then(resolve);
+  });
+}
+
 document.getElementById('btn-hist-select-all')?.addEventListener('click', () => {
   _histAllSelected = !_histAllSelected;
   document.querySelectorAll('#hist-list .hist-scan-item').forEach(item => {
@@ -495,15 +472,13 @@ document.getElementById('btn-hist-confirm-yes')?.addEventListener('click', () =>
     } catch(_) {}
   });
 
-  _loadHistory(all => {
-    const remaining = all.filter(e => !idsToRemove.has(e.id));
-    if (typeof chrome !== 'undefined' && chrome.storage) {
-      chrome.storage.local.set({ scanHistory: remaining }, () => {
-        _histAllSelected = false;
-        _renderHistory(remaining);
-        showToast(`${idsToRemove.size} site${idsToRemove.size !== 1 ? 's' : ''} deleted`);
-      });
-    }
+  _deleteHistorySessions(idsToRemove).then(() => {
+    _histAllSelected = false;
+    _loadHistory(remaining => {
+      _histAllEntries = remaining;
+      _renderHistory(remaining);
+      showToast(`${idsToRemove.size} site${idsToRemove.size !== 1 ? 's' : ''} deleted`);
+    });
   });
 });
 
@@ -614,5 +589,14 @@ function _syncActiveHistoryVerification() {
     getActiveResultsWrap: _getActiveResultsWrap,
     getLastSessionId: () => window._lastHistorySessionId,
     setLastSessionId: (id) => { window._lastHistorySessionId = id; },
+    loadHistory: _loadHistory,
+    deleteSessions: _deleteHistorySessions,
+    migrateScanHistoryOnce: () => {
+      if (typeof chrome === 'undefined' || !chrome.storage) return;
+      window.HistoryStats.migrateScanHistoryOnce(
+        (keys, cb) => chrome.storage.local.get(keys, cb),
+        (obj, cb) => chrome.storage.local.set(obj, cb)
+      );
+    },
   };
 })();

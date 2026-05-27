@@ -16,39 +16,46 @@ function _initRecentActivity() {
     return `${Math.floor(h / 24)}d ago`;
   }
 
-  function _render(entries) {
+  function _renderFromSessions(allSessions, hasAccess) {
     const wrap    = document.getElementById('recent-activity');
     const list    = document.getElementById('recent-list');
     const counter = document.getElementById('recent-total-leads');
     const strip   = document.getElementById('qs-strip');
     if (!wrap || !list) return;
 
-    const valid = entries.filter(e => (e.emails?.length || e.phones?.length));
-    if (!valid.length) return;
+    const { visible } = window.HistoryStats.resolveVisibleSessions(allSessions, hasAccess);
+    const entries     = window.HistoryStats.sessionsToEntries(visible);
 
-    const recent     = valid.slice(-4).reverse();
-    const todayStr    = new Date().toLocaleDateString('en-CA');
-    const todayValid  = valid.filter(e => e.timestamp && new Date(e.timestamp).toLocaleDateString('en-CA') === todayStr);
-    const scansToday  = todayValid.length;
-    const emailsToday = todayValid.reduce((acc, e) => acc + (e.emails?.length || 0), 0);
-    const phonesToday = todayValid.reduce((acc, e) => acc + (e.phones?.length || 0), 0);
+    if (!entries.length) {
+      wrap.style.display = 'none';
+      if (strip) strip.style.display = 'none';
+      return;
+    }
+
+    const recent      = entries.slice(0, 4);
+    const todayEntries = window.HistoryStats.filterToday(visible);
+    const scansToday  = todayEntries.length;
+    const emailsToday = todayEntries.reduce((acc, s) =>
+      acc + (s.contacts || []).filter(c => c.email).length, 0);
+    const phonesToday = todayEntries.reduce((acc, s) =>
+      acc + (s.contacts || []).filter(c => c.phone).length, 0);
 
     if (strip) {
-      document.getElementById('qs-today').textContent  = scansToday;
-      document.getElementById('qs-emails').textContent = emailsToday;
-      document.getElementById('qs-phones').textContent = phonesToday;
+      document.getElementById('qs-today').textContent   = scansToday;
+      document.getElementById('qs-emails').textContent  = emailsToday;
+      document.getElementById('qs-phones').textContent  = phonesToday;
       strip.style.display = 'flex';
     }
 
-    counter.textContent = `${valid.length} scan${valid.length !== 1 ? 's' : ''}`;
+    counter.textContent = `${entries.length} scan${entries.length !== 1 ? 's' : ''}`;
 
     list.innerHTML = recent.map(e => {
       const name    = e.businessName || e.hostname || e.url || 'Unknown';
-      const count   = (e.emails?.length || 0) + (e.phones?.length || 0);
+      const count   = e.contactCount ?? ((e.emails?.length || 0) + (e.phones?.length || 0));
       const time    = _relativeTime(e.timestamp || 0);
       const checkIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
       return `
-        <div class="recent-item" data-url="${e.url || ''}">
+        <div class="recent-item" data-id="${e.id || ''}">
           <div class="recent-item-icon">${checkIcon}</div>
           <div class="recent-item-body">
             <span class="recent-item-name">${name}</span>
@@ -62,8 +69,7 @@ function _initRecentActivity() {
 
     list.querySelectorAll('.recent-item').forEach(item => {
       item.addEventListener('click', () => {
-        const url = item.dataset.url;
-        const entry = recent.find(e => e.url === url);
+        const entry = recent.find(e => e.id === item.dataset.id);
         if (entry) _openRecentDetailModal(entry);
       });
     });
@@ -148,15 +154,20 @@ function _initRecentActivity() {
   document.getElementById('rdm-close')?.addEventListener('click', () => _rdmModal?.classList.remove('open'));
   _rdmModal?.addEventListener('click', e => { if (e.target === _rdmModal) _rdmModal.classList.remove('open'); });
 
-  chrome.storage.local.get(['scanHistory'], ({ scanHistory }) => {
-    _render(Array.isArray(scanHistory) ? scanHistory : []);
-  });
+  function _refresh() {
+    chrome.storage.local.get([...window.Subscription.STORAGE_KEYS, 'le_history'], stored => {
+      const { hasAccess } = window.Subscription.computeAccess(stored);
+      const hist          = stored.le_history || { sessions: [] };
+      const allSessions   = Array.isArray(hist.sessions) ? hist.sessions : [];
+      _renderFromSessions(allSessions, hasAccess);
+    });
+  }
+
+  _refresh();
 
   if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes.scanHistory) {
-        _render(changes.scanHistory.newValue || []);
-      }
+      if (area === 'local' && changes.le_history) _refresh();
     });
   }
 }

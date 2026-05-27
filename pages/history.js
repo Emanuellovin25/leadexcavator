@@ -309,7 +309,7 @@ let _panelNotes     = '';
 
 /* ─── Advanced Filter State ─────────────────────────────── */
 const _filterState = {
-  sourceType:  '',         // '' | 'manual' | 'csv'
+  sourceType:  '',         // '' | 'manual' | 'csv' | 'gmaps'
   dateRange:   '',         // '' | 'today' | 'week' | 'month'
   minContacts: null,       // null = no limit
   maxContacts: null,       // null = no limit
@@ -427,7 +427,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     chrome.storage.local.get(window.Subscription.STORAGE_KEYS, r)
   );
   _historyIsPremium = window.Subscription.computeAccess(_planData).hasAccess;
-  _historyMaxDays   = window.Subscription.getHistoryRetentionDays(_historyIsPremium);
+  _historyMaxDays   = window.HistoryStats.getRetentionDays(_historyIsPremium);
 
   // Pre-load lead meta
   await _loadLeadMeta();
@@ -435,7 +435,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const allData           = await HistoryStorage.load();
   const allSessions       = allData.sessions || [];
   _storedSessionCount     = allSessions.length;
-  _allSessions            = window.Subscription.filterSessionsByRetention(allSessions, _historyMaxDays);
+  const resolved          = window.HistoryStats.resolveVisibleSessions(allSessions, _historyIsPremium);
+  _allSessions            = resolved.visible;
 
   _renderRetentionBanner();
 
@@ -610,6 +611,7 @@ function buildSessionCard(session, query) {
 
   const stats   = session.stats || HistoryStorage.computeStats(session.contacts);
   const isCSV   = session.type === 'csv';
+  const isGmaps = session.type === 'gmaps';
   const time    = formatTime(session.createdAt);
 
   // Duplicate count pill
@@ -617,8 +619,10 @@ function buildSessionCard(session, query) {
     ? window.DuplicateDetector.countSessionDuplicates(session) : 0;
 
   // Source icon
-  const iconClass = isCSV ? 'sc-icon sc-icon-csv' : 'sc-icon sc-icon-manual';
-  const iconSVG   = isCSV
+  const iconClass = isGmaps ? 'sc-icon sc-icon-gmaps' : isCSV ? 'sc-icon sc-icon-csv' : 'sc-icon sc-icon-manual';
+  const iconSVG   = isGmaps
+    ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`
+    : isCSV
     ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
     : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
 
@@ -703,7 +707,8 @@ function _renderActiveChips() {
   const chips = [];
 
   if (_filterState.sourceType) {
-    chips.push({ label: `Source: ${_filterState.sourceType === 'manual' ? 'Manual scan' : 'CSV import'}`, remove: () => { _filterState.sourceType = ''; _applyFilterChange(); } });
+    const srcLabels = { manual: 'Manual scan', csv: 'CSV import', gmaps: 'Google Maps' };
+    chips.push({ label: `Source: ${srcLabels[_filterState.sourceType] || _filterState.sourceType}`, remove: () => { _filterState.sourceType = ''; _applyFilterChange(); } });
   }
   if (_filterState.dateRange) {
     const labels = { today: 'Today', week: 'Last 7 days', month: 'Last 30 days' };

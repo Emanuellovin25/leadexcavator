@@ -243,32 +243,64 @@ function _collectContactsFromDOM(source) {
   return { emailContacts, phoneContacts };
 }
 
-/** Reset Free-plan monthly usage counters only when the stored month is stale. */
+const _QUOTA_USAGE_KEYS = [
+  'le_scan_count', 'le_scan_month',
+  'le_outreach_count', 'le_outreach_month',
+  'le_gmaps_count', 'le_gmaps_month',
+  'le_bulk_urls', 'le_bulk_month',
+  'le_quota_reset_version',
+  'le_usage',
+];
+
+/** Force all Free-plan monthly usage counters to zero (dev console: resetAllUsageQuotas()). */
+function resetAllUsageQuotas(cb) {
+  const month = _getCurrentMonth();
+  const scanLimit = window.Config?.FREE_SCAN_MONTH_LIMIT ?? 25;
+  const resetVersion = window.Config?.QUOTA_RESET_VERSION ?? 0;
+  _storageSet({
+    le_scan_count: 0,
+    le_scan_month: month,
+    le_outreach_count: 0,
+    le_outreach_month: month,
+    le_gmaps_count: 0,
+    le_gmaps_month: month,
+    le_bulk_urls: 0,
+    le_bulk_month: month,
+    le_usage: { count: 0, month, limit: scanLimit },
+    le_quota_reset_version: resetVersion,
+  }, cb || (() => {}));
+}
+
+/** Reset Free-plan monthly usage counters when the month is stale or QUOTA_RESET_VERSION bumped. */
 function resetMonthlyQuotas(cb) {
   const month = _getCurrentMonth();
-  _storageGet([
-    'le_scan_count', 'le_scan_month',
-    'le_outreach_count', 'le_outreach_month',
-    'le_gmaps_count', 'le_gmaps_month',
-    'le_bulk_urls', 'le_bulk_month',
-  ], data => {
+  const resetVersion = window.Config?.QUOTA_RESET_VERSION ?? 0;
+  const scanLimit = window.Config?.FREE_SCAN_MONTH_LIMIT ?? 25;
+
+  _storageGet(_QUOTA_USAGE_KEYS, data => {
+    const storedVersion = parseInt(data.le_quota_reset_version || 0, 10);
+    const forceReset = resetVersion > storedVersion;
     const patch = {};
 
-    if (data.le_scan_month !== month) {
+    if (forceReset || data.le_scan_month !== month) {
       patch.le_scan_count = 0;
       patch.le_scan_month = month;
     }
-    if (data.le_outreach_month !== month) {
+    if (forceReset || data.le_outreach_month !== month) {
       patch.le_outreach_count = 0;
       patch.le_outreach_month = month;
     }
-    if (data.le_gmaps_month !== month) {
+    if (forceReset || data.le_gmaps_month !== month) {
       patch.le_gmaps_count = 0;
       patch.le_gmaps_month = month;
     }
-    if (data.le_bulk_month !== month) {
+    if (forceReset || data.le_bulk_month !== month) {
       patch.le_bulk_urls = 0;
       patch.le_bulk_month = month;
+    }
+    if (forceReset) {
+      patch.le_usage = { count: 0, month, limit: scanLimit };
+      patch.le_quota_reset_version = resetVersion;
     }
 
     if (Object.keys(patch).length === 0) {
@@ -280,3 +312,4 @@ function resetMonthlyQuotas(cb) {
 }
 
 window.resetMonthlyQuotas = resetMonthlyQuotas;
+window.resetAllUsageQuotas = resetAllUsageQuotas;

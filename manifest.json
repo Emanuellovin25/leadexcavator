@@ -76,6 +76,7 @@
         "utils/graph-builder.js",
         "utils/config.js",
         "utils/subscription.js",
+        "utils/history-stats.js",
         "libs/d3/d3.min.js",
         "assets/*",
         "libs/tesseract/LICENSE.md"

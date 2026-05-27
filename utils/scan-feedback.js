@@ -103,10 +103,66 @@
     return toasts;
   }
 
+  /**
+   * Summary toast after bulk CSV completes (Faza 7.8).
+   * @param {{
+   *   totalUrls?: number,
+   *   blockedCount?: number,
+   *   zeroContactCount?: number,
+   *   aggregateFetchStats?: ReturnType<typeof createEmptyScanFetchStats>,
+   *   stopped?: boolean,
+   * }} opts
+   * @returns {Array<{ msg: string, isError: boolean }>}
+   */
+  function buildBulkOutcomeToasts(opts) {
+    const {
+      totalUrls = 0,
+      blockedCount = 0,
+      zeroContactCount = 0,
+      aggregateFetchStats = null,
+      stopped = false,
+    } = opts || {};
+
+    const toasts = [];
+    const blockedPages = aggregateFetchStats?.blockedPages || 0;
+    const tabFallbackFailed = aggregateFetchStats?.tabFallbackFailed || 0;
+
+    if (blockedCount > 0) {
+      toasts.push({
+        msg: blockedCount === 1
+          ? '1 URL was fully blocked — try contact-page rescan on other rows'
+          : `${blockedCount} URLs were fully blocked — partial results saved for the rest`,
+        isError: true,
+      });
+    }
+
+    if (blockedPages > 0) {
+      let msg = blockedPages === 1
+        ? '1 sub-page fetch was blocked (403/WAF) during bulk crawl'
+        : `${blockedPages} sub-page fetches were blocked (403/WAF) during bulk crawl`;
+      if (tabFallbackFailed > 0) {
+        msg += ` — browser fallback failed for ${tabFallbackFailed} URL${tabFallbackFailed !== 1 ? 's' : ''}`;
+      }
+      toasts.push({ msg, isError: true });
+    }
+
+    if (zeroContactCount > 0 && !stopped) {
+      toasts.push({
+        msg: zeroContactCount === 1
+          ? '1 URL returned no contacts — try Scan contact page only on that card'
+          : `${zeroContactCount} URLs returned no contacts — enable Deep scan or rescan contact pages`,
+        isError: zeroContactCount > totalUrls / 2,
+      });
+    }
+
+    return toasts;
+  }
+
   global.ScanFeedback = {
     isBlockedFetchResponse,
     createEmptyScanFetchStats,
     recordScanFetchResult,
     buildScanOutcomeToasts,
+    buildBulkOutcomeToasts,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

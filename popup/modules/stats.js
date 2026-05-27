@@ -6,7 +6,7 @@
 'use strict';
 
 window.Stats = (() => {
-  let _activePeriod = '7';
+  let _activePeriod = '30';
 
   /**
    * statsScreenInit — reads le_history and renders stats for the active period.
@@ -25,68 +25,51 @@ window.Stats = (() => {
     try {
       chrome.storage.local.get([...window.Subscription.STORAGE_KEYS, 'le_history'], stored => {
         try {
-          const { hasAccess: isPremium } = window.Subscription.computeAccess(stored);
-          const maxDays  = window.Subscription.getHistoryRetentionDays(isPremium);
-          const hist     = stored.le_history || { sessions: [] };
-          const allSessions = Array.isArray(hist.sessions) ? hist.sessions : [];
-          const sessions = window.Subscription.filterSessionsByRetention(allSessions, maxDays);
+          const { hasAccess } = window.Subscription.computeAccess(stored);
+          const hist          = stored.le_history || { sessions: [] };
+          const allSessions   = Array.isArray(hist.sessions) ? hist.sessions : [];
+          const { visible: retained } = window.HistoryStats.resolveVisibleSessions(allSessions, hasAccess);
 
-          const period = _activePeriod;
-          const now    = Date.now();
-          let cutoff   = 0;
-          if (period === '7')  cutoff = now - 7  * 86400000;
-          if (period === '30') cutoff = now - 30 * 86400000;
+          const period     = _activePeriod;
+          const periodDays = period === '7' ? 7 : period === '30' ? 30 : 0;
+          const filtered   = periodDays
+            ? window.HistoryStats.filterByPeriod(retained, periodDays)
+            : retained;
 
-          const filtered = sessions.filter(s => {
-            if (!cutoff) return true;
-            const ts = s.createdAt ? new Date(s.createdAt).getTime() : 0;
-            return ts >= cutoff;
-          });
-
-          if (filtered.length === 0 && sessions.length === 0) {
+          if (filtered.length === 0 && retained.length === 0) {
             loading.style.display = 'none';
             empty.style.display   = '';
             return;
           }
 
-          let totalEmails = 0, totalPhones = 0, totalMaps = 0;
-          filtered.forEach(s => {
-            const isGmaps = s.type === 'gmaps';
-            (s.contacts || []).forEach(c => {
-              if (c.email)  totalEmails++;
-              if (c.phone)  totalPhones++;
-              if (isGmaps)  totalMaps++;
-            });
-          });
+          const agg = window.HistoryStats.aggregateSessions(filtered, { phoneMode: 'all' });
 
           let prevEmails = 0, prevPhones = 0, prevMaps = 0, prevScans = 0;
-          if (cutoff) {
-            const prevCutoff = cutoff - (now - cutoff);
-            const prevFiltered = sessions.filter(s => {
+          if (periodDays) {
+            const now        = Date.now();
+            const cutoff     = now - periodDays * 86400000;
+            const prevCutoff = cutoff - periodDays * 86400000;
+            const prevFiltered = retained.filter(s => {
               const ts = s.createdAt ? new Date(s.createdAt).getTime() : 0;
               return ts >= prevCutoff && ts < cutoff;
             });
             prevScans = prevFiltered.length;
-            prevFiltered.forEach(s => {
-              const isGmaps = s.type === 'gmaps';
-              (s.contacts || []).forEach(c => {
-                if (c.email)  prevEmails++;
-                if (c.phone)  prevPhones++;
-                if (isGmaps)  prevMaps++;
-              });
-            });
+            const prevAgg = window.HistoryStats.aggregateSessions(prevFiltered, { phoneMode: 'all' });
+            prevEmails = prevAgg.emails;
+            prevPhones = prevAgg.phones;
+            prevMaps   = prevAgg.mapsBusinesses;
           }
 
-          _setKpi('stat-total-scans', filtered.length);
-          _setKpi('stat-emails',      totalEmails);
-          _setKpi('stat-phones',      totalPhones);
-          _setKpi('stat-maps',        totalMaps);
+          _setKpi('stat-total-scans', agg.scans);
+          _setKpi('stat-emails',      agg.emails);
+          _setKpi('stat-phones',      agg.phones);
+          _setKpi('stat-maps',        agg.mapsBusinesses);
 
-          if (cutoff) {
-            _setDelta('stat-total-scans-delta', filtered.length, prevScans);
-            _setDelta('stat-emails-delta',      totalEmails,     prevEmails);
-            _setDelta('stat-phones-delta',      totalPhones,     prevPhones);
-            _setDelta('stat-maps-delta',        totalMaps,       prevMaps);
+          if (periodDays) {
+            _setDelta('stat-total-scans-delta', agg.scans, prevScans);
+            _setDelta('stat-emails-delta',      agg.emails, prevEmails);
+            _setDelta('stat-phones-delta',      agg.phones, prevPhones);
+            _setDelta('stat-maps-delta',        agg.mapsBusinesses, prevMaps);
           } else {
             ['stat-total-scans-delta','stat-emails-delta','stat-phones-delta','stat-maps-delta']
               .forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
@@ -97,12 +80,13 @@ window.Stats = (() => {
           const chartSkel    = document.getElementById('stats-chart-skeleton');
           const chartEmpty   = document.getElementById('stats-chart-empty');
 
-          const buckets = _buildBuckets(filtered, period);
+          const buckets = window.HistoryStats.buildActivityBuckets(filtered, period);
           const maxVal  = Math.max(...Object.values(buckets), 1);
           const labels  = Object.keys(buckets).sort();
 
-          const totalLeads = filtered.reduce((acc, s) => acc + (s.contacts ? s.contacts.length : 0), 0);
-          if (activityMeta) activityMeta.textContent = `${totalLeads} lead${totalLeads !== 1 ? 's' : ''} · ${filtered.length} scan${filtered.length !== 1 ? 's' : ''}`;
+          if (activityMeta) {
+            activityMeta.textContent = `${agg.totalLeads} lead${agg.totalLeads !== 1 ? 's' : ''} · ${agg.scans} scan${agg.scans !== 1 ? 's' : ''}`;
+          }
 
           if (labels.length === 0 || filtered.length === 0) {
             chartSkel.style.display  = 'none';
@@ -220,30 +204,6 @@ window.Stats = (() => {
       el.textContent = '—';
       el.classList.add('delta-flat');
     }
-  }
-
-  function _buildBuckets(sessions, period) {
-    const buckets = {};
-    const now     = new Date();
-
-    if (period === '7' || period === '30') {
-      const days = period === '7' ? 7 : 30;
-      for (let i = days - 1; i >= 0; i--) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - i);
-        buckets[d.toISOString().slice(0, 10)] = 0;
-      }
-      sessions.forEach(s => {
-        const day = s.createdAt ? s.createdAt.slice(0, 10) : null;
-        if (day && day in buckets) buckets[day] += (s.contacts ? s.contacts.length : 0);
-      });
-    } else {
-      sessions.forEach(s => {
-        const month = s.createdAt ? s.createdAt.slice(0, 7) : null;
-        if (month) buckets[month] = (buckets[month] || 0) + (s.contacts ? s.contacts.length : 0);
-      });
-    }
-    return buckets;
   }
 
   function _formatDayLabel(key, period) {

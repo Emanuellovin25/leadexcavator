@@ -369,6 +369,11 @@
     </div>
   </div>
 
+  <p class="csv-scan-hint" id="csv-scan-hint">
+    Uses your Scan Page crawl depth (Smart/Full) and Deep scan setting.
+    <button type="button" class="csv-scan-hint-link" id="btn-csv-goto-scan" aria-label="Open Scan Page settings">Change in Scan Page</button>
+  </p>
+
   <div class="dropzone" id="dropzone">
     <input type="file" id="csv-file-input" accept=".csv" hidden>
     <div class="dropzone-icon">
@@ -411,6 +416,7 @@
     <div class="bulk-progress-row">
       <span class="bulk-counter"></span>
       <span class="bulk-eta"></span>
+      <button type="button" class="btn-csv-stop" id="btn-csv-stop" style="display:none" title="Stop bulk scan and keep partial results">Stop</button>
     </div>
     <div class="bulk-bar-track">
       <div class="bulk-bar-fill" style="width: 0%"></div>
@@ -641,8 +647,8 @@
     </div>
     <!-- Period selector -->
     <div class="stats-period-tabs" id="stats-period-tabs">
-      <button class="stats-period-tab active" data-period="7">7d</button>
-      <button class="stats-period-tab" data-period="30">30d</button>
+      <button class="stats-period-tab" data-period="7">7d</button>
+      <button class="stats-period-tab active" data-period="30">30d</button>
       <button class="stats-period-tab" data-period="all">All</button>
     </div>
   </div>
@@ -1261,6 +1267,7 @@
 <script src="../utils/exporter.js"></script>
 <script src="../utils/deduplicator.js"></script>
 <script src="../utils/subscription.js"></script>
+<script src="../utils/history-stats.js"></script>
 <script src="../utils/scan-feedback.js"></script>
 <script src="../utils/referral.js"></script>
 

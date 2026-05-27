@@ -1035,7 +1035,7 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1, opts = {}) {
 
     _displayScanOutcomeToasts(totalFound, pagesScanned, { stopped });
 
-    // Save this scan session to local history
+    // Save this scan session to local history (including zero-contact scans)
     if (_lastScanResults) {
       const { results, sourceUrl, hostname: hn } = _lastScanResults;
       _saveToHistory({
@@ -1859,7 +1859,7 @@ function _buildContactCard(card, context) {
       </button>
     </div>` : '';
 
-  const contactRescanHtml = (context !== 'csv' && card.sourceUrl) ? `
+  const contactRescanHtml = card.sourceUrl ? `
     <div class="le-contact-rescan-row">
       <button type="button" class="le-contact-rescan-btn" title="Re-fetch contact/about pages only — no full site crawl">
         Scan contact page only
@@ -1940,7 +1940,11 @@ function _buildContactCard(card, context) {
 
   el.querySelector('.le-contact-rescan-btn')?.addEventListener('click', e => {
     e.stopPropagation();
-    void _scanContactPagesOnly(el);
+    if (context === 'csv' && window.CsvBulk?.scanContactPagesOnly) {
+      void window.CsvBulk.scanContactPagesOnly(el);
+    } else {
+      void _scanContactPagesOnly(el);
+    }
   });
 
   return el;
@@ -2378,9 +2382,14 @@ async function _scanAdditionalPages(opts) {
 
   function indexHistoryHosts(sessions) {
     (sessions || []).forEach(s => {
-      const host = _hostnameFromUrl(s.sourceUrl || s.url || '');
-      if (host && !_scanHistoryHosts.has(host)) {
-        _scanHistoryHosts.set(host, s.date || s.timestamp || '');
+      const url  = (s.contacts && s.contacts[0]?.sourceUrl) || '';
+      const host = _hostnameFromUrl(url) || (s.name || '').replace(/^www\./, '');
+      if (!host) return;
+      const dateKey = s.createdAt
+        ? new Date(s.createdAt).toLocaleDateString('en-CA')
+        : '';
+      if (!_scanHistoryHosts.has(host)) {
+        _scanHistoryHosts.set(host, dateKey);
       }
     });
   }

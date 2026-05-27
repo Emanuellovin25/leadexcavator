@@ -2082,6 +2082,243 @@ class LeadExtractor {
     return deduped;
   }
 
+  /**
+   * Multi-page site crawl shared by Scan Page and Bulk CSV (Faza 7.1).
+   * Homepage must already be scanned on `extractor`.
+   * @param {string} sourceUrl
+   * @param {LeadExtractor} extractor
+   * @param {Function} fetchFn — (url, opts?) => Promise<{ html?, status?, ok? }>
+   * @param {object} [opts]
+   * @returns {Promise<{ results: object, relevantPages: string[], pagesScanned: number, additionalPagesScanned: number }>}
+   */
+  static async crawlSiteFromHtml(sourceUrl, extractor, fetchFn, opts = {}) {
+    const {
+      maxAdditional = 14,
+      skipMultiPage = false,
+      skipEarlyExit = false,
+      abortCheck = () => false,
+      onProgress = null,
+      pageConcurrency = 8,
+      relevantPages: relevantPagesIn = null,
+      discoveryPromise = null,
+      homeDoc = null,
+    } = opts;
+
+    const homeResults = extractor.getResults();
+    let relevantPages = relevantPagesIn;
+    if (!relevantPages && homeDoc) {
+      relevantPages = LeadExtractor.detectRelevantPages(homeDoc, sourceUrl);
+    }
+    relevantPages = relevantPages || [];
+
+    if (skipMultiPage || maxAdditional <= 0) {
+      return {
+        results: homeResults,
+        relevantPages,
+        pagesScanned: 1,
+        additionalPagesScanned: 0,
+      };
+    }
+
+    const normalizeUrl = LeadExtractor.normalizeFetchUrl;
+    const scorePageUrl = LeadExtractor.scorePageUrl;
+    const cfg = typeof globalThis.Config !== 'undefined' ? globalThis.Config : null;
+    const l2CollectCap = cfg?.SCAN_L2_PAGE_CAP ?? 20;
+    const getScanL2Cap = cfg?.getScanL2Cap?.bind(cfg)
+      || ((max, len) => Math.min(l2CollectCap, Math.max(0, max - len)));
+
+    let origin;
+    try { origin = new URL(sourceUrl).origin; } catch (_) {
+      return { results: homeResults, relevantPages, pagesScanned: 1, additionalPagesScanned: 0 };
+    }
+
+    const seenUrls = new Set([normalizeUrl(sourceUrl)]);
+    const queuedKeys = new Set();
+    const queue = [];
+
+    for (const u of relevantPages) {
+      if (queue.length >= maxAdditional) break;
+      const key = normalizeUrl(u);
+      if (queuedKeys.has(key)) continue;
+      queuedKeys.add(key);
+      seenUrls.add(key);
+      queue.push(u);
+    }
+
+    let discoveryPending = !!discoveryPromise;
+    let queueIndex = 0;
+    let doneCount = 0;
+    const l2Queue = [];
+    let earlyExitState = LeadExtractor.seedEarlyExitState(sourceUrl, homeResults);
+    let earlyExitReached = skipEarlyExit
+      ? false
+      : LeadExtractor.shouldEarlyExitCrawl(earlyExitState);
+    if (earlyExitReached) discoveryPending = false;
+
+    if (discoveryPromise) {
+      discoveryPromise.then(extras => {
+        for (const u of extras || []) {
+          if (queue.length >= maxAdditional) break;
+          const key = normalizeUrl(u);
+          if (!seenUrls.has(key)) {
+            seenUrls.add(key);
+            queue.push(u);
+          }
+        }
+        discoveryPending = false;
+      }).catch(() => { discoveryPending = false; });
+    }
+
+    const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null;
+    if (!parser) {
+      return { results: extractor.getResults(), relevantPages, pagesScanned: 1, additionalPagesScanned: 0 };
+    }
+
+    const emitProgress = (phase, extra = {}) => {
+      if (!onProgress) return;
+      onProgress({
+        phase,
+        pagesScanned: extra.pagesScanned ?? (1 + doneCount),
+        pageTotalEstimate: extra.pageTotalEstimate ?? (1 + Math.min(queue.length || 1, maxAdditional)),
+        results: extractor.getResults(),
+        relevantPages,
+        ...extra,
+      });
+    };
+
+    while ((queueIndex < queue.length || discoveryPending) && !abortCheck() && !earlyExitReached) {
+      if (queueIndex >= queue.length) {
+        await new Promise(r => setTimeout(r, 80));
+        continue;
+      }
+      if (queueIndex >= maxAdditional) {
+        discoveryPending = false;
+        break;
+      }
+
+      const batchEnd = Math.min(queueIndex + pageConcurrency, queue.length, maxAdditional);
+      const batch = queue.slice(queueIndex, batchEnd);
+      const pageTotalEstimate = 1 + Math.min(queue.length, maxAdditional);
+      emitProgress('multipage', { pageTotalEstimate });
+
+      await Promise.allSettled(batch.map(async pageUrl => {
+        if (abortCheck() || earlyExitReached) return;
+        try {
+          const response = await fetchFn(pageUrl, { kind: 'page' });
+          if (response?.html) {
+            const pageDoc = parser.parseFromString(response.html, 'text/html');
+            const before = extractor.getResults();
+            extractor.scanAdditionalPage(pageDoc, pageUrl, response.html);
+            earlyExitState = LeadExtractor.updateEarlyExitState(
+              pageUrl, earlyExitState, before, extractor.getResults(),
+            );
+            if (!skipEarlyExit && LeadExtractor.shouldEarlyExitCrawl(earlyExitState)) {
+              earlyExitReached = true;
+              discoveryPending = false;
+            }
+            if (!earlyExitReached && scorePageUrl(pageUrl) >= 6 && l2Queue.length < l2CollectCap) {
+              pageDoc.querySelectorAll('a[href]').forEach(a => {
+                try {
+                  const abs = normalizeUrl(new URL(a.getAttribute('href'), pageUrl).href);
+                  if (abs.startsWith(origin) && !seenUrls.has(abs) && scorePageUrl(abs) >= 4
+                      && l2Queue.length < l2CollectCap) {
+                    seenUrls.add(abs);
+                    l2Queue.push(abs);
+                  }
+                } catch (_) {}
+              });
+            }
+          }
+        } catch (_) {}
+        doneCount++;
+      }));
+
+      queueIndex = batchEnd;
+      emitProgress('multipage', {
+        pagesScanned: 1 + doneCount,
+        pageTotalEstimate,
+      });
+    }
+
+    const pagesScanned = queueIndex;
+    const l2Cap = getScanL2Cap(maxAdditional, pagesScanned);
+    const l2ToScan = l2Queue.slice(0, l2Cap);
+    let l2Done = 0;
+
+    if (l2ToScan.length > 0 && !abortCheck() && !earlyExitReached) {
+      const l2Total = 1 + pagesScanned + l2ToScan.length;
+      for (let i = 0; i < l2ToScan.length && !abortCheck(); i += pageConcurrency) {
+        const batch = l2ToScan.slice(i, i + pageConcurrency);
+        await Promise.allSettled(batch.map(async pageUrl => {
+          try {
+            const response = await fetchFn(pageUrl, { kind: 'page' });
+            if (response?.html) {
+              const pageDoc = parser.parseFromString(response.html, 'text/html');
+              extractor.scanAdditionalPage(pageDoc, pageUrl, response.html);
+            }
+          } catch (_) {}
+        }));
+        l2Done += batch.length;
+        emitProgress('l2', {
+          pagesScanned: 1 + pagesScanned + l2Done,
+          pageTotalEstimate: l2Total,
+        });
+      }
+    }
+
+    return {
+      results: extractor.getResults(),
+      relevantPages,
+      pagesScanned: 1 + pagesScanned + l2Done,
+      additionalPagesScanned: pagesScanned + l2Done,
+    };
+  }
+
+  /**
+   * Re-scan contact/about pages only (Faza 7.12 — shared by Scan Page + Bulk CSV).
+   * @param {string} sourceUrl
+   * @param {string[]} contactUrls
+   * @param {LeadExtractor} extractor — seeded with existing card contacts
+   * @param {Function} fetchFn
+   * @param {object} [opts]
+   */
+  static async crawlContactPagesOnly(sourceUrl, contactUrls, extractor, fetchFn, opts = {}) {
+    const { abortCheck = () => false, onProgress = null } = opts;
+    const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null;
+    if (!parser || !contactUrls?.length) {
+      return { results: extractor.getResults(), contactPages: contactUrls || [], pagesScanned: 0 };
+    }
+
+    let done = 0;
+    const reachable = [];
+    for (const pageUrl of contactUrls) {
+      if (abortCheck()) break;
+      try {
+        const response = await fetchFn(pageUrl, { kind: 'page' });
+        if (response?.html && !(response.status >= 400)) {
+          const pageDoc = parser.parseFromString(response.html, 'text/html');
+          extractor.scanAdditionalPage(pageDoc, pageUrl, response.html);
+          reachable.push(pageUrl);
+        }
+      } catch (_) {}
+      done++;
+      if (onProgress) {
+        onProgress({
+          phase: 'contact',
+          pagesScanned: done,
+          pageTotalEstimate: contactUrls.length,
+          results: extractor.getResults(),
+        });
+      }
+    }
+
+    return {
+      results: extractor.getResults(),
+      contactPages: reachable.length ? reachable : contactUrls,
+      pagesScanned: reachable.length,
+    };
+  }
+
   static async discoverAllPages(originUrl, fetchFn, maxPages = 150, options = {}) {
     const { homeHtml, relevantPages = [], useDiscoveryCache = true } = options;
     let origin;
@@ -3133,13 +3370,26 @@ class LeadExtractor {
 class BulkExtractor {
 
   /**
-   * @param {object} options — same as LeadExtractor options
+   * @param {object} options
+   * @param {string[]} [options.blacklist]
+   * @param {object} [options.scanSettings] — { mode, maxPages, maxAdditional, skipMultiPage, unlimited }
+   * @param {boolean} [options.deepScanEnabled]
+   * @param {Function} [options.onUrlProgress] — incremental per-URL crawl updates
    */
   constructor(options = {}) {
-    this.options  = options;
-    this.results  = [];
-    this.progress = { current: 0, total: 0, status: 'idle', currentUrl: '' };
-    this._aborted = false;
+    this.options          = options;
+    this.scanSettings     = options.scanSettings || {
+      mode: 'smart', maxPages: 15, maxAdditional: 14, skipMultiPage: false, unlimited: false,
+    };
+    this.deepScanEnabled  = !!options.deepScanEnabled;
+    /** When true, run OCR/PDF only if crawl found zero emails and homepage has PDF/img signals. */
+    this.conditionalDeepScan = !!options.conditionalDeepScan;
+    this.onUrlProgress    = options.onUrlProgress || null;
+    this.results          = [];
+    this.progress         = { current: 0, total: 0, status: 'idle', currentUrl: '' };
+    this._aborted         = false;
+    this._aggregateStats  = window.ScanFeedback?.createEmptyScanFetchStats?.()
+      || { fetchedOk: 0, blockedPages: 0, tabFallbackFailed: 0, failedOther: 0 };
   }
 
   /**
@@ -3149,30 +3399,34 @@ class BulkExtractor {
    * @returns {Promise<object[]>}  — array of per-URL result objects
    */
   async processUrls(urls, onProgress = null) {
+    const cfg = typeof globalThis.Config !== 'undefined' ? globalThis.Config : null;
+    const CONCURRENCY = cfg?.BULK_URL_CONCURRENCY ?? 5;
+    const BATCH_DELAY = cfg?.BULK_BATCH_DELAY_MS ?? 800;
+    const PAGE_CONCURRENCY = cfg?.BULK_PAGE_CONCURRENCY ?? 8;
+
     this.progress.total  = urls.length;
     this.progress.status = 'running';
     this._aborted        = false;
     this.results         = new Array(urls.length).fill(null);
+    this._aggregateStats = window.ScanFeedback?.createEmptyScanFetchStats?.()
+      || { fetchedOk: 0, blockedPages: 0, tabFallbackFailed: 0, failedOther: 0 };
 
-    // Process in batches of CONCURRENCY — parallel fetch with a polite gap between batches.
-    const CONCURRENCY = 5;
     let completedCount = 0;
 
     for (let batchStart = 0; batchStart < urls.length && !this._aborted; batchStart += CONCURRENCY) {
       const batchEnd   = Math.min(batchStart + CONCURRENCY, urls.length);
       const batchSlice = urls.slice(batchStart, batchEnd);
 
-      // Announce all URLs in batch as "scanning"
       for (let j = 0; j < batchSlice.length; j++) {
         const url = (batchSlice[j] || '').trim();
         if (!url) continue;
         this.progress.current    = batchStart + j + 1;
         this.progress.currentUrl = url;
+        this.progress.urlIndex   = batchStart + j + 1;
         this.progress.phase      = 'scanning';
         if (onProgress) onProgress({ ...this.progress });
       }
 
-      // Fetch all URLs in batch in parallel
       await Promise.allSettled(batchSlice.map(async (rawUrl, j) => {
         if (this._aborted) return;
         const idx = batchStart + j;
@@ -3181,7 +3435,10 @@ class BulkExtractor {
 
         let result;
         try {
-          result = await this._fetchAndExtract(url);
+          result = await this._fetchAndExtract(url, {
+            urlIndex: idx + 1,
+            pageConcurrency: PAGE_CONCURRENCY,
+          });
         } catch (_) {
           result = { url, status: 'error', error: 'Connection failed', emails: [], phones: [] };
         }
@@ -3189,27 +3446,24 @@ class BulkExtractor {
         this.results[idx] = result;
         completedCount++;
 
-        // Notify completion for this URL
-        this.progress.current          = completedCount;
-        this.progress.phase            = 'url_done';
-        this.progress.completedUrl     = url;
-        this.progress.completedResult  = result;
+        this.progress.current         = completedCount;
+        this.progress.phase           = 'url_done';
+        this.progress.completedUrl    = url;
+        this.progress.completedResult = result;
         if (onProgress) onProgress({ ...this.progress });
       }));
 
-      // Persist lightweight progress checkpoint
       await _saveBulkProgress(batchEnd - 1, urls, []);
 
-      // Polite delay between batches (skip after last batch)
       if (batchEnd < urls.length && !this._aborted) {
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, BATCH_DELAY));
       }
     }
 
-    // Filter out any nulls (skipped empty lines)
     this.results = this.results.filter(Boolean);
 
     this.progress.status = this._aborted ? 'aborted' : 'done';
+    this.progress.aggregateFetchStats = { ...this._aggregateStats };
     if (!this._aborted) await _clearBulkProgress();
 
     if (onProgress) onProgress({ ...this.progress });
@@ -3225,129 +3479,236 @@ class BulkExtractor {
     return this.results;
   }
 
+  getAggregateFetchStats() {
+    return { ...this._aggregateStats };
+  }
+
+  _recordFetch(response) {
+    if (window.ScanFeedback?.recordScanFetchResult) {
+      this._aggregateStats = window.ScanFeedback.recordScanFetchResult(this._aggregateStats, response);
+    }
+  }
+
   /** Send a fetchUrl message to the background service worker. */
-  async _fetchRaw(url) {
+  async _fetchRaw(url, opts = {}) {
     try {
-      const response = await chrome.runtime.sendMessage({ action: 'fetchUrl', url, fetchKind: 'page' });
+      const fetchKind = opts.kind === 'probe' ? 'probe' : 'page';
+      const response = await chrome.runtime.sendMessage({
+        action: 'fetchUrl', url, fetchKind,
+      });
       return response || null;
     } catch (_) {
       return null;
     }
   }
 
-  /**
-   * Discover sub-pages to scan from the homepage document.
-   * Returns up to MAX_SUB_PAGES absolute URLs from contact/about/team paths.
-   * Combines known path patterns + in-page link discovery.
-   */
-  _discoverSubPages(doc, baseUrl, MAX_SUB_PAGES = 2) {
-    const relevantPaths = typeof FALLBACK_PROBE_PATHS !== 'undefined'
-      ? FALLBACK_PROBE_PATHS.map(({ path }) => path)
-      : [];
-    const relevantKeywords = typeof RELEVANT_LINK_KEYWORDS !== 'undefined' ? RELEVANT_LINK_KEYWORDS : [
-      'contact', 'about', 'team', 'reach', 'touch', 'connect', 'location', 'office'
-    ];
-
-    let origin;
-    try { origin = new URL(baseUrl).origin; } catch (_) { return []; }
-
-    const candidates = new Set();
-
-    // 1. Known predictable paths against the site origin
-    for (const path of relevantPaths) {
-      try { candidates.add(new URL(path, origin).href); } catch (_) {}
+  _isBlockedResponse(response) {
+    if (!response) return true;
+    if (window.ScanFeedback?.isBlockedFetchResponse) {
+      return window.ScanFeedback.isBlockedFetchResponse(response);
     }
-
-    // 2. Links found inside the homepage (footer, nav, etc.)
-    try {
-      for (const a of doc.querySelectorAll('a[href]')) {
-        const href = (a.getAttribute('href') || '').trim();
-        if (!href || href.startsWith('#') || href.startsWith('javascript')) continue;
-        let abs;
-        try { abs = new URL(href, baseUrl).href; } catch (_) { continue; }
-        // Must be on the same origin
-        if (!abs.startsWith(origin)) continue;
-        const path = abs.replace(origin, '').toLowerCase();
-        if (relevantKeywords.some(kw => path.includes(kw))) candidates.add(abs);
-      }
-    } catch (_) {}
-
-    // Remove the homepage itself and limit to MAX_SUB_PAGES
-    return Array.from(candidates)
-      .filter(u => u.replace(/\/+$/, '') !== baseUrl.replace(/\/+$/, ''))
-      .slice(0, MAX_SUB_PAGES);
+    return response.status === 403 || response.status === 429;
   }
 
-  /** Fetch a URL via background script (avoids CORS) and extract contacts. */
-  async _fetchAndExtract(rawUrl) {
-    const url = rawUrl.startsWith('http') ? rawUrl : 'https://' + rawUrl;
+  /** True when homepage likely hides contact info in images or PDFs. */
+  _homepageSignalsDeepScan(homeHtml, homeDoc) {
+    if (homeHtml && /\.pdf["'\\?]/i.test(homeHtml)) return true;
+    if (homeHtml && /href=["'][^"']*\.pdf/i.test(homeHtml)) return true;
+    if (!homeDoc) return false;
+    for (const img of homeDoc.querySelectorAll('img')) {
+      const w = parseInt(img.getAttribute('width') || '0', 10);
+      const h = parseInt(img.getAttribute('height') || '0', 10);
+      if (w >= 80 && h >= 20) return true;
+    }
+    return false;
+  }
 
-    const response = await this._fetchRaw(url);
+  /** Try homepage; on 403/WAF retry /contact fallbacks (Faza 7.7). */
+  async _fetchHomepageWithFallback(url, fetchFn) {
+    const parser = new DOMParser();
+    const response = await fetchFn(url, { kind: 'page' });
+    this._recordFetch(response);
 
     if (!response) {
-      return { url, status: 'error', error: 'Extension messaging failed', emails: [], phones: [] };
+      return { error: true, errorMsg: 'Extension messaging failed' };
     }
 
-    // Blocked by site
-    if (response.status === 403 || response.status === 429) {
+    const hasHtml = !!response.html;
+    const httpError = response.status && response.status >= 400;
+
+    if (hasHtml && !httpError && !this._isBlockedResponse(response)) {
       return {
-        url,
-        status:     'blocked',
-        statusCode: response.status,
-        emails:     [],
-        phones:     []
+        effectiveUrl: url,
+        homeHtml: response.html,
+        homeDoc: parser.parseFromString(response.html, 'text/html'),
+        homepageBlocked: false,
       };
     }
 
-    // Other HTTP errors
-    if (response.status && response.status >= 400) {
+    if (!this._isBlockedResponse(response)) {
+      if (httpError) {
+        return { error: true, statusCode: response.status, errorMsg: `HTTP ${response.status}` };
+      }
+      if (!hasHtml) {
+        return { error: true, errorMsg: 'Empty response body' };
+      }
+    }
+
+    const SCU = typeof globalThis !== 'undefined' ? globalThis.ScanContactUrls : null;
+    const fallbacks = SCU?.contactFallbackUrls?.(url) || [];
+    for (const contactUrl of fallbacks) {
+      if (this._aborted) break;
+      const subResp = await fetchFn(contactUrl, { kind: 'page' });
+      this._recordFetch(subResp);
+      if (subResp?.html && !(subResp.status >= 400) && !this._isBlockedResponse(subResp)) {
+        return {
+          effectiveUrl: contactUrl,
+          homeHtml: subResp.html,
+          homeDoc: parser.parseFromString(subResp.html, 'text/html'),
+          homepageBlocked: true,
+          contactFallbackUsed: true,
+        };
+      }
+    }
+
+    return {
+      blocked: true,
+      statusCode: response?.status,
+      homepageBlocked: true,
+    };
+  }
+
+  /** Fetch a URL via background script and extract contacts with full site crawl. */
+  async _fetchAndExtract(rawUrl, ctx = {}) {
+    const url = rawUrl.startsWith('http') ? rawUrl : 'https://' + rawUrl;
+    const scanSettings = this.scanSettings;
+    const pageConcurrency = ctx.pageConcurrency || 8;
+
+    const rawFetchFn = (fetchUrl, opts) => this._fetchRaw(fetchUrl, opts);
+    const fetchFn = LeadExtractor.createDedupFetchFn(rawFetchFn);
+
+    const home = await this._fetchHomepageWithFallback(url, fetchFn);
+    if (home.error) {
       return {
         url,
-        status:     'error',
-        statusCode: response.status,
-        error:      `HTTP ${response.status}`,
-        emails:     [],
-        phones:     []
+        status: home.statusCode && home.statusCode >= 400 ? 'error' : 'error',
+        statusCode: home.statusCode,
+        error: home.errorMsg || 'Fetch failed',
+        emails: [],
+        phones: [],
+        pagesScanned: 0,
+        contactPages: [],
+      };
+    }
+    if (home.blocked) {
+      return {
+        url,
+        status: 'blocked',
+        statusCode: home.statusCode,
+        emails: [],
+        phones: [],
+        pagesScanned: 0,
+        contactPages: [],
       };
     }
 
-    if (!response.html) {
-      return { url, status: 'error', error: 'Empty response body', emails: [], phones: [] };
-    }
-
-    // Parse homepage and run sync scanners
-    const parser    = new DOMParser();
-    const doc       = parser.parseFromString(response.html, 'text/html');
+    const { effectiveUrl, homeHtml, homeDoc, homepageBlocked } = home;
     const extractor = new LeadExtractor({ ...this.options, sourceUrl: url });
-    extractor.scanPage(doc, response.html);
+    extractor.scanPage(homeDoc, homeHtml);
 
-    // Sub-page scanning — skip only when homepage already has both emails AND
-    // phones (saves bandwidth); scan sub-pages when either contact type is missing.
-    const homeResults = extractor.getResults();
-    if (homeResults.emails.length === 0 || homeResults.phones.length === 0) {
-      const subPages = this._discoverSubPages(doc, url, 2);
-      // Fetch sub-pages in parallel (max 2 — keeps bulk processing fast)
-      await Promise.allSettled(subPages.map(async pageUrl => {
-        if (this._aborted) return;
-        const subResp = await this._fetchRaw(pageUrl);
-        if (!subResp?.html || subResp.status >= 400) return;
-        const subDoc = parser.parseFromString(subResp.html, 'text/html');
-        extractor.scanAdditionalPage(subDoc, pageUrl, subResp.html);
-      }));
+    const onCrawlProgress = (info) => {
+      if (this.onUrlProgress) {
+        this.onUrlProgress({
+          url,
+          urlIndex: ctx.urlIndex,
+          ...info,
+        });
+      }
+    };
+
+    let relevantPages = LeadExtractor.detectRelevantPages(homeDoc, url);
+    let crawlResult = {
+      results: extractor.getResults(),
+      relevantPages,
+      pagesScanned: 1,
+      additionalPagesScanned: 0,
+    };
+
+    if (!scanSettings.skipMultiPage && scanSettings.maxAdditional > 0) {
+      let hostname = '';
+      try { hostname = new URL(url).hostname; } catch (_) {}
+
+      let discoveryPromise = null;
+      const cached = hostname
+        ? await LeadExtractor.getCachedDiscoveryPages(hostname)
+        : null;
+      if (cached?.length) {
+        discoveryPromise = Promise.resolve(cached);
+      } else {
+        discoveryPromise = LeadExtractor.discoverAllPages(
+          url,
+          fetchFn,
+          scanSettings.maxPages,
+          { homeHtml, relevantPages, useDiscoveryCache: true },
+        ).then(pages => {
+          if (hostname && pages?.length) {
+            LeadExtractor.setCachedDiscoveryPages(hostname, pages);
+          }
+          return pages || [];
+        });
+      }
+
+      crawlResult = await LeadExtractor.crawlSiteFromHtml(
+        url,
+        extractor,
+        (fetchUrl, opts) => {
+          const respPromise = fetchFn(fetchUrl, opts);
+          if (respPromise?.then) {
+            return respPromise.then(r => {
+              this._recordFetch(r);
+              return r;
+            });
+          }
+          return respPromise;
+        },
+        {
+          maxAdditional: scanSettings.maxAdditional,
+          skipMultiPage: scanSettings.skipMultiPage,
+          skipEarlyExit: scanSettings.unlimited === true,
+          abortCheck: ctx.abortCheck || (() => this._aborted),
+          onProgress: onCrawlProgress,
+          pageConcurrency,
+          relevantPages,
+          discoveryPromise,
+          homeDoc,
+        },
+      );
+      relevantPages = crawlResult.relevantPages;
+    }
+
+    const preDeepResults = crawlResult.results || extractor.getResults();
+    let shouldRunDeep = this.deepScanEnabled && !this._aborted;
+    if (shouldRunDeep && this.conditionalDeepScan) {
+      shouldRunDeep = !(preDeepResults.emails || []).length
+        && this._homepageSignalsDeepScan(homeHtml, homeDoc);
+    }
+    if (shouldRunDeep) {
+      try {
+        onCrawlProgress({ phase: 'deep', pagesScanned: crawlResult.pagesScanned, pageTotalEstimate: crawlResult.pagesScanned + 1 });
+        await extractor.scanPageAsync(homeDoc);
+      } catch (_) {}
     }
 
     const results = extractor.getResults();
 
-    // ── Website quality signals (TechStack + Lead Score) ─────
-    // These run on the already-parsed homepage doc — zero extra fetches.
     let techStack = [];
     let leadScore = null;
     try {
       if (typeof window !== 'undefined' && window.TechStackDetector) {
-        techStack = window.TechStackDetector.detect(doc) || [];
+        techStack = window.TechStackDetector.detect(homeDoc) || [];
       }
       if (typeof window !== 'undefined' && window.DetectorEngine) {
-        const detResults = window.DetectorEngine.run(doc, { url }) || [];
+        const detResults = window.DetectorEngine.run(homeDoc, { url }) || [];
         if (detResults.length) {
           const scoreSum = window.DetectorEngine.scoreSummary(detResults);
           leadScore = scoreSum?.score ?? null;
@@ -3355,7 +3716,21 @@ class BulkExtractor {
       }
     } catch (_) {}
 
-    return { url, status: 'success', ...results, techStack, leadScore };
+    const SCU = typeof globalThis !== 'undefined' ? globalThis.ScanContactUrls : null;
+    const contactPages = SCU?.filterContactUrlsForOrigin
+      ? SCU.filterContactUrlsForOrigin(url, relevantPages)
+      : relevantPages;
+
+    return {
+      url,
+      status: 'success',
+      ...results,
+      techStack,
+      leadScore,
+      pagesScanned: crawlResult.pagesScanned,
+      contactPages,
+      homepageBlocked: !!homepageBlocked,
+    };
   }
 
   // ── Static resume helpers ─────────────────────────────────

@@ -24,6 +24,8 @@ Plan de îmbunătățire în faze independente.
 | 4 | Teste + bundler (opțional) | ✅ done |
 | 5 | Lead Graph — knowledge graph complet | ✅ done |
 | 6 | Scan Page — viteză + acuratețe extragere | ✅ done |
+| 7 | Bulk CSV — parity cu Scan Page | ✅ done |
+| 8 | Google Maps — reziliență + parity Scan Page | ✅ done |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
 Pentru task-uri individuale: marchează `[x]` doar după implementare + test/check relevant trecut.
@@ -516,6 +518,96 @@ popup/
 
 ---
 
+## Faza 7 — Bulk CSV: parity cu Scan Page
+
+**Scop:** fiecare URL din CSV folosește același pipeline de crawl ca Scan Page (Faza 6): `discoverAllPages`, early exit, L2, tab fallback, Deep scan shared.  
+**Estimare:** 1 task per chat (18 sub-taskuri)  
+**Risc:** mediu — `extractor.js`, `csv-bulk.js`, `scan.js`, `config.js`  
+**Dependențe:** Faza 6 ✅
+
+### Reguli Faza 7
+
+1. **Un task per chat** — implementează doar primul `[ ]` nebifat (sau task-ul cerut explicit).
+2. **Test înainte de bifă** — rulează check-ul din coloana *Test*.
+3. **Commit după fiecare task** — format: `feat(bulk): short why`.
+4. **Rebuild bundle** — `npm run build:popup` dacă modifici `popup/modules/*`.
+5. **Smoke final** — task **7.18** rulează `docs/PHASE7_SMOKE_TEST.md` + Faza 0 smoke.
+
+### A — Motor crawl
+
+| Task | Test minim |
+|------|------------|
+| [x] **7.1** `LeadExtractor.crawlSiteFromHtml` — detectRelevantPages + discoverAllPages + early exit + L2 | Vitest `bulk-crawl.test.js` |
+| [x] **7.2** Înlocuiește `_discoverSubPages` (max 2) în `BulkExtractor` | Vitest: telefon pe /contact |
+| [x] **7.3** Bulk respectă `Config.resolveActiveScanMode()` + `SCAN_PAGE_CAPS` | Manual / Config test |
+| [x] **7.4** `createDedupFetchFn` per URL + `fetchKind` probe/page | Vitest dedup |
+| [x] **7.5** Discovery cache session `le_discovery_*` reutilizat în bulk | Vitest cache (scan-discovery) |
+
+### B — Deep scan + fetch resilience
+
+| Task | Test minim |
+|------|------------|
+| [x] **7.6** Deep scan shared (`le_deep_scan`) → `scanPageAsync` după multi-page | Manual cu Deep ON |
+| [x] **7.7** Homepage 403 → retry `ScanContactUrls.contactFallbackUrls` | Vitest fallback paths |
+| [x] **7.8** `ScanFeedback.buildBulkOutcomeToasts` — stats + toast sumar | Vitest + manual |
+
+### C — UX CSV screen
+
+| Task | Test minim |
+|------|------------|
+| [x] **7.9** Hint CSV: „Uses Scan Page mode + Deep scan” + link la Scan Page | Manual |
+| [x] **7.10** Update incremental card per URL (`_csvUpdateCardIncremental`) | Manual |
+| [x] **7.11** Buton **Stop bulk scan** + rezultate parțiale | Manual |
+| [x] **7.12** „Scan contact page only” pe carduri CSV | Manual |
+| [x] **7.13** `dataset.contactPages` pe card CSV | Manual |
+
+### D — Config + performanță
+
+| Task | Test minim |
+|------|------------|
+| [x] **7.14** `BULK_URL_CONCURRENCY`, `BULK_BATCH_DELAY_MS`, `BULK_PAGE_CONCURRENCY` în Config | Vitest |
+| [x] **7.15** Progress bar sub-progres per URL (pagini / estimate) | Manual |
+
+### E — Teste & închidere
+
+| Task | Test minim |
+|------|------------|
+| [x] **7.16** Vitest `tests/bulk-crawl.test.js` | `npm test` pass |
+| [x] **7.17** `npm run build:popup` + `docs/PHASE7_SMOKE_TEST.md` | Checklist |
+| [x] **7.18** Marchează Faza 7 ✅ | Faza 0 + PHASE7 smoke |
+
+### Fișiere principale
+
+`utils/extractor.js`, `popup/modules/csv-bulk.js`, `popup/modules/scan.js`, `utils/config.js`, `utils/scan-feedback.js`, `popup/popup.html`, `popup/popup.css`, `tests/bulk-crawl.test.js`, `docs/PHASE7_SMOKE_TEST.md`
+
+---
+
+## Faza 8 — Google Maps: reziliență + parity Scan Page
+
+**Scop:** extragere Maps rezistentă la schimbări DOM + website crawl aliniat cu Scan Page/Bulk CSV.  
+**Estimare:** 1–2 zile  
+**Dependențe:** Faza 7 ✅
+
+### Taskuri
+
+| Task | Test minim |
+|------|------------|
+| [x] **8.1** Constante GMaps în `utils/config.js` (scroll, fetch, click cap, crawl concurrency) | lint + reload |
+| [x] **8.2** Website crawl via `BulkExtractor._fetchAndExtract` + `crawlSiteFromHtml` | `npm test` bulk-crawl |
+| [x] **8.3** Deep scan condiționat (`conditionalDeepScan`, cap PRO, `le_deep_scan`) | manual |
+| [x] **8.4** Click fallback href-based (`findCardByHref` / `_collectCards`, fără `Nv2PK[i]`) | manual Maps |
+| [x] **8.5** Scroll retry + fetch retry place pages | manual |
+| [x] **8.6** Watchdog de la inject, abort→post-crawl parțial, match URL normalizat | manual |
+| [x] **8.7** Vitest `tests/gmaps-parse.test.js` | `npm test` pass |
+| [x] **8.8** `utils/social-patterns.js` shared + `docs/GMAPS_SELECTORS.md` | lint |
+| [x] **8.9** Marchează Faza 8 ✅ | Faza 0 smoke + GMaps manual |
+
+### Fișiere principale
+
+`utils/config.js`, `utils/social-patterns.js`, `utils/gmaps-parse.js`, `content/gmaps-content.js`, `popup/modules/gmaps.js`, `utils/extractor.js`, `tests/gmaps-parse.test.js`, `docs/GMAPS_SELECTORS.md`
+
+---
+
 ## Ce NU facem (fără cerere explicită)
 
 - Schimbarea permisiunilor `<all_urls>`
@@ -606,3 +698,4 @@ popup/
 | 2026-05-27 | 6 | 6.51: Vitest phase6-accuracy — entity, split DOM, profile.php, early-exit, libphonenumber regression anchors; `docs/PHASE6_TESTS.md`; Vitest 258 pass |
 | 2026-05-27 | 6 | 6.52: ESLint overrides Faza 6 (ESM SW, class fields, content globals); CI + build:popup; lint 0 errors, 258 Vitest pass |
 | 2026-05-27 | 6 | 6.53: smoke automated PASS — build:popup, 258 Vitest, lint 0 errors; static audit → `PHASE6_SMOKE_TEST.md`; Faza 6 ✅ |
+| 2026-05-27 | 8 | Faza 8 GMaps — config GMAPS_*, crawlSiteFromHtml parity, conditional deep scan, href click fallback, gmaps-parse Vitest, GMAPS_SELECTORS.md |

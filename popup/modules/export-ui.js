@@ -75,6 +75,13 @@ window.ExportUI = (() => {
     showToast(`Exported ${exported} of ${total} rows — PRO unlocks full export for your pipeline`);
   }
 
+  function _incrementExportCount(count) {
+    const n = Math.max(1, count || 1);
+    _storageGet(['le_exports_count'], d => {
+      _storageSet({ le_exports_count: (d.le_exports_count || 0) + n });
+    });
+  }
+
   function _runCappedFileExport(exportFn, label) {
     const override = _exportContactsOverride;
     closeDownloadModal();
@@ -89,6 +96,7 @@ window.ExportUI = (() => {
         unlimited
       );
       exportFn(capped.emailContacts, capped.phoneContacts);
+      _incrementExportCount(capped.exported);
       if (capped.capped) {
         _exportCapToast(true, capped.exported, capped.total);
       } else {
@@ -161,6 +169,7 @@ window.ExportUI = (() => {
             }
           },
           onSuccess: url => {
+            _incrementExportCount(emailContacts.length);
             showToast('Exported to Google Sheets!');
             if (typeof chrome !== 'undefined' && chrome.tabs) {
               chrome.tabs.create({ url });

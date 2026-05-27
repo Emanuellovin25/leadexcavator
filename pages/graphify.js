@@ -98,7 +98,9 @@ const _hiddenVerif   = new Set();
 function filterSessions(sessions) {
   let list = Array.isArray(sessions) ? sessions : [];
 
-  if (window.Subscription?.filterSessionsByRetention) {
+  if (window.HistoryStats?.resolveVisibleSessions) {
+    list = window.HistoryStats.resolveVisibleSessions(list, _isPremium).visible;
+  } else if (window.Subscription?.filterSessionsByRetention) {
     const maxDays = window.Subscription.getHistoryRetentionDays(_isPremium);
     list = window.Subscription.filterSessionsByRetention(list, maxDays);
   }
