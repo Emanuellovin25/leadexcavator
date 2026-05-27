@@ -940,6 +940,46 @@ describe('LeadExtractor — Facebook profile.php?id= (6.37)', () => {
   });
 });
 
+describe('LeadExtractor — LinkedIn company + personal (6.38)', () => {
+  function socialFromHrefs(hrefs) {
+    const anchors = hrefs.map((h) => `<a href="${h}">link</a>`).join('');
+    const html = `<html><body>${anchors}</body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  it('keeps both company and personal LinkedIn URLs', () => {
+    const links = socialFromHrefs([
+      'https://www.linkedin.com/company/acme-corp',
+      'https://www.linkedin.com/in/jane-doe',
+    ]);
+    const li = links.filter((l) => l.platform === 'LinkedIn');
+    expect(li).toHaveLength(2);
+    expect(li.some((l) => l.url.includes('/company/acme-corp'))).toBe(true);
+    expect(li.some((l) => l.url.includes('/in/jane-doe'))).toBe(true);
+  });
+
+  it('keeps only one entry per LinkedIn kind', () => {
+    const links = socialFromHrefs([
+      'https://linkedin.com/company/first-co',
+      'https://www.linkedin.com/company/second-co',
+      'https://linkedin.com/in/alice',
+      'https://www.linkedin.com/in/bob',
+    ]);
+    const li = links.filter((l) => l.platform === 'LinkedIn');
+    expect(li).toHaveLength(2);
+    expect(li.find((l) => l.url.includes('/company/'))?.url).toContain('first-co');
+    expect(li.find((l) => l.url.includes('/in/'))?.url).toContain('alice');
+  });
+
+  it('linkedinStorageKeyFromUrl distinguishes company vs personal', () => {
+    expect(LeadExtractor.linkedinStorageKeyFromUrl('https://linkedin.com/company/foo')).toBe('linkedin_company');
+    expect(LeadExtractor.linkedinStorageKeyFromUrl('https://linkedin.com/in/bar')).toBe('linkedin_personal');
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();

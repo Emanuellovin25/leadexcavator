@@ -1107,6 +1107,34 @@ class LeadExtractor {
 
 
   /**
+   * LinkedIn company vs personal use separate storage slots (6.38).
+   * @returns {'linkedin_company'|'linkedin_personal'|'linkedin_other'|null}
+   */
+  static linkedinStorageKeyFromUrl(url) {
+    if (!url || typeof url !== 'string') return null;
+    try {
+      const u = new URL(url);
+      const host = u.hostname.replace(/^(?:www|[a-z]{2})\./i, '');
+      if (!/^linkedin\.com$/i.test(host)) return null;
+      const path = u.pathname.toLowerCase();
+      if (/\/company\/[^/]+/.test(path) || /\/showcase\/[^/]+/.test(path)) return 'linkedin_company';
+      if (/\/in\/[^/]+/.test(path) || /\/pub\/[^/]+/.test(path)) return 'linkedin_personal';
+      return 'linkedin_other';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** Map key for merging social links into a LeadExtractor instance. */
+  static socialLinkStorageKey(link) {
+    if (!link) return '';
+    if (link.platform === 'LinkedIn' && link.url) {
+      return LeadExtractor.linkedinStorageKeyFromUrl(link.url) || 'linkedin_other';
+    }
+    return link.platform || '';
+  }
+
+  /**
    * Normalize a social profile URL for storage.
    * Facebook numeric profiles use /profile.php?id=… — the id query param must be kept.
    * @returns {string|null} canonical URL, or null when the URL is not a storable profile
@@ -1284,10 +1312,13 @@ class LeadExtractor {
       if (!url) return;
       for (const { key, label, re } of PLATFORMS) {
         if (!re.test(url)) continue;
-        if (this._socialLinks.has(key)) return; // first match per platform wins
         const canonical = this._canonicalSocialUrl(url);
         if (!canonical) return;
-        this._socialLinks.set(key, { platform: label, url: canonical });
+        const storageKey = key === 'linkedin'
+          ? (LeadExtractor.linkedinStorageKeyFromUrl(canonical) || 'linkedin_other')
+          : key;
+        if (this._socialLinks.has(storageKey)) return; // first match per slot wins
+        this._socialLinks.set(storageKey, { platform: label, url: canonical });
         return;
       }
     };
@@ -2429,9 +2460,13 @@ class LeadExtractor {
     ];
     for (const { key, label, re } of QUICK) {
       if (re.test(clean)) {
-        if (!this._socialLinks.has(key)) {
-          const canonical = this._canonicalSocialUrl(clean);
-          if (canonical) this._socialLinks.set(key, { platform: label, url: canonical });
+        const canonical = this._canonicalSocialUrl(clean);
+        if (!canonical) return;
+        const storageKey = key === 'linkedin'
+          ? (LeadExtractor.linkedinStorageKeyFromUrl(canonical) || 'linkedin_other')
+          : key;
+        if (!this._socialLinks.has(storageKey)) {
+          this._socialLinks.set(storageKey, { platform: label, url: canonical });
         }
         return;
       }

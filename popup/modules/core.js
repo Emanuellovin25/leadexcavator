@@ -46,6 +46,14 @@ function _escHtml(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function _linkedinDedupSlot(link) {
+  if (!link?.url || link.platform !== 'LinkedIn') return link?.platform || '';
+  const url = link.url.toLowerCase();
+  if (url.includes('/company/') || url.includes('/showcase/')) return 'LinkedIn:company';
+  if (url.includes('/in/') || url.includes('/pub/')) return 'LinkedIn:personal';
+  return 'LinkedIn:other';
+}
+
 function _dedupSocialLinks(links) {
   if (!Array.isArray(links)) return [];
   const seenPlatform = new Set();
@@ -55,9 +63,10 @@ function _dedupSocialLinks(links) {
     const urlKey = s.url.replace(/\/$/, '').toLowerCase();
     if (seenUrl.has(urlKey)) return false;
     seenUrl.add(urlKey);
-    if (s.platform) {
-      if (seenPlatform.has(s.platform)) return false;
-      seenPlatform.add(s.platform);
+    const platformSlot = _linkedinDedupSlot(s) || s.platform;
+    if (platformSlot) {
+      if (seenPlatform.has(platformSlot)) return false;
+      seenPlatform.add(platformSlot);
     }
     return true;
   });
@@ -233,3 +242,41 @@ function _collectContactsFromDOM(source) {
 
   return { emailContacts, phoneContacts };
 }
+
+/** Reset Free-plan monthly usage counters only when the stored month is stale. */
+function resetMonthlyQuotas(cb) {
+  const month = _getCurrentMonth();
+  _storageGet([
+    'le_scan_count', 'le_scan_month',
+    'le_outreach_count', 'le_outreach_month',
+    'le_gmaps_count', 'le_gmaps_month',
+    'le_bulk_urls', 'le_bulk_month',
+  ], data => {
+    const patch = {};
+
+    if (data.le_scan_month !== month) {
+      patch.le_scan_count = 0;
+      patch.le_scan_month = month;
+    }
+    if (data.le_outreach_month !== month) {
+      patch.le_outreach_count = 0;
+      patch.le_outreach_month = month;
+    }
+    if (data.le_gmaps_month !== month) {
+      patch.le_gmaps_count = 0;
+      patch.le_gmaps_month = month;
+    }
+    if (data.le_bulk_month !== month) {
+      patch.le_bulk_urls = 0;
+      patch.le_bulk_month = month;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      if (cb) cb();
+      return;
+    }
+    _storageSet(patch, cb || (() => {}));
+  });
+}
+
+window.resetMonthlyQuotas = resetMonthlyQuotas;

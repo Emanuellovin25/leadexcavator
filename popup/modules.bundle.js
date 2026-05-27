@@ -48,6 +48,14 @@ function _escHtml(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function _linkedinDedupSlot(link) {
+  if (!link?.url || link.platform !== 'LinkedIn') return link?.platform || '';
+  const url = link.url.toLowerCase();
+  if (url.includes('/company/') || url.includes('/showcase/')) return 'LinkedIn:company';
+  if (url.includes('/in/') || url.includes('/pub/')) return 'LinkedIn:personal';
+  return 'LinkedIn:other';
+}
+
 function _dedupSocialLinks(links) {
   if (!Array.isArray(links)) return [];
   const seenPlatform = new Set();
@@ -57,9 +65,10 @@ function _dedupSocialLinks(links) {
     const urlKey = s.url.replace(/\/$/, '').toLowerCase();
     if (seenUrl.has(urlKey)) return false;
     seenUrl.add(urlKey);
-    if (s.platform) {
-      if (seenPlatform.has(s.platform)) return false;
-      seenPlatform.add(s.platform);
+    const platformSlot = _linkedinDedupSlot(s) || s.platform;
+    if (platformSlot) {
+      if (seenPlatform.has(platformSlot)) return false;
+      seenPlatform.add(platformSlot);
     }
     return true;
   });
@@ -236,19 +245,40 @@ function _collectContactsFromDOM(source) {
   return { emailContacts, phoneContacts };
 }
 
-/** Reset Free-plan monthly usage counters (scan, outreach, CSV, Maps). */
+/** Reset Free-plan monthly usage counters only when the stored month is stale. */
 function resetMonthlyQuotas(cb) {
   const month = _getCurrentMonth();
-  _storageSet({
-    le_scan_count:     0,
-    le_scan_month:     month,
-    le_outreach_count: 0,
-    le_outreach_month: month,
-    le_gmaps_count:    0,
-    le_gmaps_month:    month,
-    le_bulk_urls:      0,
-    le_bulk_month:     month,
-  }, cb || (() => {}));
+  _storageGet([
+    'le_scan_count', 'le_scan_month',
+    'le_outreach_count', 'le_outreach_month',
+    'le_gmaps_count', 'le_gmaps_month',
+    'le_bulk_urls', 'le_bulk_month',
+  ], data => {
+    const patch = {};
+
+    if (data.le_scan_month !== month) {
+      patch.le_scan_count = 0;
+      patch.le_scan_month = month;
+    }
+    if (data.le_outreach_month !== month) {
+      patch.le_outreach_count = 0;
+      patch.le_outreach_month = month;
+    }
+    if (data.le_gmaps_month !== month) {
+      patch.le_gmaps_count = 0;
+      patch.le_gmaps_month = month;
+    }
+    if (data.le_bulk_month !== month) {
+      patch.le_bulk_urls = 0;
+      patch.le_bulk_month = month;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      if (cb) cb();
+      return;
+    }
+    _storageSet(patch, cb || (() => {}));
+  });
 }
 
 window.resetMonthlyQuotas = resetMonthlyQuotas;
@@ -2089,7 +2119,8 @@ document.getElementById('btn-multipage-no')?.addEventListener('click', () => {
 
 document.getElementById('btn-multipage-yes')?.addEventListener('click', () => {
   document.getElementById('multipage-prompt').classList.remove('visible');
-  _scanAdditionalPages();
+  const maxAdditional = _activeScanSettings?.maxAdditional;
+  _scanAdditionalPages(maxAdditional != null ? { maxAdditional } : undefined);
 });
 function initScanQuota() {
   _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_scan_count', 'le_scan_month']), data => {
@@ -2114,7 +2145,7 @@ function _updateScanQuotaBar(used, unlimited) {
   _setMainQuotaRingsVisible(unlimited);
 
   if (unlimited) {
-    _updateScanActionDesc(window.Config.SCAN_MODE_DEFAULT, true);
+    _updateScanActionDesc(window.Config.resolveActiveScanMode(true), true);
     window.QuotaUX?.applyLimitUX('scan', false, true);
     return;
   }
@@ -2126,10 +2157,7 @@ function _updateScanQuotaBar(used, unlimited) {
   if (limitEl) limitEl.textContent = FREE_SCAN_MONTH_LIMIT;
 
   window.QuotaUX?.applyLimitUX('scan', capped >= FREE_SCAN_MONTH_LIMIT, false);
-  _storageGet([window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode'], data => {
-    const mode = window.Config.resolveScanMode(data[window.Config.SCAN_MODE_STORAGE_KEY], false);
-    _updateScanActionDesc(mode, false);
-  });
+  _updateScanActionDesc(window.Config.resolveActiveScanMode(false), false);
 }
 
 /**
@@ -2184,28 +2212,31 @@ function applyScanLimitLockout(lock) {
 // ─── Scan depth mode (current / smart / full) ────────────
 
 function initScanModeSelector() {
-  const bar = document.getElementById('scan-mode-bar');
-  if (!bar || bar.dataset.bound) return;
-  bar.dataset.bound = '1';
+  /* Scan depth is automatic per plan — no manual selector. */
+}
 
-  const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
-
-  bar.querySelectorAll('.scan-mode-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const mode = chip.dataset.mode;
-      _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
-        const unlimited = window.Subscription.computeAccess(data).hasAccess;
-        if (!window.Config.isScanModeAllowed(mode, unlimited)) {
-          showErrorToast('Full site crawl is available on PRO');
-          window.QuotaUX?.onBlockedAction?.('scan');
-          return;
-        }
-        _storageSet({ [storageKey]: mode }, () => refreshScanModeUI());
-      });
-    });
+function refreshScanModeUI() {
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    _updateScanActionDesc(window.Config.resolveActiveScanMode(unlimited), unlimited);
   });
+}
 
-  refreshScanModeUI();
+function _applyScanModeUI(_mode, _unlimited) {
+  /* Hidden — kept for bundle compat. */
+}
+
+function _updateScanActionDesc(mode, unlimited) {
+  const desc = document.getElementById('scan-action-desc');
+  if (!desc) return;
+  if (unlimited) {
+    desc.textContent = 'Scans every page found on site';
+    return;
+  }
+  const cap = window.Config.SCAN_PAGE_CAPS.smart.free;
+  desc.textContent = mode === 'full'
+    ? `Full site crawl — up to ${window.Config.SCAN_PAGE_CAPS.full.free} pages on Free`
+    : `Smart crawl — up to ${cap} pages on Free`;
 }
 
 function initDeepScanToggle() {
@@ -2231,61 +2262,23 @@ function _getDeepScanEnabled() {
   });
 }
 
-function refreshScanModeUI() {
-  const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
-  _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
-    const unlimited = window.Subscription.computeAccess(data).hasAccess;
-    const mode = window.Config.resolveScanMode(data[storageKey], unlimited);
-    _applyScanModeUI(mode, unlimited);
-  });
-}
-
-function _applyScanModeUI(mode, unlimited) {
-  document.querySelectorAll('.scan-mode-chip').forEach(chip => {
-    const m = chip.dataset.mode;
-    const allowed = window.Config.isScanModeAllowed(m, unlimited);
-    chip.classList.toggle('active', m === mode);
-    chip.setAttribute('aria-checked', m === mode ? 'true' : 'false');
-    chip.disabled = !allowed;
-    chip.classList.toggle('scan-mode-locked', !allowed);
-    chip.title = !allowed && m === 'full' ? 'PRO — full site crawl up to 150 pages' : '';
-  });
-  _updateScanActionDesc(mode, unlimited);
-}
-
-function _updateScanActionDesc(mode, unlimited) {
-  const desc = document.getElementById('scan-action-desc');
-  if (!desc) return;
-  if (unlimited) {
-    desc.textContent = 'Crawl full site — emails, phones & socials';
-    return;
-  }
-  const caps = window.Config.SCAN_PAGE_CAPS;
-  const labels = {
-    current: 'Current page only — emails, phones & socials',
-    smart:   `Smart crawl — up to ${caps.smart.free} pages on Free`,
-    full:    `Full site crawl — up to ${caps.full.free} pages on Free`,
-  };
-  desc.textContent = labels[mode] || labels.smart;
-}
-
 /**
  * Resolve scan mode + page cap for the active user.
- * @returns {Promise<{ mode: string, maxPages: number, maxAdditional: number, skipMultiPage: boolean }>}
+ * @returns {Promise<{ mode: string, maxPages: number, maxAdditional: number, skipMultiPage: boolean, unlimited: boolean }>}
  */
 function _resolveScanSettings() {
-  const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
   return new Promise(resolve => {
-    _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
+    _storageGet(window.Subscription.STORAGE_KEYS, data => {
       const unlimited = window.Subscription.computeAccess(data).hasAccess;
-      const mode = window.Config.resolveScanMode(data[storageKey], unlimited);
+      const mode = window.Config.resolveActiveScanMode(unlimited);
       const maxPages = window.Config.getScanPageCap(mode, unlimited);
-      const maxAdditional = Math.max(0, maxPages - 1);
+      const maxAdditional = window.Config.getScanMaxAdditional(mode, unlimited);
       resolve({
         mode,
         maxPages,
         maxAdditional,
         skipMultiPage: mode === 'current' || maxPages <= 1,
+        unlimited,
       });
     });
   });
@@ -2651,6 +2644,7 @@ let _scanDone       = false;
 let _donePayload    = null;
 let _sessionCard    = null; // card prepended in current append-mode scan session
 let _activeScanCard = null; // live card for current scan (updated after each multi-page batch)
+let _activeScanSettings = null; // plan + mode page cap for the in-flight scan session
 let _phaseARevealed = false; // cards visible before multi-page crawl finishes
 
 const BAR_TAU           = 3000; // ms: exponential time-constant (controls speed curve)
@@ -2667,6 +2661,7 @@ function _startBarAnimation() {
   _donePayload = null;
   _sessionCard    = null;
   _activeScanCard = null;
+  _activeScanSettings = null;
   _barStart    = performance.now();
   _tickBar();
 }
@@ -2676,12 +2671,11 @@ function _tickBar() {
   const pctNum  = document.getElementById('prog-pct-num');
   const elapsed = performance.now() - _barStart;
 
-  // Exponential approach: 99.5*(1 - e^(-t/τ))
-  // Velocity decays smoothly — no ceiling, no wall, always moving
-  const pct = 99.5 * (1 - Math.exp(-elapsed / BAR_TAU));
+  // Exponential approach during scan — cap display at 95% until real completion fills 100%
+  const pct = 95 * (1 - Math.exp(-elapsed / BAR_TAU));
 
   if (bar)    bar.style.width    = `${pct}%`;
-  if (pctNum) pctNum.textContent = `${Math.floor(pct)}%`;
+  if (pctNum) pctNum.textContent = `${Math.min(95, Math.floor(pct))}%`;
 
   _barRaf = requestAnimationFrame(_tickBar); // runs until scan finishes
 }
@@ -2727,6 +2721,7 @@ function _resetScanProgress() {
 
   _phaseARevealed = false;
   _activeScanCard   = null;
+  _activeScanSettings = null;
 
   // Restore full-height prog-area; hide cards unless append keeps prior results
   if (progArea) {
@@ -2797,6 +2792,8 @@ function _fillBarToDone() {
       _barRaf = requestAnimationFrame(_fillTick);
     } else {
       _barRaf  = null;
+      if (bar)    bar.style.width    = '100%';
+      if (pctNum) pctNum.textContent = '100%';
       _barDone = true;
       _tryShowDone();
     }
@@ -3042,6 +3039,7 @@ async function _startManualScan() {
   }
 
   const scanSettings = await _resolveScanSettings();
+  _activeScanSettings = scanSettings;
 
   if (scanSettings.skipMultiPage) {
     const stat = document.getElementById('prog-status');
@@ -3081,7 +3079,13 @@ async function _startManualScan() {
     : Promise.resolve([]);
 
   // ── Step 6: multi-page fetch starts immediately (6.3) ────
-  _scanAdditionalPages({ discoveryPromise, seenUrls, maxAdditional: scanSettings.maxAdditional });
+  void _scanAdditionalPages({ discoveryPromise, seenUrls, maxAdditional: scanSettings.maxAdditional })
+    .catch(() => {
+      if (_scanAborted || !_pendingScanResults || !_pendingScanTab) return;
+      const h = _hostnameFromUrl(_pendingScanTab.url || '');
+      const total = (_pendingScanResults.emails?.length || 0) + (_pendingScanResults.phones?.length || 0);
+      _notifyScanDone(total, h, 1);
+    });
 
 }
 
@@ -3598,7 +3602,12 @@ async function _scanAdditionalPages(opts) {
 
   const tab      = _pendingScanTab;
   const hostname = _hostnameFromUrl(tab.url || '');
-  const maxAdditional = opts?.maxAdditional ?? Infinity;
+  let maxAdditional = opts?.maxAdditional;
+  if (maxAdditional == null) {
+    const settings = _activeScanSettings || await _resolveScanSettings();
+    maxAdditional = settings.maxAdditional;
+    _activeScanSettings = settings;
+  }
 
   // Show progress bar (hide done panel if visible from a previous scan)
   const progRunning = document.getElementById('prog-running');
@@ -3625,13 +3634,17 @@ async function _scanAdditionalPages(opts) {
     _pendingScanResults.phones.forEach(p => merged._addPhone(p.phone));
     if (_pendingScanResults.businessName) merged._businessName = _pendingScanResults.businessName;
     (_pendingScanResults.socialLinks || []).forEach(sl => {
-      if (sl.platform) merged._socialLinks.set(sl.platform, sl);
+      const key = window.LeadExtractor?.socialLinkStorageKey(sl) || sl.platform;
+      if (key) merged._socialLinks.set(key, sl);
     });
   }
 
   // Live queue: detectRelevantPages first; discoverAllPages appends in parallel.
+  const normalizeUrl    = window.LeadExtractor.normalizeFetchUrl;
   const queuedKeys      = new Set();
   const queue           = [];
+  const seenUrls        = opts?.seenUrls || new Set([normalizeUrl(tab.url)]);
+
   for (const u of _pendingScanRelevantPages) {
     if (queue.length >= maxAdditional) break;
     const key = normalizeUrl(u);
@@ -3640,11 +3653,6 @@ async function _scanAdditionalPages(opts) {
     seenUrls.add(key);
     queue.push(u);
   }
-  const normalizeUrl    = window.LeadExtractor.normalizeFetchUrl;
-  const seenUrls        = opts?.seenUrls || new Set([
-    normalizeUrl(tab.url),
-    ...queue.map(normalizeUrl),
-  ]);
   let discoveryPending  = !!opts?.discoveryPromise;
   const CONCURRENCY     = 8;
   let doneCount         = 0;
@@ -3670,13 +3678,16 @@ async function _scanAdditionalPages(opts) {
   }
 
   // Level-2 crawl: collect new high-value links found inside contact/about/team pages.
-  const L2_CAP  = 20;
+  const l2CollectCap = window.Config.SCAN_L2_PAGE_CAP;
   const l2Queue = [];
 
   const scorePageUrl = window.LeadExtractor.scorePageUrl;
 
   let earlyExitState   = window.LeadExtractor.seedEarlyExitState(tab.url, _pendingScanResults);
-  let earlyExitReached = window.LeadExtractor.shouldEarlyExitCrawl(earlyExitState);
+  const skipEarlyExit  = _activeScanSettings?.unlimited === true;
+  let earlyExitReached = skipEarlyExit
+    ? false
+    : window.LeadExtractor.shouldEarlyExitCrawl(earlyExitState);
   if (earlyExitReached) discoveryPending = false;
 
   while ((queueIndex < queue.length || discoveryPending) && !_scanAborted && !earlyExitReached) {
@@ -3713,18 +3724,18 @@ async function _scanAdditionalPages(opts) {
           earlyExitState = window.LeadExtractor.updateEarlyExitState(
             pageUrl, earlyExitState, before, merged.getResults(),
           );
-          if (window.LeadExtractor.shouldEarlyExitCrawl(earlyExitState)) {
+          if (!skipEarlyExit && window.LeadExtractor.shouldEarlyExitCrawl(earlyExitState)) {
             earlyExitReached = true;
             discoveryPending = false;
           }
 
-          if (!earlyExitReached && scorePageUrl(pageUrl) >= 6 && l2Queue.length < L2_CAP) {
+          if (!earlyExitReached && scorePageUrl(pageUrl) >= 6 && l2Queue.length < l2CollectCap) {
             try {
               const origin = new URL(tab.url).origin;
               pageDoc.querySelectorAll('a[href]').forEach(a => {
                 try {
                   const abs = normalizeUrl(new URL(a.getAttribute('href'), pageUrl).href);
-                  if (abs.startsWith(origin) && !seenUrls.has(abs) && scorePageUrl(abs) >= 4 && l2Queue.length < L2_CAP) {
+                  if (abs.startsWith(origin) && !seenUrls.has(abs) && scorePageUrl(abs) >= 4 && l2Queue.length < l2CollectCap) {
                     seenUrls.add(abs);
                     l2Queue.push(abs);
                   }
@@ -3744,14 +3755,16 @@ async function _scanAdditionalPages(opts) {
     }
   }
 
-  const pagesScanned = queue.length;
+  const pagesScanned = queueIndex;
 
-  // Scan level-2 pages discovered from contact/about/team pages
-  if (l2Queue.length > 0 && !_scanAborted && !earlyExitReached) {
+  // Scan level-2 pages discovered from contact/about/team pages (within plan cap)
+  const l2Cap = window.Config.getScanL2Cap(maxAdditional, pagesScanned);
+  const l2ToScan = l2Queue.slice(0, l2Cap);
+  if (l2ToScan.length > 0 && !_scanAborted && !earlyExitReached) {
     const stat = document.getElementById('prog-status');
-    for (let i = 0; i < l2Queue.length && !_scanAborted; i += CONCURRENCY) {
-      const batch = l2Queue.slice(i, i + CONCURRENCY);
-      if (stat) stat.textContent = `Deep scan ${Math.min(i + CONCURRENCY, l2Queue.length)} / ${l2Queue.length} sub-pages…`;
+    for (let i = 0; i < l2ToScan.length && !_scanAborted; i += CONCURRENCY) {
+      const batch = l2ToScan.slice(i, i + CONCURRENCY);
+      if (stat) stat.textContent = `Deep scan ${Math.min(i + CONCURRENCY, l2ToScan.length)} / ${l2ToScan.length} sub-pages…`;
       await Promise.allSettled(batch.map(async pageUrl => {
         try {
           const response = await _scanFetchPage(pageUrl);
@@ -3783,7 +3796,8 @@ async function _scanAdditionalPages(opts) {
       merged._businessName = _pendingScanResults.businessName;
     }
     (_pendingScanResults.socialLinks || []).forEach(sl => {
-      if (sl.platform) merged._socialLinks.set(sl.platform, sl);
+      const key = window.LeadExtractor?.socialLinkStorageKey(sl) || sl.platform;
+      if (key) merged._socialLinks.set(key, sl);
     });
   }
 
@@ -3795,7 +3809,7 @@ async function _scanAdditionalPages(opts) {
   _updateScanCardIncremental(mergedResults, tab.url, hostname);
 
   // pagesScanned = additional pages; +1 for the first page
-  _notifyScanDone(totalFound, hostname, pagesScanned + 1);
+  _notifyScanDone(totalFound, hostname, pagesScanned + l2ToScan.length + 1);
 }
 
   function setIcpKeywords(keywords) {
@@ -3819,7 +3833,8 @@ async function _scanAdditionalPages(opts) {
     document.getElementById('btn-scan-empty-yes')?.addEventListener('click', () => {
       document.getElementById('scan-empty')?.classList.remove('visible');
       if (_pendingScanRelevantPages.length > 0) {
-        _scanAdditionalPages();
+        const maxAdditional = _activeScanSettings?.maxAdditional;
+        _scanAdditionalPages(maxAdditional != null ? { maxAdditional } : undefined);
       } else {
         showScreen('screen-main');
       }
