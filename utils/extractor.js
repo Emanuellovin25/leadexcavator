@@ -293,6 +293,31 @@ class LeadExtractor {
 
 
   // ───────────────────────────────────────────────────────────
+  // 5c. META TAG PHONES — contact:phone_number, og:telephone, etc.
+  // ───────────────────────────────────────────────────────────
+  static PHONE_META_KEYS = new Set([
+    'contact:phone_number',
+    'og:phone_number',
+    'og:telephone',
+    'telephone',
+    'business:contact_data:phone_number',
+  ]);
+
+  _scanMetaPhoneTags(doc) {
+    doc.querySelectorAll('meta[name], meta[property]').forEach((meta) => {
+      const key = (
+        meta.getAttribute('property') ||
+        meta.getAttribute('name') ||
+        ''
+      ).trim().toLowerCase();
+      if (!LeadExtractor.PHONE_META_KEYS.has(key)) return;
+      const content = (meta.getAttribute('content') || '').trim();
+      if (content) this._addPhone(content);
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
   // 5b. FRAGMENTED DOM PHONES — span-split numbers in phone/tel class containers
   // ───────────────────────────────────────────────────────────
   /** True when element class indicates a phone container (filters hotel/intel false positives on [class*=tel]). */
@@ -2155,6 +2180,7 @@ class LeadExtractor {
   _runSyncScanners(doc, rawHtml) {
     this._scanMailtoLinks(doc);
     this._scanAttributes(doc);
+    this._scanMetaPhoneTags(doc);
     this._scanFragmentedPhones(doc);
     this._scanComments(doc);
     this._scanCloudflare(doc);

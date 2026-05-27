@@ -256,6 +256,60 @@ describe('LeadExtractor — fragmented DOM phones (6.23)', () => {
   });
 });
 
+describe('LeadExtractor — meta tag phones (6.24)', () => {
+  it('extracts phone from name="contact:phone_number"', () => {
+    const html = '<head><meta name="contact:phone_number" content="+1 (212) 335-1846"></head>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().phones.map((p) => p.phone)).toContain('+12123351846');
+  });
+
+  it('extracts phone from property="contact:phone_number"', () => {
+    const html = '<head><meta property="contact:phone_number" content="+40721000000"></head>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor({ sourceUrl: 'https://www.firma.ro/' });
+    ext.scanPage(doc);
+    expect(ext.getResults().phones.map((p) => p.phone)).toContain('+40721000000');
+  });
+
+  it('extracts phone from og:telephone meta property', () => {
+    const html = '<head><meta property="og:telephone" content="+447911123456"></head>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().phones.map((p) => p.phone)).toContain('+447911123456');
+  });
+
+  it('extracts phone from og:phone_number and business:contact_data:phone_number', () => {
+    const html = [
+      '<head>',
+      '<meta property="og:phone_number" content="+12123340199">',
+      '<meta property="business:contact_data:phone_number" content="+12123350200">',
+      '</head>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    expect(phones).toContain('+12123340199');
+    expect(phones).toContain('+12123350200');
+  });
+
+  it('ignores unrelated meta tags', () => {
+    const html = [
+      '<head>',
+      '<meta name="description" content="Call us at +19998887777">',
+      '<meta property="og:title" content="+15551234567">',
+      '</head>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().phones).toHaveLength(0);
+  });
+});
+
 describe('LeadExtractor — locale detection (_detectLocale)', () => {
   it('does not treat html lang alone as phone country', () => {
     const doc = new DOMParser().parseFromString('<html lang="en"><body></body></html>', 'text/html');
