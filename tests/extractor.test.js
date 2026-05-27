@@ -980,6 +980,72 @@ describe('LeadExtractor — LinkedIn company + personal (6.38)', () => {
   });
 });
 
+describe('LeadExtractor — icon-only social (6.39)', () => {
+  function socialFromBody(body) {
+    const html = `<html><body>${body}</body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  it('reads data-social-url on icon span with aria-label (Elementor-style)', () => {
+    const links = socialFromBody(
+      '<span class="elementor-icon elementor-social-icon elementor-social-icon-facebook" ' +
+        'data-social-url="https://www.facebook.com/acme-corp" aria-label="Facebook"></span>',
+    );
+    const fb = links.find((l) => l.platform === 'Facebook');
+    expect(fb?.url).toBe('https://www.facebook.com/acme-corp');
+  });
+
+  it('reads data-social-url on anchor with href="#" and aria-label', () => {
+    const links = socialFromBody(
+      '<a href="#" aria-label="Facebook" data-social-url="https://www.facebook.com/acme-corp">' +
+        '<i class="fab fa-facebook"></i></a>',
+    );
+    expect(links.some((l) => l.platform === 'Facebook' && l.url.includes('facebook.com/acme-corp'))).toBe(true);
+  });
+
+  it('finds data-social-url on child when parent anchor has aria-label only', () => {
+    const links = socialFromBody(
+      '<a href="#" class="elementor-icon" aria-label="Facebook">' +
+        '<span data-social-url="https://www.facebook.com/acme-corp"></span></a>',
+    );
+    expect(links.some((l) => l.platform === 'Facebook')).toBe(true);
+  });
+
+  it('finds data-social-url on ancestor when icon has aria-label only', () => {
+    const links = socialFromBody(
+      '<a href="#" data-social-url="https://www.instagram.com/acme">' +
+        '<span aria-label="Instagram"><i class="fab fa-instagram"></i></span></a>',
+    );
+    expect(links.some((l) => l.platform === 'Instagram' && l.url.includes('instagram.com/acme'))).toBe(true);
+  });
+
+  it('resolves protocol-relative data-social-url', () => {
+    const links = socialFromBody(
+      '<span data-social-url="//www.linkedin.com/company/acme" aria-label="LinkedIn"></span>',
+    );
+    expect(links.some((l) => l.platform === 'LinkedIn' && l.url.includes('linkedin.com/company/acme'))).toBe(true);
+  });
+
+  it('reads data-social-url on role=link without useful href', () => {
+    const links = socialFromBody(
+      '<div role="link" aria-label="YouTube" data-social-url="https://www.youtube.com/@acmechannel"></div>',
+    );
+    expect(links.some((l) => l.platform === 'YouTube')).toBe(true);
+  });
+
+  it('uses img alt inside icon-only anchor to locate nested data-social-url', () => {
+    const links = socialFromBody(
+      '<a href="#">' +
+        '<img alt="Follow us on Facebook" width="24" height="24" />' +
+        '<span data-social-url="https://www.facebook.com/acme-corp"></span></a>',
+    );
+    expect(links.some((l) => l.platform === 'Facebook')).toBe(true);
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();
