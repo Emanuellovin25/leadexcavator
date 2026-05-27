@@ -77,6 +77,20 @@
       { text: "No schema markup detected. Adding it is a quick win that makes Google display your content more prominently.", weight: 3, tones: [], niches: [] },
     ],
 
+    // ── Aliased detector types (direct bucket access) ─────────
+    'missing-viewport': [
+      { text: "There's no viewport meta tag — mobile browsers won't scale the layout correctly, which usually breaks the experience on phones.", weight: 4, tones: [], niches: [] },
+      { text: "Missing viewport configuration. On mobile, the page likely renders at desktop width and forces awkward zooming.", weight: 3, tones: [], niches: [] },
+    ],
+    'sparse-social-presence': [
+      { text: "Social links are sparse — visitors who want to verify the brand elsewhere may not find enough proof points.", weight: 3, tones: [], niches: [] },
+      { text: "Only one social channel is linked. Most buyers expect to see activity across at least two platforms.", weight: 3, tones: [], niches: [] },
+    ],
+    'no-trust-signals': [
+      { text: "Trust signals are thin — no privacy policy or visible badges. First-time visitors may hesitate before converting.", weight: 3, tones: [], niches: [] },
+      { text: "Missing standard trust elements (privacy policy, security cues). That friction shows up before anyone fills a form.", weight: 3, tones: [], niches: [] },
+    ],
+
     // ── Generic fallback ─────────────────────────────────────
     generic: [
       { text: "I noticed a few areas where the site could be performing better — specifically around conversion and visibility.", weight: 3, tones: [], niches: [] },

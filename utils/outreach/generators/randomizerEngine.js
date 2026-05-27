@@ -45,14 +45,10 @@
     'fixable':      ['addressable', 'solvable', 'easy to resolve'],
     'help':         ['assist', 'support', 'work with you on'],
 
-    // Nouns / phrases
-    'issue':        ['problem', 'gap', 'thing', 'area'],
-    'issues':       ['problems', 'gaps', 'areas'],
-    'problem':      ['issue', 'gap', 'challenge', 'thing to address'],
+    // Nouns / phrases — conservative swaps only (avoid awkward replacements)
     'visitor':      ['user', 'person', 'potential customer'],
     'visitors':     ['users', 'people', 'potential customers'],
     'conversation': ['chat', 'call', 'quick catch-up'],
-    'audit':        ['review', 'analysis', 'look-through', 'check'],
     'findings':     ['results', 'report', 'what I found', 'details'],
     'result':       ['finding', 'outcome', 'takeaway'],
     'results':      ['findings', 'outcomes', 'takeaways'],
@@ -74,8 +70,10 @@
 
   // Message-level toggle: 70% of messages get synonym variation applied at all.
   // Per-word rate is lower (0.40) so when variation fires, it's not overwhelming.
-  const MESSAGE_VARIATION_RATE = 0.70;
-  const SYNONYM_SWAP_RATE      = 0.40;
+  const MESSAGE_VARIATION_RATE = 0.45;
+  const SYNONYM_SWAP_RATE      = 0.25;
+
+  const CASUAL_PERSONAS = new Set(['founder', 'freelancer', 'conversational', 'low-pressure', 'curious']);
 
   // Pre-compiled synonym regex patterns — built once at module load.
   // Each entry: { alts, pattern } — avoids new RegExp() on every rotateSynonyms() call.
@@ -297,7 +295,11 @@
    */
   function applyVariation(text, opts) {
     if (!text) return text;
-    const { synonyms = true, shuffle = false } = opts || {};
+    let options = opts;
+    if (typeof opts === 'string') {
+      options = { synonyms: CASUAL_PERSONAS.has(opts), shuffle: false };
+    }
+    const { synonyms = false, shuffle = false } = options || {};
     let out = text;
     if (synonyms) out = rotateSynonyms(out);
     if (shuffle)  out = shuffleSentences(out);

@@ -91,6 +91,17 @@
     { text: "Hi{{name}}, I had a look at {{site}} and there's one small thing that stood out. No pressure — just wanted to share it.", weight: 3, tones: ['low-pressure'], niches: [] },
     { text: "Hey{{name}} — came across {{site}} and noticed something. Sharing it in case it's useful, nothing more.", weight: 3, tones: ['low-pressure'], niches: [] },
     { text: "Hi{{name}}, I was looking at {{site}} and one thing caught my attention. Worth mentioning, probably not urgent.", weight: 2, tones: ['low-pressure'], niches: [] },
+
+    // ── Observation-first (theme-tagged) ───────────────────────
+    { text: "{{business}}'s search listing looks incomplete — missing key metadata.",              weight: 5, tones: [], niches: [], themes: ['seo'] },
+    { text: "Search visibility on {{site}} could be stronger — one SEO gap stood out.",           weight: 4, tones: ['professional'], niches: [], themes: ['seo'] },
+    { text: "Hey{{name}} — {{site}} doesn't scale well on mobile from what I saw.",                weight: 5, tones: ['founder', 'casual'], niches: [], themes: ['mobile'] },
+    { text: "The mobile experience on {{business}} breaks in a few spots.",                       weight: 4, tones: [], niches: [], themes: ['mobile'] },
+    { text: "{{site}} loads slower than similar sites — visitors may bounce before reading.",     weight: 4, tones: [], niches: [], themes: ['performance'] },
+    { text: "There's no obvious next step on {{site}} for visitors who want to get in touch.",     weight: 5, tones: [], niches: [], themes: ['conversion'] },
+    { text: "Browsers flag {{site}} as not secure — that trust hit happens before anyone converts.", weight: 5, tones: [], niches: [], themes: ['trust'] },
+    { text: "Hi{{name}} — one thing on {{site}} around how visitors convert.",                     weight: 4, tones: ['consultant-lite'], niches: [], themes: ['conversion'] },
+    { text: "Quick note on {{business}}'s online presence — one gap in visibility.",             weight: 4, tones: [], niches: [], themes: ['marketing'] },
   ];
 
   if (typeof window !== 'undefined') {

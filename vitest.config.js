@@ -9,6 +9,7 @@ export default defineConfig({
       './tests/setup/load-subscription.js',
       './tests/setup/load-graph-builder.js',
       './tests/setup/load-contact-reveal.js',
+      './tests/setup/load-outreach.js',
     ],
     include: ['tests/**/*.test.js'],
   },

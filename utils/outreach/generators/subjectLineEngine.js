@@ -120,11 +120,14 @@
    * @returns {string[]} — raw text strings (pre-interpolation)
    */
   function _filterPool(baseTone, problemType) {
-    // Priority 1: problem-type specific AND tone match
+    const C = window.Outreach?.Config;
+    const norm = (t) => (C?.normalizeProblemType ? C.normalizeProblemType(t) : t);
+    const target = norm(problemType);
+
     const specific = SUBJECT_LINES.filter(s =>
       (s.tones.length === 0 || s.tones.includes(baseTone)) &&
       s.problemTypes.length > 0 &&
-      s.problemTypes.includes(problemType)
+      s.problemTypes.some(pt => norm(pt) === target)
     );
     if (specific.length > 0) return specific.map(s => s.text);
 
@@ -156,9 +159,12 @@
     ctx = ctx || {};
     const TC        = window.Outreach?.ToneConfig;
     const AC        = window.Outreach?.AntiCliche;
+    const C         = window.Outreach?.Config;
     const rawTone   = ctx.tone || 'founder';
     const baseTone  = TC?.getBaseTone ? TC.getBaseTone(rawTone) : 'casual';
-    const problem   = ctx.problemType || 'generic';
+    const problem   = C?.normalizeProblemType
+      ? C.normalizeProblemType(ctx.problemType || 'generic')
+      : (ctx.problemType || 'generic');
 
     const vars = {
       site:     ctx.siteUrl     || 'your site',

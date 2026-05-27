@@ -45,12 +45,44 @@
   ];
 
   // ── Casual fillers injected at paragraph breaks (~20%) ────────
-  const FILLERS = [
+  const FILLERS_DEFAULT = [
     'anyway, ',
     'just thought I\'d mention — ',
     'figured it was worth flagging — ',
     'tbh, ',
   ];
+
+  const PERSONA_FILLERS = {
+    founder: [
+      'anyway — ',
+      'just flagging this — ',
+      'not sure if you\'ve looked at this yet, but ',
+      'might be nothing, but ',
+      'for what it\'s worth — ',
+    ],
+    freelancer: [
+      'quick note — ',
+      'happened to notice — ',
+      'might be worth a look — ',
+      'just passing this along — ',
+    ],
+    conversational: [
+      'so — ',
+      'random thought — ',
+      'wasn\'t sure if you knew — ',
+      'by the way — ',
+    ],
+    curious: [
+      'genuine question — ',
+      'was curious about this — ',
+      'something I kept wondering — ',
+    ],
+    'low-pressure': [
+      'no rush on this — ',
+      'whenever you have a sec — ',
+      'might not be urgent — ',
+    ],
+  };
 
   /**
    * Apply all contraction substitutions to a string.
@@ -80,8 +112,9 @@
    * @param {string} text
    * @returns {string}
    */
-  function _injectFiller(text) {
-    const filler = FILLERS[Math.floor(Math.random() * FILLERS.length)];
+  function _injectFiller(text, personaId) {
+    const pool = PERSONA_FILLERS[personaId] || FILLERS_DEFAULT;
+    const filler = pool[Math.floor(Math.random() * pool.length)];
     // Find the second paragraph break and inject after it
     const parts = text.split('\n\n');
     if (parts.length >= 2) {
@@ -135,7 +168,7 @@
     }
 
     if (Math.random() < 0.20) {
-      result = _injectFiller(result);
+      result = _injectFiller(result, personaId);
       anyTransformApplied = true;
     }
 
