@@ -83,7 +83,7 @@
       </div>
       <div class="hero-action-text">
         <span class="hero-action-title">Google Maps</span>
-        <span class="hero-action-desc">Scrape all results + emails from Maps search</span>
+        <span class="hero-action-desc" id="maps-action-desc">Scrape all results + emails from Maps search</span>
       </div>
       <svg class="hero-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
     </button>
@@ -138,11 +138,30 @@
     </div>
   </div>
 
+  <!-- Google Maps quota — Free plan only -->
+  <div class="csv-quota-bar gmaps-quota-bar" id="gmaps-quota-bar" style="display:none">
+    <div class="csv-quota-info">
+      <span class="csv-quota-label">Maps businesses saved this month</span>
+      <span class="csv-quota-count"><span id="gmaps-quota-used">0</span>&thinsp;/&thinsp;<span id="gmaps-quota-total">25</span> used</span>
+    </div>
+    <div class="csv-quota-track">
+      <div class="csv-quota-fill" id="gmaps-quota-fill"></div>
+    </div>
+  </div>
+
   <!-- Scan limit reached — upgrade prompt (Free only) -->
   <div class="limit-overlay" id="scan-limit-overlay">
     <div class="limit-title">Monthly scan limit reached</div>
     <div class="limit-desc">You've used all <span id="scan-limit-total">25</span> page scans this month. Upgrade to PRO for unlimited scans — full-site crawl stays included on every scan.</div>
     <button class="btn-upgrade" id="btn-limit-upgrade">Upgrade to PRO &rarr;</button>
+    <div class="limit-reset">Resets on the 1st of each month</div>
+  </div>
+
+  <!-- Google Maps limit reached — upgrade prompt (Free only) -->
+  <div class="limit-overlay gmaps-limit-overlay" id="gmaps-limit-overlay">
+    <div class="limit-title">Monthly Maps limit reached</div>
+    <div class="limit-desc">You've saved all <span id="gmaps-limit-total">25</span> businesses allowed on the Free plan this month. Upgrade to PRO for unlimited Google Maps extraction.</div>
+    <button class="btn-upgrade" id="btn-gmaps-limit-upgrade">Upgrade to PRO &rarr;</button>
     <div class="limit-reset">Resets on the 1st of each month</div>
   </div>
 
@@ -492,6 +511,17 @@
     <button class="btn-icon" id="btn-gmaps-abort" aria-label="Stop extraction" style="display:none" title="Stop">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
     </button>
+  </div>
+
+  <!-- Maps quota — Free plan only -->
+  <div class="csv-quota-bar gmaps-screen-quota" id="gmaps-screen-quota-bar" style="display:none">
+    <div class="csv-quota-info">
+      <span class="csv-quota-label">Businesses saved this month</span>
+      <span class="csv-quota-count"><span id="gmaps-screen-quota-used">0</span>&thinsp;/&thinsp;<span id="gmaps-screen-quota-total">25</span> used</span>
+    </div>
+    <div class="csv-quota-track">
+      <div class="csv-quota-fill" id="gmaps-screen-quota-fill"></div>
+    </div>
   </div>
 
   <!-- Search input (shown when not already on Google Maps) -->

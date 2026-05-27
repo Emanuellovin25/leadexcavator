@@ -208,7 +208,7 @@ Rezumat rapid:
   - 25 generări/lună Free
   - Unlimited fără limită practică
   - contor vizibil sau feedback clar când limita este aproape/atinsă
-- [ ] **2.5.6** Implementează quota pentru Google Maps:
+- [x] **2.5.6** Implementează quota pentru Google Maps:
   - 25 business-uri/lună Free
   - oprește scanarea curat când limita este atinsă
   - arată câte rezultate au fost salvate înainte de blocare
@@ -391,3 +391,4 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.3: eliminată clasificarea email generic/personal/role-based din UI, export, dashboard, history, extractor |
 | 2026-05-27 | 2.5 | 2.5.4: quota Scan Page — 25/lună Free (`le_scan_count`), crawl inclus, upgrade overlay + lockout la limită |
 | 2026-05-27 | 2.5 | 2.5.5: quota Outreach Builder — 25 generări/lună Free (`le_outreach_count`), quota bar main + screen, lockout generate/regenerate |
+| 2026-05-27 | 2.5 | 2.5.6: quota Google Maps — 25 business-uri/lună Free (`le_gmaps_count`), oprire curată mid-scan + rezultate parțiale, quota bar + lockout |

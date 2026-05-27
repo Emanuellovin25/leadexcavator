@@ -1495,12 +1495,14 @@ function finishOnboarding() {
 //
 //  Scan Page  : FREE_SCAN_MONTH_LIMIT scans / calendar month (page crawl included)
 //  Outreach   : FREE_OUTREACH_MONTH_LIMIT generations / calendar month
+//  Google Maps: FREE_GMAPS_MONTH_LIMIT businesses saved / calendar month
 //  Bulk CSV   : FREE_BULK_MONTH_LIMIT URLs / calendar month
 //  Unlimited  : Subscription.computeAccess(data).hasAccess (Stripe + referral)
 
 const FREE_BULK_MONTH_LIMIT     = window.Config?.FREE_BULK_MONTH_LIMIT     ?? 10;
 const FREE_SCAN_MONTH_LIMIT     = window.Config?.FREE_SCAN_MONTH_LIMIT     ?? 25;
 const FREE_OUTREACH_MONTH_LIMIT = window.Config?.FREE_OUTREACH_MONTH_LIMIT ?? 25;
+const FREE_GMAPS_MONTH_LIMIT    = window.Config?.FREE_GMAPS_MONTH_LIMIT    ?? 25;
 const BULK_FREE_LIMIT = FREE_BULK_MONTH_LIMIT; // compat alias
 const PAYMENT_URL    = 'https://leadexcavator.com/upgrade'; // fallback if Stripe not configured
 
@@ -1896,6 +1898,170 @@ function applyOutreachLimitLockout(lock) {
   });
 }
 
+/**
+ * Initialise Google Maps business quota on startup.
+ * Tracks total businesses saved per calendar month (Free = 25/month).
+ */
+function initGmapsQuota() {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_gmaps_count', 'le_gmaps_month']), data => {
+    const status    = window.Subscription.computeAccess(data);
+    const unlimited = status.hasAccess;
+    const month     = _getCurrentMonth();
+    let   used      = parseInt(data.le_gmaps_count || 0, 10);
+
+    if (data.le_gmaps_month !== month) {
+      used = 0;
+      _storageSet({ le_gmaps_count: 0, le_gmaps_month: month });
+    }
+
+    _updateGmapsQuotaBar(used, unlimited);
+    applyGmapsLimitLockout(!unlimited && used >= FREE_GMAPS_MONTH_LIMIT);
+  });
+}
+
+/** Render / refresh Google Maps quota bars (main screen + Maps screen). */
+function _updateGmapsQuotaBar(used, unlimited) {
+  const capped = Math.min(used, FREE_GMAPS_MONTH_LIMIT);
+  const pct    = (capped / FREE_GMAPS_MONTH_LIMIT) * 100;
+  const left   = Math.max(0, FREE_GMAPS_MONTH_LIMIT - capped);
+  const atLimit = capped >= FREE_GMAPS_MONTH_LIMIT;
+
+  const fillColor = pct >= 100 ? 'var(--accent)'
+                  : pct >= 70  ? 'var(--yellow)'
+                  :              'var(--green)';
+
+  // ── Main screen quota bar ────────────────────────────────
+  const mainBar = document.getElementById('gmaps-quota-bar');
+  if (mainBar) mainBar.style.display = unlimited ? 'none' : '';
+
+  const mainUsed  = document.getElementById('gmaps-quota-used');
+  const mainTotal = document.getElementById('gmaps-quota-total');
+  const mainFill  = document.getElementById('gmaps-quota-fill');
+  if (mainUsed)  mainUsed.textContent  = capped;
+  if (mainTotal) mainTotal.textContent = FREE_GMAPS_MONTH_LIMIT;
+  if (mainFill) {
+    mainFill.style.width      = `${Math.min(pct, 100)}%`;
+    mainFill.style.background = fillColor;
+  }
+
+  const mainDesc = document.getElementById('maps-action-desc');
+  if (mainDesc) {
+    mainDesc.textContent = unlimited
+      ? 'Scrape all results + emails from Maps search'
+      : left > 0
+        ? `${left} business${left !== 1 ? 'es' : ''} left this month · full crawl included`
+        : 'Monthly Maps limit reached — upgrade for unlimited';
+  }
+
+  // ── Maps screen quota bar ────────────────────────────────
+  const screenBar = document.getElementById('gmaps-screen-quota-bar');
+  if (screenBar) screenBar.style.display = unlimited ? 'none' : '';
+
+  const screenUsed  = document.getElementById('gmaps-screen-quota-used');
+  const screenTotal = document.getElementById('gmaps-screen-quota-total');
+  const screenFill  = document.getElementById('gmaps-screen-quota-fill');
+  if (screenUsed)  screenUsed.textContent  = capped;
+  if (screenTotal) screenTotal.textContent = FREE_GMAPS_MONTH_LIMIT;
+  if (screenFill) {
+    screenFill.style.width      = `${Math.min(pct, 100)}%`;
+    screenFill.style.background = fillColor;
+  }
+
+  const limitTotalEls = document.querySelectorAll('#gmaps-limit-total');
+  limitTotalEls.forEach(el => { el.textContent = FREE_GMAPS_MONTH_LIMIT; });
+
+  const overlay = document.getElementById('gmaps-limit-overlay');
+  if (overlay) overlay.classList.toggle('visible', !unlimited && atLimit);
+}
+
+/**
+ * Check Maps quota before starting a new extraction.
+ *
+ * @param {function(boolean): void} cb  Called with true if extraction may proceed
+ */
+function _checkGmapsQuotaForStart(cb) {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_gmaps_count', 'le_gmaps_month']), data => {
+    const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+    if (unlimited) { if (cb) cb(true); return; }
+
+    const month = _getCurrentMonth();
+    const used  = data.le_gmaps_month === month
+      ? parseInt(data.le_gmaps_count || 0, 10)
+      : 0;
+
+    if (used >= FREE_GMAPS_MONTH_LIMIT) {
+      _showGmapsLimitPrompt(used);
+      applyGmapsLimitLockout(true);
+      if (cb) cb(false);
+      return;
+    }
+
+    if (cb) cb(true);
+  });
+}
+
+/** Serialized chain — one business quota slot at a time (parallel GMAPS_RESULT safe). */
+let _gmapsQuotaChain = Promise.resolve();
+
+/**
+ * Consume one Maps business slot if allowed (Free plan only).
+ *
+ * @param {function(boolean, boolean): void} cb  (allowed, atLimit)
+ */
+function _consumeGmapsBusinessQuota(cb) {
+  _gmapsQuotaChain = _gmapsQuotaChain.then(() => new Promise(resolve => {
+    _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_gmaps_count', 'le_gmaps_month']), data => {
+      const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+      if (unlimited) {
+        if (cb) cb(true, false);
+        resolve();
+        return;
+      }
+
+      const month = _getCurrentMonth();
+      let used    = data.le_gmaps_month === month
+        ? parseInt(data.le_gmaps_count || 0, 10)
+        : 0;
+
+      if (used >= FREE_GMAPS_MONTH_LIMIT) {
+        if (cb) cb(false, true);
+        resolve();
+        return;
+      }
+
+      used += 1;
+      const atLimit = used >= FREE_GMAPS_MONTH_LIMIT;
+      _storageSet({ le_gmaps_count: used, le_gmaps_month: month }, () => {
+        _updateGmapsQuotaBar(used, false);
+        applyGmapsLimitLockout(atLimit);
+        if (cb) cb(true, atLimit);
+        resolve();
+      });
+    });
+  }));
+}
+
+/** Upgrade prompt when Free Maps quota is exhausted. */
+function _showGmapsLimitPrompt(used) {
+  const capped = Math.min(used, FREE_GMAPS_MONTH_LIMIT);
+  showErrorToast(`Monthly Maps limit reached — ${capped} / ${FREE_GMAPS_MONTH_LIMIT} businesses saved`);
+  const overlay = document.getElementById('gmaps-limit-overlay');
+  if (overlay) overlay.classList.add('visible');
+}
+
+/**
+ * Lock / unlock Google Maps entry points when monthly quota is exhausted.
+ */
+function applyGmapsLimitLockout(lock) {
+  ['btn-maps', 'btn-gmaps-open-extract'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.disabled = lock;
+    btn.classList.toggle('btn-disabled', lock);
+    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  });
+}
+
 /** Render / refresh the bulk URL quota bar inside the Upload CSV screen. */
 function _updateCsvQuotaBar(used, unlimited) {
   const bar = document.getElementById('csv-quota-bar');
@@ -1978,7 +2144,7 @@ function applyBulkLimitLockout(lock) {
  * @param {boolean} loading
  */
 function _setUpgradeBtnsLoading(loading) {
-  const ids = ['btn-upgrade-pro', 'btn-csv-upgrade', 'btn-limit-upgrade', 'btn-outreach-limit-upgrade', 'btn-header-upgrade'];
+  const ids = ['btn-upgrade-pro', 'btn-csv-upgrade', 'btn-limit-upgrade', 'btn-outreach-limit-upgrade', 'btn-gmaps-limit-upgrade', 'btn-header-upgrade'];
   ids.forEach(id => {
     const btn = document.getElementById(id);
     if (!btn) return;
@@ -2043,6 +2209,7 @@ function _openTab(url) {
 document.getElementById('btn-csv-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-outreach-limit-upgrade')?.addEventListener('click', openStripeCheckout);
+document.getElementById('btn-gmaps-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-upgrade-pro')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-header-upgrade')?.addEventListener('click', openStripeCheckout);
 
@@ -3154,6 +3321,8 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
   let _gmapsAllSelected  = false;
   let _gmapsContacts     = [];   // final contacts for export
   let _gmapsAbortPending = false;
+  let _gmapsQuotaStopped = false;
+  let _gmapsPostExtractStarted = false;
   let _gmapsSeenEmails   = new Set();
   let _gmapsSeenPhones   = new Set();
   let _gmapsWatchdog     = null; // timer to detect silent content-script death
@@ -3229,6 +3398,8 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     _gmapsResults      = [];
     _gmapsContacts     = [];
     _gmapsAllSelected  = false;
+    _gmapsQuotaStopped = false;
+    _gmapsPostExtractStarted = false;
     _gmapsSeenEmails   = new Set();
     _gmapsSeenPhones   = new Set();
     if (progressWrap) progressWrap.style.display = 'none';
@@ -3258,6 +3429,14 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     _resetGmapsScreen();
     _gmapsAbortPending = false;
 
+    const canStart = await new Promise(resolve => _checkGmapsQuotaForStart(resolve));
+    if (!canStart) {
+      if (emptyEl)    emptyEl.style.display = '';
+      if (emptyTitle) emptyTitle.textContent = 'Monthly limit reached';
+      if (emptySub)   emptySub.textContent   = `You've saved ${FREE_GMAPS_MONTH_LIMIT} businesses this month. Upgrade to PRO for unlimited Maps extraction.`;
+      return;
+    }
+
     // Get active tab
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) {
@@ -3279,6 +3458,12 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
   document.getElementById('btn-gmaps-open-extract')?.addEventListener('click', async () => {
     const raw = (searchInput?.value || '').trim();
     if (!raw) return;
+
+    const canStart = await new Promise(resolve => _checkGmapsQuotaForStart(resolve));
+    if (!canStart) {
+      _showGmapsLimitPrompt(FREE_GMAPS_MONTH_LIMIT);
+      return;
+    }
 
     let mapsUrl;
     if (/^https?:\/\//i.test(raw)) {
@@ -3818,9 +4003,200 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     openDownloadModal();
   });
 
+  // ── Stop extraction when Free monthly business quota is hit ──
+  function _stopGmapsForQuota() {
+    if (_gmapsQuotaStopped || _gmapsPostExtractStarted) return;
+    _gmapsQuotaStopped = true;
+    if (_gmapsTabId) {
+      chrome.tabs.sendMessage(_gmapsTabId, { type: 'GMAPS_ABORT' }, () => {});
+    }
+    if (btnMapsAbort) btnMapsAbort.style.display = 'none';
+
+    const saved = _gmapsResults.length;
+    showErrorToast(
+      saved > 0
+        ? `Saved ${saved} business${saved !== 1 ? 'es' : ''} — monthly limit (${FREE_GMAPS_MONTH_LIMIT}) reached`
+        : `Monthly Maps limit reached (${FREE_GMAPS_MONTH_LIMIT} businesses). Upgrade for unlimited extraction.`
+    );
+
+    _runGmapsPostExtract();
+  }
+
+  // ── Phase 3 pipeline (website crawl) after Maps listing extract ──
+  function _runGmapsPostExtract() {
+    if (_gmapsPostExtractStarted) return;
+    _gmapsPostExtractStarted = true;
+    _clearGmapsWatchdog();
+    if (btnMapsAbort) btnMapsAbort.style.display = 'none';
+
+    // Safety cleanup: any row still showing "Loading…" never got a result
+    if (urlListEl) {
+      urlListEl.querySelectorAll('.url-row-scanning').forEach(el => {
+        el.textContent = 'No data';
+        el.className = 'url-row-status url-row-none';
+        const spinner = el.closest('.url-row')?.querySelector('.url-row-spinner');
+        if (spinner) {
+          spinner.outerHTML = '<span class="url-row-icon icon-none"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>';
+        }
+      });
+    }
+
+    _setGmapsBar(90);
+    _setGmapsPhase('Extracting emails from websites…');
+
+    const websiteUrls = _gmapsResults
+      .map(b => b.website)
+      .filter(u => u && u.startsWith('http'));
+
+    if (!websiteUrls.length) {
+      if (urlListEl) urlListEl.style.display = 'none';
+      _buildAllMapsCards(new Map());
+      _finaliseGmapsDone(_gmapsQuotaStopped);
+      _saveGmapsToHistory(new Map(), new Map());
+      return;
+    }
+
+    if (!window.BulkExtractor) {
+      if (urlListEl) urlListEl.style.display = 'none';
+      _buildAllMapsCards(new Map());
+      _finaliseGmapsDone(_gmapsQuotaStopped);
+      _saveGmapsToHistory(new Map(), new Map());
+      return;
+    }
+
+    if (emailRow) emailRow.style.display = '';
+    if (emailText) emailText.textContent = `Scanning ${websiteUrls.length} website${websiteUrls.length !== 1 ? 's' : ''} for emails…`;
+
+    const emailsMap  = new Map();
+    const socialsMap = new Map();
+
+    if (urlListEl) urlListEl.style.display = 'none';
+    _buildAllMapsCards(emailsMap, socialsMap);
+    if (scanBottom) scanBottom.style.display = '';
+    _updateGmapsSelCount();
+
+    const CONCURRENCY   = 4;
+    const CRAWL_CAP     = 30;
+    let sitesDone       = 0;
+    let totalPagesDone  = 0;
+    let totalPagesEst   = websiteUrls.length;
+
+    if (crawlWrap) crawlWrap.style.display = 'block';
+
+    function _updateCrawlBar() {
+      const pct = totalPagesEst > 0 ? Math.min(100, Math.round((totalPagesDone / totalPagesEst) * 100)) : 0;
+      if (crawlFill)  crawlFill.style.width  = pct + '%';
+      if (crawlPct)   crawlPct.textContent   = pct + '%';
+      if (crawlLabel) crawlLabel.textContent  =
+        `Crawling websites · ${sitesDone} / ${websiteUrls.length} sites · ${totalPagesDone} pages · ${_gmapsSeenEmails.size} emails`;
+    }
+
+    function _fetchUrl(fetchUrl, timeoutMs) {
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), timeoutMs);
+        chrome.runtime.sendMessage({ type: 'FETCH_URL', url: fetchUrl }, res => {
+          clearTimeout(timer);
+          if (chrome.runtime.lastError) { resolve(null); return; }
+          resolve(res || null);
+        });
+      });
+    }
+
+    async function _fetchOneSite(url) {
+      try {
+        if (!window.LeadExtractor) return null;
+        const parser = new DOMParser();
+
+        const resp = await _fetchUrl(url, 8000);
+        if (!resp || !resp.html) return null;
+
+        totalPagesDone++;
+        _updateCrawlBar();
+
+        const doc       = parser.parseFromString(resp.html, 'text/html');
+        const extractor = new window.LeadExtractor({ sourceUrl: url });
+        extractor.scanPage(doc, resp.html);
+
+        const fetchFn = u => _fetchUrl(u, 6000);
+        let allPages  = [];
+        try {
+          allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP);
+        } catch (_) {}
+
+        const relevantPages = window.LeadExtractor.detectRelevantPages(doc, url);
+        const seenPages     = new Set([url, ...allPages]);
+        const extraPages    = relevantPages.filter(u => !seenPages.has(u));
+        const pagesToScan   = [...allPages, ...extraPages].slice(0, CRAWL_CAP);
+
+        totalPagesEst += pagesToScan.length;
+        _updateCrawlBar();
+
+        const PAGE_BATCH = 5;
+        for (let p = 0; p < pagesToScan.length && !_gmapsAbortPending; p += PAGE_BATCH) {
+          await Promise.allSettled(pagesToScan.slice(p, p + PAGE_BATCH).map(async pageUrl => {
+            try {
+              const subResp = await _fetchUrl(pageUrl, 6000);
+              if (subResp && subResp.html) {
+                const subDoc = parser.parseFromString(subResp.html, 'text/html');
+                extractor.scanAdditionalPage(subDoc, pageUrl, subResp.html);
+              }
+            } catch (_) {}
+            totalPagesDone++;
+            _updateCrawlBar();
+          }));
+        }
+
+        return extractor.getResults();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function _runParallelPhase3() {
+      const chunks = [];
+      for (let i = 0; i < websiteUrls.length; i += CONCURRENCY) {
+        chunks.push(websiteUrls.slice(i, i + CONCURRENCY));
+      }
+      for (const chunk of chunks) {
+        if (_gmapsAbortPending) break;
+        await Promise.all(chunk.map(async url => {
+          const result = await _fetchOneSite(url);
+          sitesDone++;
+          _setGmapsBar(Math.round(88 + (sitesDone / websiteUrls.length) * 12));
+          if (emailText) emailText.textContent =
+            `${sitesDone} / ${websiteUrls.length} sites crawled · ${_gmapsSeenEmails.size} emails found`;
+          if (!result) return;
+          const emails      = (result.emails      || []).map(e => ({ email: e.email }));
+          const phones      = (result.phones      || []).map(p => typeof p === 'object' ? (p.phone || '') : p).filter(Boolean);
+          const socialLinks = (result.socialLinks || []);
+          const biz = _gmapsResults.find(b => b.website === url);
+          if (!biz) return;
+          const bizKey = biz._idx !== undefined ? biz._idx : biz.name;
+          if (emails.length)      { emailsMap.set(bizKey, emails);      _gmapsUpdateCardEmails(biz, emails); }
+          if (phones.length)      { _gmapsUpdateCardPhones(biz, phones); }
+          if (socialLinks.length) {
+            const _existS = socialsMap.get(bizKey) || [];
+            const _seenS  = new Set(_existS.map(s => s.platform));
+            socialsMap.set(bizKey, [..._existS, ...socialLinks.filter(s => !_seenS.has(s.platform))]);
+            _gmapsUpdateCardSocials(biz, socialLinks);
+          }
+        }));
+      }
+    }
+
+    _runParallelPhase3().then(() => {
+      _finaliseGmapsDone(_gmapsQuotaStopped);
+      _saveGmapsToHistory(emailsMap, socialsMap);
+    }).catch(() => {
+      _finaliseGmapsDone(_gmapsQuotaStopped);
+      _saveGmapsToHistory(emailsMap, socialsMap);
+    });
+  }
+
   // ── Message listener for Maps progress ───────────────────
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg.type?.startsWith('GMAPS_')) return;
+    if (_gmapsQuotaStopped && msg.type !== 'GMAPS_DONE') return;
     _resetGmapsWatchdog(); // reset on every message so watchdog only fires on true silence
 
     if (msg.type === 'GMAPS_PROGRESS') {
@@ -3844,9 +4220,9 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     }
 
     if (msg.type === 'GMAPS_RESULT') {
+      if (_gmapsQuotaStopped) return;
       const b = msg.business;
       if (b) {
-        // Use index as the unique key — avoids collapsing same-name businesses
         b._idx = msg.index;
         const existing = _gmapsResults.find(r => r._idx === msg.index);
         if (existing) {
@@ -3855,16 +4231,25 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
           if (b.email   && !existing.email)                           existing.email       = b.email;
           if (b.address && !existing.address)                         existing.address     = b.address;
           if (b.socialLinks?.length && !existing.socialLinks?.length) existing.socialLinks = b.socialLinks;
+          _gmapsUpsertRow(existing, 'done');
         } else {
-          _gmapsResults.push(b);
+          _consumeGmapsBusinessQuota((allowed, atLimit) => {
+            if (!allowed) {
+              _stopGmapsForQuota();
+              return;
+            }
+            _gmapsResults.push(b);
+            _gmapsUpsertRow(b, 'done');
+            if (atLimit) _stopGmapsForQuota();
+          });
         }
-        _gmapsUpsertRow(b, 'done');
       }
       return;
     }
 
     // GMAPS_SUPPLEMENT — click-fallback supplement: merge into existing result
     if (msg.type === 'GMAPS_SUPPLEMENT') {
+      if (_gmapsQuotaStopped) return;
       const b = msg.business;
       if (b) {
         const existing = _gmapsResults.find(r => r._idx === msg.index);
@@ -3890,190 +4275,14 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     }
 
     if (msg.type === 'GMAPS_DONE') {
-      _clearGmapsWatchdog();
-      // Maps extraction done — now run email extraction on websites
+      if (_gmapsPostExtractStarted) return;
       _gmapsResults = (msg.results && msg.results.length) ? msg.results : _gmapsResults;
-      if (btnMapsAbort) btnMapsAbort.style.display = 'none';
-
-      // Safety cleanup: any row still showing "Loading…" never got a result
-      // (e.g. content script was interrupted). Mark them as "No data".
-      if (urlListEl) {
-        urlListEl.querySelectorAll('.url-row-scanning').forEach(el => {
-          el.textContent = 'No data';
-          el.className = 'url-row-status url-row-none';
-          const spinner = el.closest('.url-row')?.querySelector('.url-row-spinner');
-          if (spinner) {
-            spinner.outerHTML = '<span class="url-row-icon icon-none"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>';
-          }
-        });
-      }
-
-      _setGmapsBar(90);
-      _setGmapsPhase('Extracting emails from websites…');
-
-      const websiteUrls = _gmapsResults
-        .map(b => b.website)
-        .filter(u => u && u.startsWith('http'));
-
-      if (!websiteUrls.length) {
-        // No websites — just show cards with phone/address data
-        if (urlListEl) urlListEl.style.display = 'none';
-        _buildAllMapsCards(new Map());
-        _finaliseGmapsDone();
-        _saveGmapsToHistory(new Map(), new Map());
-        return;
-      }
-
-      // Use BulkExtractor on website URLs
-      if (!window.BulkExtractor) {
-        if (urlListEl) urlListEl.style.display = 'none';
-        _buildAllMapsCards(new Map());
-        _finaliseGmapsDone();
-        _saveGmapsToHistory(new Map(), new Map());
-        return;
-      }
-
-      if (emailRow) emailRow.style.display = '';
-      if (emailText) emailText.textContent = `Scanning ${websiteUrls.length} website${websiteUrls.length !== 1 ? 's' : ''} for emails…`;
-
-      const emailsMap  = new Map(); // businessName → [{email, type}]
-      const socialsMap = new Map(); // businessName → [{platform, url}]
-
-      // Pre-build cards immediately (no emails/socials yet)
-      if (urlListEl) urlListEl.style.display = 'none';
-      _buildAllMapsCards(emailsMap, socialsMap);
-      if (scanBottom) scanBottom.style.display = '';
-      _updateGmapsSelCount();
-
-      // ── Parallel Phase 3 — full site crawl, 4 websites at a time ──
-      const CONCURRENCY   = 4;
-      const CRAWL_CAP     = 30;   // max pages per site (beyond homepage)
-      let sitesDone       = 0;
-      let totalPagesDone  = 0;
-      let totalPagesEst   = websiteUrls.length; // starts at 1 page/site, grows as we discover
-
-      // Show crawl bar
-      if (crawlWrap) crawlWrap.style.display = 'block';
-
-      function _updateCrawlBar() {
-        const pct = totalPagesEst > 0 ? Math.min(100, Math.round((totalPagesDone / totalPagesEst) * 100)) : 0;
-        if (crawlFill)  crawlFill.style.width  = pct + '%';
-        if (crawlPct)   crawlPct.textContent   = pct + '%';
-        if (crawlLabel) crawlLabel.textContent  =
-          `Crawling websites · ${sitesDone} / ${websiteUrls.length} sites · ${totalPagesDone} pages · ${_gmapsSeenEmails.size} emails`;
-      }
-
-      // Fetch a URL via background, with timeout. Returns response or null.
-      function _fetchUrl(fetchUrl, timeoutMs) {
-        return new Promise((resolve) => {
-          const timer = setTimeout(() => resolve(null), timeoutMs);
-          chrome.runtime.sendMessage({ type: 'FETCH_URL', url: fetchUrl }, res => {
-            clearTimeout(timer);
-            if (chrome.runtime.lastError) { resolve(null); return; }
-            resolve(res || null);
-          });
-        });
-      }
-
-      async function _fetchOneSite(url) {
-        try {
-          if (!window.LeadExtractor) return null;
-          const parser = new DOMParser();
-
-          // ── Homepage ─────────────────────────────────────────
-          const resp = await _fetchUrl(url, 8000);
-          if (!resp || !resp.html) return null;
-
-          totalPagesDone++;
-          _updateCrawlBar();
-
-          const doc       = parser.parseFromString(resp.html, 'text/html');
-          const extractor = new window.LeadExtractor({ sourceUrl: url });
-          extractor.scanPage(doc, resp.html);
-
-          // ── Full site crawl via discoverAllPages (sitemap + link crawl) ──
-          const fetchFn = u => _fetchUrl(u, 6000);
-          let allPages  = [];
-          try {
-            allPages = await window.LeadExtractor.discoverAllPages(url, fetchFn, CRAWL_CAP);
-          } catch (_) {}
-
-          // Merge with DOM-detected relevant pages (contact/about/team) — no duplicates
-          const relevantPages = window.LeadExtractor.detectRelevantPages(doc, url);
-          const seenPages     = new Set([url, ...allPages]);
-          const extraPages    = relevantPages.filter(u => !seenPages.has(u));
-          const pagesToScan   = [...allPages, ...extraPages].slice(0, CRAWL_CAP);
-
-          // Update estimate so bar reflects actual work
-          totalPagesEst += pagesToScan.length;
-          _updateCrawlBar();
-
-          // Scan all pages in parallel batches of 5
-          const PAGE_BATCH = 5;
-          for (let p = 0; p < pagesToScan.length && !_gmapsAbortPending; p += PAGE_BATCH) {
-            await Promise.allSettled(pagesToScan.slice(p, p + PAGE_BATCH).map(async pageUrl => {
-              try {
-                const subResp = await _fetchUrl(pageUrl, 6000);
-                if (subResp && subResp.html) {
-                  const subDoc = parser.parseFromString(subResp.html, 'text/html');
-                  extractor.scanAdditionalPage(subDoc, pageUrl, subResp.html);
-                }
-              } catch (_) {}
-              totalPagesDone++;
-              _updateCrawlBar();
-            }));
-          }
-
-          return extractor.getResults();
-        } catch (_) {
-          return null;
-        }
-      }
-
-      async function _runParallelPhase3() {
-        const chunks = [];
-        for (let i = 0; i < websiteUrls.length; i += CONCURRENCY) {
-          chunks.push(websiteUrls.slice(i, i + CONCURRENCY));
-        }
-        for (const chunk of chunks) {
-          if (_gmapsAbortPending) break;
-          await Promise.all(chunk.map(async url => {
-            const result = await _fetchOneSite(url);
-            sitesDone++;
-            _setGmapsBar(Math.round(88 + (sitesDone / websiteUrls.length) * 12));
-            if (emailText) emailText.textContent =
-              `${sitesDone} / ${websiteUrls.length} sites crawled · ${_gmapsSeenEmails.size} emails found`;
-            if (!result) return;
-            const emails      = (result.emails      || []).map(e => ({ email: e.email }));
-            const phones      = (result.phones      || []).map(p => typeof p === 'object' ? (p.phone || '') : p).filter(Boolean);
-            const socialLinks = (result.socialLinks || []);
-            const biz = _gmapsResults.find(b => b.website === url);
-            if (!biz) return;
-            const bizKey = biz._idx !== undefined ? biz._idx : biz.name;
-            if (emails.length)      { emailsMap.set(bizKey, emails);      _gmapsUpdateCardEmails(biz, emails); }
-            if (phones.length)      { _gmapsUpdateCardPhones(biz, phones); }
-            if (socialLinks.length) {
-              const _existS = socialsMap.get(bizKey) || [];
-              const _seenS  = new Set(_existS.map(s => s.platform));
-              socialsMap.set(bizKey, [..._existS, ...socialLinks.filter(s => !_seenS.has(s.platform))]);
-              _gmapsUpdateCardSocials(biz, socialLinks);
-            }
-          }));
-        }
-      }
-
-      _runParallelPhase3().then(() => {
-        _finaliseGmapsDone();
-        _saveGmapsToHistory(emailsMap, socialsMap);
-      }).catch(() => {
-        _finaliseGmapsDone();
-        _saveGmapsToHistory(emailsMap, socialsMap);
-      });
+      _runGmapsPostExtract();
     }
   });
 
   // ── Finalise done state ───────────────────────────────────
-  function _finaliseGmapsDone() {
+  function _finaliseGmapsDone(quotaLimited) {
     if (progressWrap) progressWrap.style.display = 'none';
     if (emailRow)     emailRow.style.display = 'none';
     if (crawlWrap)    crawlWrap.style.display = 'none';
@@ -4083,7 +4292,11 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     _updateGmapsSelCount();
 
     const total = cardsWrap ? cardsWrap.querySelectorAll('.le-card').length : _gmapsResults.length;
-    showToast(`Done — ${total} business${total !== 1 ? 'es' : ''} extracted`);
+    if (quotaLimited) {
+      showToast(`Done — ${total} business${total !== 1 ? 'es' : ''} saved (monthly limit reached)`);
+    } else {
+      showToast(`Done — ${total} business${total !== 1 ? 'es' : ''} extracted`);
+    }
   }
 
   // ── Save to history ───────────────────────────────────────
@@ -4809,6 +5022,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initCsvQuota();       // bulk URL quota bar + CSV lockout
   initScanQuota();      // page scan quota bar + scan lockout
   initOutreachQuota();  // outreach generation quota bar + lockout
+  initGmapsQuota();     // Google Maps business quota bar + lockout
   initResumeBanner();
   initManualScan();
   setTimeout(initReferralStats, 350); // defer Supabase fetch until after panel open animation
@@ -4829,15 +5043,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const CSV_KEYS  = new Set(['le_bulk_urls', 'le_bulk_month']);
     const SCAN_KEYS     = new Set(['le_scan_count', 'le_scan_month']);
     const OUTREACH_KEYS = new Set(['le_outreach_count', 'le_outreach_month']);
+    const GMAPS_KEYS    = new Set(['le_gmaps_count', 'le_gmaps_month']);
 
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       const keys = Object.keys(changes);
       // Any plan change → full re-init (badges + quota + lockout)
-      if (keys.some(k => PLAN_KEYS.has(k) || CSV_KEYS.has(k) || SCAN_KEYS.has(k) || OUTREACH_KEYS.has(k))) {
+      if (keys.some(k => PLAN_KEYS.has(k) || CSV_KEYS.has(k) || SCAN_KEYS.has(k) || OUTREACH_KEYS.has(k) || GMAPS_KEYS.has(k))) {
         initCsvQuota();
         initScanQuota();
         initOutreachQuota();
+        initGmapsQuota();
       }
       // Theme change → apply immediately
       if ('le_theme' in changes) {
