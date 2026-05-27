@@ -325,6 +325,10 @@ popup/
 │   ├── csv-bulk.js
 │   ├── scan.js
 │   ├── outreach-ui.js
+│   ├── core.js
+│   ├── onboarding.js
+│   ├── lead-meta.js
+│   ├── recent-activity.js
 │   ├── history-bridge.js
 │   └── account.js
 ```
@@ -338,7 +342,7 @@ popup/
 - [x] **3.5** Extrage `scan.js` (Scan Page, filtre, carduri, verificare)
 - [x] **3.6** Extrage `outreach-ui.js` (issue picker, message generator UI)
 - [x] **3.7** Extrage `history-bridge.js` + `account.js` (plan badge, referral, ZB widget)
-- [ ] **3.8** Slim `popup.js` — doar init, nav, message listeners, wiring
+- [x] **3.8** Slim `popup.js` — doar init, nav, message listeners, wiring
 - [ ] **3.9** Actualizează `popup.html` script order; smoke test complet
 - [ ] **3.10** Marchează Faza 3 ✅
 
@@ -403,3 +407,4 @@ popup/
 | 2026-05-27 | 3 | 3.5: extracted `popup/modules/scan.js` — Scan Page, cards, basic verify, scan quota |
 | 2026-05-27 | 3 | 3.6: extracted `popup/modules/outreach-ui.js` — issue picker, message generator UI, outreach quota |
 | 2026-05-27 | 3 | 3.7: extracted `history-bridge.js` + `account.js` — history screen, plan badge, referral, ZB widget |
+| 2026-05-27 | 3 | 3.8: slim `popup.js` (~246 lines) — `core`, `onboarding`, `lead-meta`, `recent-activity` modules |

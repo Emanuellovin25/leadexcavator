@@ -58,6 +58,17 @@ module.exports = {
   },
   overrides: [
     {
+      files: ['popup/popup.js'],
+      globals: {
+        showToast: 'readonly',
+        _storageGet: 'readonly',
+        initOnboarding: 'readonly',
+        _initPopupLeadMeta: 'readonly',
+        _initRecentActivity: 'readonly',
+        ExportUI: 'readonly',
+      },
+    },
+    {
       files: ['popup/modules/**/*.js'],
       globals: {
         _storageGet: 'readonly',
@@ -103,6 +114,9 @@ module.exports = {
         _plmTagIcon: 'readonly',
         _plmOpenPanel: 'readonly',
         _plmLoad: 'readonly',
+        initOnboarding: 'readonly',
+        _initPopupLeadMeta: 'readonly',
+        _initRecentActivity: 'readonly',
         Account: 'readonly',
         HistoryBridge: 'readonly',
         OutreachUI: 'readonly',

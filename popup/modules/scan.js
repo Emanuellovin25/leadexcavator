@@ -243,23 +243,6 @@ const _scanHistoryHosts    = new Map();
 
 let verificationRunning   = false;
 
-function _dedupSocialLinks(links) {
-  if (!Array.isArray(links)) return [];
-  const seenPlatform = new Set();
-  const seenUrl      = new Set();
-  return links.filter(s => {
-    if (!s || !s.url) return false;
-    const urlKey = s.url.replace(/\/$/, '').toLowerCase();
-    if (seenUrl.has(urlKey)) return false;
-    seenUrl.add(urlKey);
-    if (s.platform) {
-      if (seenPlatform.has(s.platform)) return false;
-      seenPlatform.add(s.platform);
-    }
-    return true;
-  });
-}
-
 function _verifTagClass(status) {
   const map = {
     valid: 'vt-valid', invalid: 'vt-invalid', bounce: 'vt-bounce',
