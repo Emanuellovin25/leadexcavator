@@ -1172,10 +1172,61 @@ class LeadExtractor {
     return false;
   }
 
+  /** chrome.storage.session key for cached discovery URLs (hostname without www). */
+  static _discoveryCacheKey(hostname) {
+    const h = String(hostname || '').toLowerCase().replace(/^www\./, '');
+    return h ? `le_discovery_${h}` : '';
+  }
+
+  static _discoveryCacheTtlMs() {
+    const cfg = typeof globalThis.Config !== 'undefined' ? globalThis.Config : null;
+    return cfg?.DISCOVERY_CACHE_TTL_MS ?? 30 * 60 * 1000;
+  }
+
+  /** Cached page URLs from a prior discoverAllPages run (Scan Page). */
+  static async getCachedDiscoveryPages(hostname) {
+    const key = LeadExtractor._discoveryCacheKey(hostname);
+    if (!key || typeof chrome === 'undefined' || !chrome.storage?.session) return null;
+    try {
+      const data = await chrome.storage.session.get(key);
+      const entry = data[key];
+      if (!entry || !Array.isArray(entry.pages) || entry.pages.length === 0) return null;
+      if (!entry.cachedAt || Date.now() - entry.cachedAt > LeadExtractor._discoveryCacheTtlMs()) {
+        return null;
+      }
+      return entry.pages;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static async setCachedDiscoveryPages(hostname, pages) {
+    const key = LeadExtractor._discoveryCacheKey(hostname);
+    if (!key || typeof chrome === 'undefined' || !chrome.storage?.session) return;
+    if (!Array.isArray(pages) || pages.length === 0) return;
+    try {
+      await chrome.storage.session.set({
+        [key]: { pages, cachedAt: Date.now() },
+      });
+    } catch (_) {}
+  }
+
   static async discoverAllPages(originUrl, fetchFn, maxPages = 150, options = {}) {
-    const { homeHtml, relevantPages = [] } = options;
+    const { homeHtml, relevantPages = [], useDiscoveryCache = true } = options;
     let origin;
-    try { origin = new URL(originUrl).origin; } catch (_) { return []; }
+    let hostname = '';
+    try {
+      const parsed = new URL(originUrl);
+      origin = parsed.origin;
+      hostname = parsed.hostname;
+    } catch (_) {
+      return [];
+    }
+
+    if (useDiscoveryCache) {
+      const cached = await LeadExtractor.getCachedDiscoveryPages(hostname);
+      if (cached) return cached.slice(0, maxPages);
+    }
 
     const found  = new Set();
     const parser = new DOMParser();
@@ -1290,7 +1341,11 @@ class LeadExtractor {
     const arr = Array.from(found);
     arr.sort((a, b) => LeadExtractor.scorePageUrl(b) - LeadExtractor.scorePageUrl(a));
 
-    return arr.slice(0, maxPages);
+    const result = arr.slice(0, maxPages);
+    if (useDiscoveryCache) {
+      await LeadExtractor.setCachedDiscoveryPages(hostname, result);
+    }
+    return result;
   }
 
 

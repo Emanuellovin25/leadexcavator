@@ -48,6 +48,7 @@ window.Config = Object.freeze({
   REFERRAL_BONUS_DAYS: 14,    // days granted per successful referral
   REFERRAL_MAX_REWARDS: 10,   // max referral rewards per account
   STATS_CACHE_TTL_MS:  60 * 1000,  // 1-minute local stats cache
+  DISCOVERY_CACHE_TTL_MS: 30 * 60 * 1000,  // per-hostname scan discovery (chrome.storage.session)
 
   // ─── History retention (local chrome.storage only — no cloud sync) ─
   HISTORY_FREE_DAYS:  14,   // Free plan: show/keep last 14 days on this device

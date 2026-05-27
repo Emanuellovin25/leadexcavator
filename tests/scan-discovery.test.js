@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const ORIGIN = 'https://example.com';
 const ORIGIN_URL = `${ORIGIN}/`;
@@ -49,6 +49,94 @@ function fallbackProbeFetches(fetched) {
     return FALLBACK_PROBE_SUFFIXES.some((s) => clean === `${ORIGIN}${s}`);
   });
 }
+
+const DISCOVERY_CACHE_KEY = 'le_discovery_example.com';
+
+function installSessionStorageMock(store = {}) {
+  globalThis.chrome = {
+    storage: {
+      session: {
+        get: vi.fn(async (keys) => {
+          const list = Array.isArray(keys) ? keys : [keys];
+          const out = {};
+          for (const k of list) out[k] = store[k];
+          return out;
+        }),
+        set: vi.fn(async (obj) => {
+          Object.assign(store, obj);
+        }),
+      },
+    },
+  };
+}
+
+describe('LeadExtractor.discoverAllPages — session cache', () => {
+  afterEach(() => {
+    delete globalThis.chrome;
+  });
+
+  it('returns cached pages without fetching sitemap on second scan', async () => {
+    const store = {
+      [DISCOVERY_CACHE_KEY]: {
+        pages: [`${ORIGIN}/about`, `${ORIGIN}/contact`],
+        cachedAt: Date.now(),
+      },
+    };
+    installSessionStorageMock(store);
+    const fetched = [];
+    const fetchFn = makeFetchFn({ fetched });
+
+    const pages = await globalThis.LeadExtractor.discoverAllPages(
+      ORIGIN_URL,
+      fetchFn,
+      150,
+      { homeHtml: HOME_HTML },
+    );
+
+    expect(pages).toEqual([`${ORIGIN}/about`, `${ORIGIN}/contact`]);
+    expect(fetched.filter((u) => u.includes('sitemap'))).toHaveLength(0);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('refetches when cache entry is expired', async () => {
+    const store = {
+      [DISCOVERY_CACHE_KEY]: {
+        pages: [`${ORIGIN}/stale`],
+        cachedAt: Date.now() - 31 * 60 * 1000,
+      },
+    };
+    installSessionStorageMock(store);
+    const fetched = [];
+    const fetchFn = makeFetchFn({ fetched });
+
+    const pages = await globalThis.LeadExtractor.discoverAllPages(
+      ORIGIN_URL,
+      fetchFn,
+      150,
+      { homeHtml: HOME_HTML },
+    );
+
+    expect(pages).toContain(`${ORIGIN}/about`);
+    expect(fetched.some((u) => u.includes('sitemap'))).toBe(true);
+  });
+
+  it('stores discovery result in session after a full run', async () => {
+    const store = {};
+    installSessionStorageMock(store);
+    const fetched = [];
+    const fetchFn = makeFetchFn({ fetched });
+
+    await globalThis.LeadExtractor.discoverAllPages(
+      ORIGIN_URL,
+      fetchFn,
+      150,
+      { homeHtml: HOME_HTML },
+    );
+
+    expect(store[DISCOVERY_CACHE_KEY]?.pages).toContain(`${ORIGIN}/contact`);
+    expect(store[DISCOVERY_CACHE_KEY]?.cachedAt).toBeGreaterThan(0);
+  });
+});
 
 describe('LeadExtractor.discoverAllPages — homeHtml option', () => {
   it('skips origin fetch when homeHtml is provided', async () => {
