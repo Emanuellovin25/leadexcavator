@@ -1,0 +1,1478 @@
+/* ═══════════════════════════════════════════════════════════
+   LEAD EXCAVATOR — popup/modules/scan.js
+   Scan Page, cards, basic verification, scan quota
+═══════════════════════════════════════════════════════════ */
+
+'use strict';
+
+window.Scan = (() => {
+  const FREE_SCAN_MONTH_LIMIT = window.Config?.FREE_SCAN_MONTH_LIMIT ?? 25;
+
+// ─── Feedback Dropdowns ───────────────────────────────────
+
+// Color coding for each feedback option
+const FEEDBACK_META = {
+  'Sent — got reply':  { color: 'var(--green)',    title: 'Sent — got reply' },
+  'Sent — no reply':   { color: 'var(--yellow)',   title: 'Sent — no reply' },
+  'Real bounce':       { color: 'var(--accent)',   title: 'Real bounce' },
+  'Did not send':      { color: 'var(--text-dim)', title: 'Did not send' },
+};
+
+/**
+ * Single source-of-truth HTML for the per-card feedback dropdown.
+ * Derived from FEEDBACK_META so any new option added there
+ * automatically appears in every card — Manual Scan and CSV alike.
+ */
+const _FEEDBACK_ROW_HTML = `
+        <div class="le-feedback-row">
+          <button class="btn-icon row-feedback" aria-label="Feedback">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <div class="feedback-dd">
+            ${Object.keys(FEEDBACK_META).map(label => `<button class="fb-opt">${label}</button>`).join('\n            ')}
+          </div>
+        </div>`;
+
+/**
+ * Bind feedback dropdown to a .le-card element.
+ * Feedback button lives inside .le-card-body → .le-feedback-row
+ */
+function bindFeedbackRow(card) {
+  const btn = card.querySelector('.row-feedback');
+  const dd  = card.querySelector('.feedback-dd');
+  if (!btn || !dd) return;
+
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    const isOpen = dd.classList.contains('open');
+    document.querySelectorAll('.feedback-dd.open').forEach(d => d.classList.remove('open'));
+    if (!isOpen) dd.classList.add('open');
+  });
+
+  dd.querySelectorAll('.fb-opt').forEach(opt => {
+    opt.addEventListener('click', e => {
+      e.stopPropagation();
+      dd.classList.remove('open');
+
+      const label = opt.textContent.trim();
+      const meta  = FEEDBACK_META[label] || { color: 'var(--text-dim)', title: label };
+
+      // Show / update the indicator dot inside .feedback-wrap
+      const wrap = btn.closest('.le-feedback-row');
+      let indicator = wrap.querySelector('.fb-indicator');
+      if (!indicator) {
+        indicator = document.createElement('span');
+        indicator.className = 'fb-indicator';
+        wrap.insertBefore(indicator, btn);
+      }
+      indicator.style.background = meta.color;
+      indicator.title = meta.title;
+
+      btn.classList.add('has-feedback');
+      card.dataset.feedback = label;
+
+      showToast('Feedback saved');
+    });
+  });
+}
+
+document.addEventListener('click', () => {
+  document.querySelectorAll('.feedback-dd.open').forEach(d => d.classList.remove('open'));
+});
+// ─── Delete Selected ─────────────────────────────────────
+
+document.getElementById('btn-delete-selected')?.addEventListener('click', () => {
+  const selected = document.querySelectorAll('#cards-wrap .le-card.is-checked');
+  if (!selected.length) { showToast('No cards selected'); return; }
+  const count = selected.length;
+  selected.forEach(card => card.remove());
+  window.ExportUI.resetSelectAllLabel();
+  window.ExportUI.updateSelCount();
+  // Update title card count after deletion
+  const wrap = document.getElementById('cards-wrap');
+  const topbarTitle = document.getElementById('scan-topbar-title');
+  if (topbarTitle && wrap) {
+    const cardCount = wrap.querySelectorAll('.le-card').length;
+    if (cardCount === 0) topbarTitle.textContent = 'Results';
+    else if (cardCount === 1) topbarTitle.textContent = wrap.querySelector('.le-card-name')?.textContent || 'Results';
+    else topbarTitle.textContent = `Results · ${cardCount} sites`;
+  }
+  showToast(`${count} contact${count !== 1 ? 's' : ''} deleted`);
+});
+
+// ─── Multi-page Prompt (scan screen) ─────────────────────
+
+document.getElementById('btn-multipage-no')?.addEventListener('click', () => {
+  document.getElementById('multipage-prompt').classList.remove('visible');
+  if (_pendingScanResults && _pendingScanTab) {
+    const hostname = _hostnameFromUrl(_pendingScanTab.url || '');
+    _populateResults(_pendingScanResults, _pendingScanTab.url, hostname);
+    const totalFound = (_pendingScanResults.emails?.length || 0) + (_pendingScanResults.phones?.length || 0);
+    _notifyScanDone(totalFound, hostname);
+  }
+});
+
+document.getElementById('btn-multipage-yes')?.addEventListener('click', () => {
+  document.getElementById('multipage-prompt').classList.remove('visible');
+  _scanAdditionalPages();
+});
+function initScanQuota() {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_scan_count', 'le_scan_month']), data => {
+    const status    = window.Subscription.computeAccess(data);
+    const unlimited = status.hasAccess;
+    const month     = _getCurrentMonth();
+    let   used      = parseInt(data.le_scan_count || 0, 10);
+
+    if (data.le_scan_month !== month) {
+      used = 0;
+      _storageSet({ le_scan_count: 0, le_scan_month: month });
+    }
+
+    _updateScanQuotaBar(used, unlimited);
+    applyScanLimitLockout(!unlimited && used >= FREE_SCAN_MONTH_LIMIT);
+  });
+}
+
+/** Render / refresh the scan quota ring on the main screen. */
+function _updateScanQuotaBar(used, unlimited) {
+  _setMainQuotaRingsVisible(unlimited);
+
+  if (unlimited) {
+    const desc = document.getElementById('scan-action-desc');
+    if (desc) desc.textContent = 'Crawl full site — emails, phones & socials';
+    const overlay = document.getElementById('scan-limit-overlay');
+    if (overlay) overlay.classList.remove('visible');
+    return;
+  }
+
+  const capped  = Math.min(used, FREE_SCAN_MONTH_LIMIT);
+  const limitEl = document.getElementById('scan-limit-total');
+
+  _updateQuotaRing('scan-quota-ring', 'scan-quota-used', 'scan-quota-total', used, FREE_SCAN_MONTH_LIMIT);
+  if (limitEl) limitEl.textContent = FREE_SCAN_MONTH_LIMIT;
+
+  const left = Math.max(0, FREE_SCAN_MONTH_LIMIT - capped);
+  const desc = document.getElementById('scan-action-desc');
+  if (desc) {
+    desc.textContent = left > 0
+      ? `${left} scan${left !== 1 ? 's' : ''} left · full-site crawl included — find your first leads`
+      : 'Free scan limit reached — PRO builds your lead pipeline';
+  }
+
+  const overlay = document.getElementById('scan-limit-overlay');
+  if (overlay) overlay.classList.toggle('visible', capped >= FREE_SCAN_MONTH_LIMIT);
+}
+
+/**
+ * Check scan quota and consume one scan if allowed.
+ * Unlimited users: always allowed, no storage write.
+ *
+ * @param {function(boolean): void} cb  Called with true if scan may proceed
+ */
+function _checkAndConsumeScanQuota(cb) {
+  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_scan_count', 'le_scan_month']), data => {
+    const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+    if (unlimited) { if (cb) cb(true); return; }
+
+    const month = _getCurrentMonth();
+    let used    = data.le_scan_month === month
+      ? parseInt(data.le_scan_count || 0, 10)
+      : 0;
+
+    if (used >= FREE_SCAN_MONTH_LIMIT) {
+      _showScanLimitPrompt(used);
+      applyScanLimitLockout(true);
+      if (cb) cb(false);
+      return;
+    }
+
+    used += 1;
+    _storageSet({ le_scan_count: used, le_scan_month: month }, () => {
+      _updateScanQuotaBar(used, false);
+      applyScanLimitLockout(used >= FREE_SCAN_MONTH_LIMIT);
+      if (cb) cb(true);
+    });
+  });
+}
+
+/** Upgrade prompt when Free scan quota is exhausted. */
+function _showScanLimitPrompt(used) {
+  const capped = Math.min(used, FREE_SCAN_MONTH_LIMIT);
+  showErrorToast(`Free scan limit reached (${capped}/${FREE_SCAN_MONTH_LIMIT}) — PRO builds your lead pipeline`);
+  const overlay = document.getElementById('scan-limit-overlay');
+  if (overlay) overlay.classList.add('visible');
+}
+
+/**
+ * Lock / unlock Scan Page entry points when monthly quota is exhausted.
+ */
+function applyScanLimitLockout(lock) {
+  ['btn-manual', 'btn-new-scan', 'btn-scan-refresh'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.disabled = lock;
+    btn.classList.toggle('btn-disabled', lock);
+    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  });
+}
+// Rescan button on main screen — triggers manual scan flow
+function triggerRescan() {
+  const manualBtn = document.getElementById('btn-manual');
+  if (manualBtn) manualBtn.click();
+}
+
+let _lastScanResults        = null; // set by _populateResults, consumed by _doShowDone
+
+// ── Manual scan enrichment state ─────────────────────────
+let _pendingLeadScore    = null;  // website health score (0-100) from DetectorEngine
+let _pendingTechStack    = [];    // tech stack chips [{ id, label, full }]
+let _pendingAddress      = '';    // physical address from Schema.org
+let _pendingDetResults   = [];    // raw detector results (fed to Outreach Builder)
+
+// ── ICP match cache (loaded from storage at startup) ─────
+let _icpKeywords         = [];    // string[] from le_icp_keywords
+
+// ── Session stats (reset each fresh scan) ────────────────
+let _ss_sites  = 0;
+let _ss_emails = 0;
+let _ss_phones = 0;
+let _ss_scores = [];              // lead scores across append sessions
+
+// ── Already-scanned index (hostname → ISO date string) ───
+const _scanHistoryHosts    = new Map();
+
+let verificationRunning   = false;
+
+function _dedupSocialLinks(links) {
+  if (!Array.isArray(links)) return [];
+  const seenPlatform = new Set();
+  const seenUrl      = new Set();
+  return links.filter(s => {
+    if (!s || !s.url) return false;
+    const urlKey = s.url.replace(/\/$/, '').toLowerCase();
+    if (seenUrl.has(urlKey)) return false;
+    seenUrl.add(urlKey);
+    if (s.platform) {
+      if (seenPlatform.has(s.platform)) return false;
+      seenPlatform.add(s.platform);
+    }
+    return true;
+  });
+}
+
+function _verifTagClass(status) {
+  const map = {
+    valid: 'vt-valid', invalid: 'vt-invalid', bounce: 'vt-bounce',
+    basic_valid: 'vt-basic-valid', basic_invalid: 'vt-basic-invalid',
+    unknown: 'vt-unknown', unverified: 'vt-unknown',
+  };
+  return map[(status || '').toLowerCase()] || 'vt-unknown';
+}
+
+/** Find a .le-card whose dataset.emails contains the given email */
+function findRowByEmail(email) {
+  const needle = email.toLowerCase().trim();
+  const selectors = ['#cards-wrap .le-card', '#csv-cards-wrap .le-card', '#gmaps-cards-wrap .le-card'];
+  for (const sel of selectors) {
+    const found = [...document.querySelectorAll(sel)].find(card => {
+      const list = (card.dataset.emails || '').split(',').map(e => e.trim().toLowerCase());
+      return list.includes(needle);
+    });
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Collect all email strings from cards across all result sections */
+function collectEmails() {
+  const all = [];
+  const selectors = ['#cards-wrap .le-card', '#csv-cards-wrap .le-card', '#gmaps-cards-wrap .le-card'];
+  selectors.forEach(sel => {
+    document.querySelectorAll(sel).forEach(card => {
+      const list = (card.dataset.emails || '').split(',').map(e => e.trim()).filter(e => e.includes('@'));
+      all.push(...list);
+    });
+  });
+  return [...new Set(all)];
+}
+
+/** Basic check after scan (free, no credits) — separate from ZeroBounce auto. */
+async function _basicAutoCheck() {
+  if (!window.BasicEmailCheck) return;
+  const autoOn = await new Promise(resolve => {
+    _storageGet(['le_auto_basic_check'], d => resolve(d.le_auto_basic_check !== false));
+  });
+  if (!autoOn) return;
+
+  const emails = collectEmails();
+  if (!emails.length) return;
+  if (verificationRunning) return;
+
+  await window.BasicEmailCheck.checkAll(emails, {
+    onProgress(done, total) {
+      if (!verificationRunning) verificationRunning = true;
+      const progressText = document.getElementById('verify-progress-text');
+      const progressRow  = document.getElementById('verify-progress-row');
+      if (progressRow)  progressRow.classList.add('visible');
+      if (progressText) progressText.textContent = 'Basic check… ' + done + ' / ' + total;
+    },
+    onResult(email, status) {
+      const card = findRowByEmail(email);
+      applyVerifyResult(card, status);
+    },
+    onComplete(summary) {
+      verificationRunning = false;
+      document.getElementById('verify-progress-row')?.classList.remove('visible');
+      updateSummaryBar(summary);
+      _syncActiveHistoryVerification();
+    },
+  });
+}
+
+/**
+ * Apply a verification result to a single .le-card.
+ * status: basic_valid | basic_invalid | unknown | valid | invalid | bounce
+ * ZeroBounce results are never overwritten by basic check.
+ */
+function applyVerifyResult(card, status) {
+  if (!card) return;
+
+  const current = (card.dataset.verification || 'unverified').toLowerCase();
+  const isBasic = ['basic_valid', 'basic_invalid', 'unknown'].includes(status);
+  if (isBasic && window.BasicEmailCheck?.isZeroBounceStatus(current)) return;
+
+  const labelFn = window.BasicEmailCheck?.statusLabel || (s => s);
+  const dotClass = {
+    valid:          's-valid',
+    invalid:        's-invalid',
+    bounce:         's-bounce',
+    basic_valid:    's-basic-valid',
+    basic_invalid:  's-basic-invalid',
+    unknown:        's-grey',
+  }[status] || 's-grey';
+
+  const dot = card.querySelector('.le-card-status');
+  if (dot) {
+    dot.className = 'le-card-status ' + dotClass;
+    dot.title = labelFn(status);
+  }
+
+  const headLbl = card.querySelector('.le-card-verif-label');
+  if (headLbl) {
+    if (status === 'unverified') {
+      headLbl.textContent = '';
+      headLbl.className = 'le-card-verif-label';
+    } else {
+      headLbl.textContent = labelFn(status);
+      headLbl.className = 'le-card-verif-label visible ' + _verifTagClass(status);
+    }
+  }
+
+  const emailTag = card.querySelector('.le-email-verif-tag');
+  if (emailTag) {
+    if (status === 'unverified') {
+      emailTag.textContent = '';
+      emailTag.className = 'le-email-verif-tag';
+    } else {
+      emailTag.textContent = labelFn(status);
+      emailTag.className = 'le-email-verif-tag verify-tag ' + _verifTagClass(status);
+    }
+  }
+
+  card.dataset.verification = status;
+
+  if (status === 'invalid' || status === 'bounce' || status === 'basic_invalid') {
+    card.classList.add('row-bad-bg');
+  } else {
+    card.classList.remove('row-bad-bg');
+  }
+}
+
+// ─── Summary / done-text update ──────────────────────────
+
+/**
+ * Update the done-text after verification completes.
+ * Accepts basic-check summary or legacy ZeroBounce summary shape.
+ */
+function updateSummaryBar(summary) {
+  const doneText = document.getElementById('done-text');
+  if (!doneText) return;
+
+  if (summary.basic_valid != null || summary.basic_invalid != null) {
+    const ok  = summary.basic_valid   || 0;
+    const bad = summary.basic_invalid || 0;
+    const unk = summary.unknown       || 0;
+    doneText.textContent = `${ok} Basic OK · ${bad} Basic Fail · ${unk} Unknown`;
+    return;
+  }
+
+  const valid   = summary.valid   || 0;
+  const invalid = summary.invalid || 0;
+  const bounce  = summary.bounce  || 0;
+  const unknown = summary.unknown || 0;
+  doneText.textContent = `${valid} Valid · ${invalid} Invalid · ${bounce} Bounce · ${unknown} Unknown`;
+}
+
+// ─── Verify button ────────────────────────────────────────
+
+document.getElementById('btn-verify')?.addEventListener('click', async () => {
+  if (verificationRunning) return;
+  if (!window.BasicEmailCheck) {
+    showToast('Basic check unavailable');
+    return;
+  }
+
+  document.getElementById('verify-nokey-row')?.classList.remove('visible');
+  document.getElementById('verify-progress-row')?.classList.remove('visible');
+
+  const emails = collectEmails();
+  if (!emails.length) {
+    showToast('No emails to check');
+    return;
+  }
+
+  const btnVerify    = document.getElementById('btn-verify');
+  const progressRow  = document.getElementById('verify-progress-row');
+  const progressText = document.getElementById('verify-progress-text');
+
+  await window.BasicEmailCheck.checkAll(emails, {
+    onProgress(done, total) {
+      if (!verificationRunning) {
+        verificationRunning = true;
+        btnVerify?.classList.add('verifying');
+        progressRow?.classList.add('visible');
+      }
+      if (progressText) progressText.textContent = `Basic check… ${done} / ${total}`;
+    },
+
+    onResult(email, status) {
+      const card = findRowByEmail(email);
+      applyVerifyResult(card, status);
+    },
+
+    onComplete(summary) {
+      verificationRunning = false;
+      btnVerify?.classList.remove('verifying');
+      progressRow?.classList.remove('visible');
+      updateSummaryBar(summary);
+      _syncActiveHistoryVerification();
+      const ok  = summary.basic_valid   || 0;
+      const bad = summary.basic_invalid || 0;
+      const unk = summary.unknown       || 0;
+      showToast(`${ok} Basic OK · ${bad} Basic Fail · ${unk} Unknown`);
+    },
+  });
+});
+// ═══════════════════════════════════════════════════════════
+//  MANUAL SCAN — real extraction via content script
+// ═══════════════════════════════════════════════════════════
+
+let _scanAborted = false;
+
+// ── Multi-page scan state ─────────────────────────────────
+let _pendingScanResults       = null;
+let _pendingScanTab           = null;
+let _pendingScanRelevantPages = [];
+// Promise for the async OCR+PDF phase on the first page.
+// _scanAdditionalPages awaits this before seeding its merged extractor
+// so that OCR results from page 1 are included in the final merged output.
+let _asyncScanPromise         = Promise.resolve();
+let _appendMode               = false;
+let _totalSitesScanned        = 0;
+
+function initManualScan() {
+  /** Gate scan start behind monthly quota (Free plan). */
+  function _startScanIfAllowed(startFn) {
+    _checkAndConsumeScanQuota(allowed => {
+      if (!allowed) return;
+      startFn();
+    });
+  }
+
+  // ── "Manual Scan" button on main screen ──────────────────
+  document.getElementById('btn-manual')?.addEventListener('click', () => {
+    _startScanIfAllowed(() => {
+      _appendMode = false;
+      _totalSitesScanned = 0;
+      // Reset session stats for a fresh scan session
+      _ss_sites = 0; _ss_emails = 0; _ss_phones = 0; _ss_scores = [];
+      const statsBar = document.getElementById('session-stats-bar');
+      if (statsBar) statsBar.style.display = 'none';
+      showScreen('screen-scan');
+      _resetScanProgress();
+      _startManualScan();
+    });
+  });
+
+  // ── "New Scan" button — append results, add divider ──────
+  document.getElementById('btn-new-scan')?.addEventListener('click', () => {
+    _startScanIfAllowed(() => {
+      _appendMode = true;
+      _resetScanProgress();
+      _startManualScan();
+    });
+  });
+
+  // ── Back arrow — return to main menu ─────────────────────
+  document.getElementById('btn-scan-back')?.addEventListener('click', () => {
+    _scanAborted = true;
+    showScreen('screen-main');
+  });
+
+  // ── Refresh button — clear cards, rescan current page ────
+  document.getElementById('btn-scan-refresh')?.addEventListener('click', () => {
+    _startScanIfAllowed(() => {
+      _scanAborted = true;
+      // Small tick to let current scan notice the abort flag
+      setTimeout(() => {
+        _scanAborted  = false;
+        _appendMode   = false;
+        _totalSitesScanned = 0;
+        window.ExportUI.resetSelectAllLabel();
+        // Clear all cards
+        document.querySelectorAll('#cards-wrap .le-card, #cards-wrap .scan-divider').forEach(el => el.remove());
+        window.ExportUI.updateSelCount();
+        _resetScanProgress();
+        _startManualScan();
+      }, 50);
+    });
+  });
+}
+
+
+// ─── Progress helpers ─────────────────────────────────────
+
+// Bar animation + scan-done coordination
+let _barRaf      = null;
+let _barStart    = null;
+let _barDone     = false;
+let _scanDone    = false;
+let _donePayload = null;
+let _sessionCard = null; // card prepended in current append-mode scan session
+
+const BAR_TAU           = 3000; // ms: exponential time-constant (controls speed curve)
+const BAR_FILL_DURATION = 400;  // ms: fast-fill current→100% when scan finishes
+
+/**
+ * Start the bar animation: ease-in 0→BAR_CEILING over BAR_MAIN_DURATION, then
+ * creeps imperceptibly. Scan completion triggers _fillBarToDone().
+ */
+function _startBarAnimation() {
+  _stopBarAnimation();
+  _barDone     = false;
+  _scanDone    = false;
+  _donePayload = null;
+  _sessionCard = null;
+  _barStart    = performance.now();
+  _tickBar();
+}
+
+function _tickBar() {
+  const bar     = document.getElementById('prog-bar');
+  const pctNum  = document.getElementById('prog-pct-num');
+  const elapsed = performance.now() - _barStart;
+
+  // Exponential approach: 99.5*(1 - e^(-t/τ))
+  // Velocity decays smoothly — no ceiling, no wall, always moving
+  const pct = 99.5 * (1 - Math.exp(-elapsed / BAR_TAU));
+
+  if (bar)    bar.style.width    = `${pct}%`;
+  if (pctNum) pctNum.textContent = `${Math.floor(pct)}%`;
+
+  _barRaf = requestAnimationFrame(_tickBar); // runs until scan finishes
+}
+
+/**
+ * Cancel the bar animation (used on scan error / abort).
+ */
+function _stopBarAnimation() {
+  if (_barRaf) { cancelAnimationFrame(_barRaf); _barRaf = null; }
+  _barDone     = false;
+  _scanDone    = false;
+  _donePayload = null;
+}
+
+/**
+ * Reset the scan screen to the "running" state.
+ * Shows the progress bar area, hides the done checkmark.
+ */
+function _resetScanProgress() {
+  const progArea    = document.getElementById('prog-area');
+  const progRunning = document.getElementById('prog-running');
+  const progDone    = document.getElementById('prog-done');
+  const cardsWrap   = document.getElementById('cards-wrap');
+
+  // Restore prog-area, hide cards
+  if (progArea) {
+    progArea.style.display = '';
+    progArea.style.opacity = '1';
+    progArea.classList.remove('compact');
+  }
+  if (cardsWrap) cardsWrap.style.display = 'none';
+  if (progRunning) progRunning.style.display = '';
+  if (progDone)    progDone.style.display    = 'none';
+
+  _stopBarAnimation();
+  _updateScanProgress(0, 'Scanning…');
+
+  // Reset checkmark
+  const ring = document.getElementById('ck-ring');
+  const mark = document.getElementById('ck-mark');
+  if (ring) ring.classList.remove('drawn');
+  if (mark) mark.classList.remove('drawn');
+}
+
+/**
+ * Update the progress bar and status text.
+ * @param {number} pct  0–100
+ * @param {string} status  Label shown above the bar
+ */
+function _updateScanProgress(pct, status) {
+  const bar    = document.getElementById('prog-bar');
+  const pctNum = document.getElementById('prog-pct-num');
+  const stat   = document.getElementById('prog-status');
+
+  if (bar)    bar.style.width     = `${pct}%`;
+  if (pctNum) pctNum.textContent  = `${Math.round(pct)}%`;
+  if (stat)   stat.textContent    = status || '';
+}
+
+/**
+ * Called when the real scan finishes. Cancels the rAF loop and fast-fills
+ * the bar from its current position to 100%, then fires the done sequence.
+ * @param {number} totalFound
+ * @param {string} hostname
+ * @param {number} pagesScanned  total pages scanned (1 = single page)
+ */
+function _notifyScanDone(totalFound, hostname, pagesScanned = 1) {
+  _scanDone    = true;
+  _donePayload = { totalFound, hostname, pagesScanned };
+  _fillBarToDone();
+}
+
+/**
+ * Cancels the creep loop and animates bar from current % → 100% in
+ * BAR_FILL_DURATION ms, then sets _barDone and calls _tryShowDone().
+ */
+function _fillBarToDone() {
+  if (_barRaf) { cancelAnimationFrame(_barRaf); _barRaf = null; }
+
+  const bar      = document.getElementById('prog-bar');
+  const pctNum   = document.getElementById('prog-pct-num');
+  const startPct = parseFloat(bar?.style.width) || 0;
+  const fillStart = performance.now();
+
+  function _fillTick() {
+    const t   = Math.min((performance.now() - fillStart) / BAR_FILL_DURATION, 1);
+    const pct = startPct + (100 - startPct) * t;
+    if (bar)    bar.style.width    = `${pct}%`;
+    if (pctNum) pctNum.textContent = `${Math.round(pct)}%`;
+    if (t < 1) {
+      _barRaf = requestAnimationFrame(_fillTick);
+    } else {
+      _barRaf  = null;
+      _barDone = true;
+      _tryShowDone();
+    }
+  }
+  _barRaf = requestAnimationFrame(_fillTick);
+}
+
+/** Fire the done UI only when both bar AND scan are finished — no pauses. */
+function _tryShowDone() {
+  if (!_barDone || !_scanDone || !_donePayload) return;
+  _doShowDone(_donePayload.totalFound, _donePayload.hostname, _donePayload.pagesScanned);
+}
+
+/**
+ * Transition to the "done" state: animate checkmark, then reveal cards.
+ * Cards are built during scanning (opacity: 0) and only become visible here.
+ * @param {number} totalFound
+ * @param {string} hostname
+ * @param {number} pagesScanned  total pages scanned (1 = single page)
+ */
+function _doShowDone(totalFound, hostname, pagesScanned = 1) {
+  const progRunning = document.getElementById('prog-running');
+  const progDone    = document.getElementById('prog-done');
+  const doneText    = document.getElementById('done-text');
+  const isAppend    = _appendMode;
+
+  // Switch progress bar → checkmark panel
+  if (progRunning) progRunning.style.display = 'none';
+  if (progDone)    progDone.style.display    = '';
+
+  // Subtitle: "hostname" or "hostname · N pages"
+  if (doneText) {
+    doneText.textContent = pagesScanned > 1
+      ? `${hostname} · ${pagesScanned} pages`
+      : hostname;
+  }
+
+  // Double-rAF: element must be visible + laid out before stroke transition fires
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const ring = document.getElementById('ck-ring');
+    const mark = document.getElementById('ck-mark');
+    if (ring) ring.classList.add('drawn');
+    if (mark) mark.classList.add('drawn');
+  }));
+
+  // After checkmark finishes (~1.2s): fade out prog-area, show cards
+  setTimeout(() => {
+    const progArea  = document.getElementById('prog-area');
+    const cardsWrap = document.getElementById('cards-wrap');
+
+    // Fade out progress area
+    if (progArea) {
+      progArea.style.opacity = '0';
+      setTimeout(() => { progArea.style.display = 'none'; }, 260);
+    }
+
+    // Reveal cards — animate only cards not yet shown (old cards keep their state)
+    if (cardsWrap) {
+      cardsWrap.style.display = '';
+      cardsWrap.scrollTop = 0;
+      const newCards = cardsWrap.querySelectorAll('.le-card:not(.card-in)');
+      newCards.forEach((card, i) => {
+        card.style.animationDelay = `${i * 70}ms`;
+        card.classList.add('card-in');
+      });
+    }
+
+    // Auto basic email check după scanare (dacă toggle-ul e activ)
+    setTimeout(_basicAutoCheck, 400);
+    // ZeroBounce auto-verify — paid only, OFF by default
+    setTimeout(_zbAutoVerify, 600);
+    // Sync verification into History after auto-checks finish
+    setTimeout(_syncActiveHistoryVerification, 4000);
+    _syncZbWidgetVisibility();
+
+    // ── Item 7: Update session stats bar ─────────────────────
+    const _domColl = _collectContactsFromDOM();
+    _ss_sites  = document.querySelectorAll('#cards-wrap .le-card').length;
+    _ss_emails = _domColl.emailContacts.length;
+    _ss_phones = _domColl.phoneContacts.length;
+    if (_pendingLeadScore != null) {
+      // Track score per append session (replace last if same site, add if new)
+      if (!isAppend) _ss_scores = [_pendingLeadScore];
+      else if (!_ss_scores.includes(_pendingLeadScore)) _ss_scores.push(_pendingLeadScore);
+    }
+    _updateSessionStats();
+
+    // Save this scan session to local history
+    if (_lastScanResults) {
+      const { results, sourceUrl, hostname: hn } = _lastScanResults;
+      _saveToHistory({
+        id:           crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2, 9)),
+        timestamp:    Date.now(),
+        date:         new Date().toLocaleDateString('en-CA'),
+        hostname:     hn,
+        url:          sourceUrl,
+        businessName: results.businessName || hn,
+        emails:       (results.emails || []).map(e => ({ email: e.email })),
+        phones:       (results.phones || []).map(p => (typeof p === 'string' ? p : p.phone)),
+        socialLinks:  results.socialLinks || [],
+      });
+      _lastScanResults = null;
+    }
+
+    // Increment le_usage counter (used by Settings page + free plan limit check)
+    const _month = _getCurrentMonth();
+    _storageGet(['le_usage'], _ud => {
+      const _prev = _ud.le_usage || {};
+      const _used = _prev.month === _month ? (_prev.count || 0) : 0;
+      _storageSet({ le_usage: { count: _used + 1, month: _month } });
+    });
+  }, 1200);
+}
+
+// ── Item 7: Session stats bar ─────────────────────────────
+function _updateSessionStats() {
+  const bar = document.getElementById('session-stats-bar');
+  if (!bar) return;
+  const sNum = document.getElementById('ss-sites-num');
+  const eNum = document.getElementById('ss-emails-num');
+  const pNum = document.getElementById('ss-phones-num');
+  const scEl = document.getElementById('ss-score-num');
+  if (sNum) sNum.textContent = _ss_sites;
+  if (eNum) eNum.textContent = _ss_emails;
+  if (pNum) pNum.textContent = _ss_phones;
+  if (scEl) {
+    const avg = _ss_scores.length
+      ? Math.round(_ss_scores.reduce((a, b) => a + b, 0) / _ss_scores.length)
+      : null;
+    scEl.textContent = avg != null ? avg + '/100' : '—';
+    scEl.className   = avg != null ? `ss-num sc-${_scoreColor(avg)}` : 'ss-num';
+  }
+  bar.style.display = _ss_sites > 0 ? '' : 'none';
+}
+
+/**
+ * Insert a visual divider between scan sessions in #cards-wrap.
+ * @param {string} label  e.g. the hostname of the new site
+ */
+function _addScanDivider(label) {
+  const wrap = document.getElementById('cards-wrap');
+  if (!wrap) return;
+  const div = document.createElement('div');
+  div.className = 'scan-divider';
+  div.textContent = label || 'New scan';
+  wrap.appendChild(div);
+}
+
+
+// ─── Main scan function ───────────────────────────────────
+
+// ─── Unified Smart Scan ──────────────────────────────────
+//
+// Combines "Scan Page" + "Scan Full Site" into one flow:
+//   1. Scans current page immediately (instant results)
+//   2. Discovers all site pages in parallel:
+//        - sitemap.xml → robots.txt → <a href> links (full discovery)
+//        - detectRelevantPages from DOM (instant priority list)
+//   3. Merges both: priority pages first, then remaining
+//   4. Scans additional pages in parallel batches (CONCURRENCY = 8)
+//
+async function _startManualScan() {
+  _scanAborted = false;
+
+  document.getElementById('scan-empty')?.classList.remove('visible');
+  document.getElementById('multipage-prompt')?.classList.remove('visible');
+
+  _startBarAnimation();
+
+  // ── Step 1: get active tab ────────────────────────────────
+  let tab;
+  try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (_) {}
+  if (!tab?.id) { _stopBarAnimation(); showToast('Cannot access current tab', true); return; }
+
+  const hostname    = _hostnameFromUrl(tab.url || '');
+  const topbarTitle = document.getElementById('scan-topbar-title');
+  if (topbarTitle) topbarTitle.textContent = hostname || 'Scanning…';
+
+  // ── Step 2: inject content script ────────────────────────
+  try {
+    await chrome.tabs.sendMessage(tab.id, { type: 'PING' });
+  } catch (_) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/content.js'] });
+    } catch (err) { _stopBarAnimation(); showToast('Cannot scan this page', true); return; }
+  }
+
+  // ── Step 3: extract current page HTML ────────────────────
+  let pageData;
+  try { pageData = await chrome.tabs.sendMessage(tab.id, { type: 'EXTRACT_PAGE' }); }
+  catch (err) { _stopBarAnimation(); showToast('Could not read page content', true); return; }
+  if (!pageData?.ok || !pageData.html) { _stopBarAnimation(); showToast('Page returned no content', true); return; }
+
+  // ── Step 4: parse + extract current page ─────────────────
+  const parser = new DOMParser();
+  const doc    = parser.parseFromString(pageData.html, 'text/html');
+
+  let blacklist = window.DEFAULT_BLACKLIST_DOMAINS || [];
+  try {
+    const stored = await new Promise(r => chrome.storage.local.get(['le_blacklist'], r));
+    if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
+  } catch (_) {}
+
+  const extractor = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
+
+  // ── Phase A: sync scan — results appear immediately ──────
+  extractor.scanPage(doc, pageData.html);
+  const results = extractor.getResults();
+
+  // ── Run website-quality detectors (score + tech stack) ──
+  _pendingTechStack  = window.TechStackDetector?.detect(doc) || [];
+  _pendingDetResults = window.DetectorEngine?.run(doc, { url: tab.url }) || [];
+  const _scoreSum    = window.DetectorEngine?.scoreSummary(_pendingDetResults) || { score: 0 };
+  _pendingLeadScore  = _pendingDetResults.length ? _scoreSum.score : null;
+  _pendingAddress    = results.address || '';
+  // Feed detector results to Outreach Builder for this scan
+  window._outreachDetectorResults = _pendingDetResults;
+
+  if (_scanAborted) { _stopBarAnimation(); return; }
+
+  _populateResults(results, tab.url, hostname);
+
+  _pendingScanResults = results;
+  _pendingScanTab     = tab;
+
+  // ── Phase B: async enrichment (PDF + OCR) in background ──
+  // Runs without blocking the UI. _pendingScanResults is updated
+  // when done so _scanAdditionalPages picks up the extra contacts.
+  // Store the promise so _scanAdditionalPages can await it before seeding.
+  _asyncScanPromise = extractor.scanPageAsync(doc).then(enriched => {
+    if (!_scanAborted) _pendingScanResults = enriched;
+  }).catch(() => {});
+
+  // ── Step 5: smart parallel discovery ─────────────────────
+  const stat = document.getElementById('prog-status');
+  if (stat) stat.textContent = 'Discovering pages…';
+
+  const fetchFn = url => new Promise(resolve =>
+    chrome.runtime.sendMessage({ type: 'FETCH_URL', url }, r => resolve(r || {}))
+  );
+
+  // Run DOM-based relevant detection instantly + full crawl discovery in parallel
+  const relevantPages = window.LeadExtractor.detectRelevantPages(doc, tab.url);
+
+  let fullSitePages = [];
+  try {
+    fullSitePages = await window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150);
+  } catch (_) {}
+
+  if (_scanAborted) { _stopBarAnimation(); return; }
+
+  // Merge: DOM-detected relevant pages first (highest lead density),
+  // then remaining full-site pages — no duplicates, exclude current page
+  const seenUrls = new Set([tab.url, ...relevantPages]);
+  const merged   = [
+    ...relevantPages,
+    ...fullSitePages.filter(u => !seenUrls.has(u)),
+  ];
+
+  if (stat) stat.textContent = `Found ${merged.length} page${merged.length !== 1 ? 's' : ''}…`;
+  _pendingScanRelevantPages = merged;
+
+  // ── Step 6: scan discovered pages (parallel batches) ─────
+  const totalFound = results.emails.length + results.phones.length;
+  if (merged.length > 0) {
+    _scanAdditionalPages();
+  } else if (totalFound === 0) {
+    _notifyScanDone(0, hostname);
+  } else {
+    _notifyScanDone(totalFound, hostname);
+  }
+
+}
+
+
+// ─── Populate results (live cards) ───────────────────────
+
+/**
+ * Populate #cards-wrap with real extracted contacts.
+ * Called during scanning — cards appear live.
+ */
+function _populateResults(results, sourceUrl, hostname) {
+  const wrap = document.getElementById('cards-wrap');
+  if (!wrap) return;
+
+  const isAppend = _appendMode;
+  if (!isAppend) {
+    _appendMode = false;
+    _totalSitesScanned = 0;
+    window.ExportUI.resetSelectAllLabel();
+    // Clear previous cards (keep dividers)
+    wrap.querySelectorAll('.le-card').forEach(c => c.remove());
+  }
+
+  const businessName = results.businessName || hostname || '';
+  const now          = new Date().toISOString();
+
+  const allEmails      = results.emails.map(e => ({
+    email:       e.email,
+    personName:  e.personName  || '',
+    personTitle: e.personTitle || '',
+  }));
+  const allPhones      = results.phones.map(p => p.phone);
+  const allSocialLinks = _dedupSocialLinks(results.socialLinks);
+
+  // Persist for Outreach Builder context
+  window._lastScanBusinessName = businessName;
+  try { window._lastScanSiteUrl = new URL(sourceUrl).hostname.replace(/^www\./, ''); }
+  catch (_) { window._lastScanSiteUrl = hostname || ''; }
+
+  // Store for history auto-save (latest call wins — correct for multi-page merges)
+  _lastScanResults = { results, sourceUrl, hostname };
+
+  // Compute per-card enrichment fields from current scan state
+  const _scanHostname  = _hostnameFromUrl(sourceUrl);
+  const _prevScanEntry = _scanHistoryHosts.get(_scanHostname);
+  const _isRescan      = !!_prevScanEntry;
+  const _rescanDaysAgo = _isRescan
+    ? Math.max(0, Math.round((Date.now() - new Date(_prevScanEntry).getTime()) / 86400000))
+    : 0;
+  const _nameToCheck   = (businessName + ' ' + _scanHostname).toLowerCase();
+  const _icpMatch      = _icpKeywords.length > 0 &&
+    _icpKeywords.some(kw => kw && _nameToCheck.includes(kw.toLowerCase()));
+
+  if (allEmails.length > 0 || allPhones.length > 0) {
+    const card = _buildContactCard({
+      emails:        allEmails,
+      phones:        allPhones,
+      socialLinks:   allSocialLinks,
+      businessName,
+      sourceUrl,
+      sourceType:    'Website',
+      dateExtracted: now,
+      leadScore:     _pendingLeadScore,
+      techStack:     _pendingTechStack,
+      address:       _pendingAddress,
+      isRescan:      _isRescan,
+      rescanDaysAgo: _rescanDaysAgo,
+      icpMatch:      _icpMatch,
+    });
+
+    const dot = card.querySelector('.le-card-status');
+    if (dot) { dot.classList.replace('s-grey', 's-valid'); dot.title = 'Contacts found'; }
+
+    if (isAppend) { wrap.prepend(card); _sessionCard = card; } else { wrap.appendChild(card); }
+    bindFeedbackRow(card);
+    window.ExportUI.updateSelCount();
+  }
+
+  // Update topbar title after insertion so DOM count includes the new card
+  const topbarTitle = document.getElementById('scan-topbar-title');
+  if (topbarTitle) {
+    const cardCount = wrap.querySelectorAll('.le-card').length;
+    topbarTitle.textContent = cardCount > 1
+      ? `Results · ${cardCount} sites`
+      : hostname || 'Results';
+  }
+
+  // Update modal export count note
+  const countNote = document.getElementById('modal-count-note') || document.querySelector('.modal-count-note');
+  if (countNote) {
+    const { emailContacts, phoneContacts } = _collectContactsFromDOM();
+    countNote.textContent = `${emailContacts.length} email${emailContacts.length !== 1 ? 's' : ''}, ${phoneContacts.length} phone${phoneContacts.length !== 1 ? 's' : ''} ready to export`;
+  }
+}
+
+
+// ─── Score color helper ───────────────────────────────────
+function _scoreColor(n) {
+  if (n >= 70) return 'good';
+  if (n >= 40) return 'warn';
+  return 'bad';
+}
+
+
+// ─── Build expandable contact card ───────────────────────
+
+/**
+ * Build and return a .le-card element.
+ * card = { emails, phones, businessName, sourceUrl, sourceType, dateExtracted,
+ *          leadScore?, techStack?, address?, isRescan?, rescanDaysAgo?, icpMatch? }
+ */
+function _buildContactCard(card, context) {
+  const phones     = card.phones  || [];
+  const emails     = card.emails  || [];
+  const firstEmail = emails[0]?.email || '';
+
+  const el = document.createElement('div');
+  el.className = 'le-card';
+
+  // Store data for export / verification
+  el.dataset.emails        = emails.map(e => e.email).join(',');
+  el.dataset.phones        = phones.join(',');
+  el.dataset.businessName  = card.businessName  || '';
+  el.dataset.sourceUrl     = card.sourceUrl     || '';
+  el.dataset.sourceType    = card.sourceType    || 'Website';
+  el.dataset.dateExtracted = card.dateExtracted || new Date().toISOString();
+  el.dataset.verification  = 'unverified';
+  el.dataset.socialLinks   = JSON.stringify(card.socialLinks || []);
+
+  // ── Brief label for card header ───────────────────────────
+  const briefParts = [];
+  if (firstEmail) briefParts.push(firstEmail);
+  if (phones[0])  briefParts.push(phones[0]);
+  const briefText = briefParts.join(' · ') || card.sourceUrl || '—';
+
+  // ── Item 1: Lead score badge HTML ─────────────────────────
+  const scoreBadgeHtml = (card.leadScore != null)
+    ? `<span class="le-score-badge sc-${_scoreColor(card.leadScore)}" title="Website health score: ${card.leadScore}/100">${card.leadScore}</span>`
+    : '';
+
+  // ── Item 6: Already-scanned badge ────────────────────────
+  const rescanHtml = card.isRescan
+    ? `<span class="le-rescan-badge" title="Previously scanned">↩ ${card.rescanDaysAgo === 0 ? 'today' : card.rescanDaysAgo + 'd'}</span>`
+    : '';
+
+  // ── Item 8: ICP match badge ───────────────────────────────
+  const icpBadgeHtml = _icpKeywords.length > 0
+    ? (card.icpMatch
+        ? '<span class="le-icp-badge icp-match" title="Matches your ICP keywords">ICP</span>'
+        : '<span class="le-icp-badge icp-miss" title="Does not match ICP keywords">—</span>')
+    : '';
+
+  // ── Item 2: Build email field rows with type labels ───────
+  let emailFieldsHtml = '';
+  emails.forEach((e, i) => {
+    const lbl = i === 0 ? '<span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></span>' : '<span class="le-field-icon"></span>';
+    const personBadge = e.personName ? `<span class="le-person-badge" title="${e.personTitle ? e.personTitle : ''}">${_escHtml(e.personName)}${e.personTitle ? ' · <em>' + _escHtml(e.personTitle) + '</em>' : ''}</span>` : '';
+    const verifTagHtml = i === 0 ? '<span class="le-email-verif-tag" title="Verification status"></span>' : '';
+    emailFieldsHtml += `
+      <div class="le-field-row">
+        ${lbl}
+        <span class="le-field-val v-email">${e.email}${personBadge}</span>
+        ${verifTagHtml}
+        <button class="le-copy-btn" data-copy="${e.email}" aria-label="Copy email">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      </div>`;
+  });
+
+  // ── Build phone field rows ────────────────────────────────
+  let phoneFieldsHtml = '';
+  phones.forEach((p, i) => {
+    const lbl = i === 0 ? '<span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6ee7b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>' : '<span class="le-field-icon"></span>';
+    phoneFieldsHtml += `
+      <div class="le-field-row">
+        ${lbl}
+        <span class="le-field-val v-phone">${p}</span>
+        <button class="le-copy-btn" data-copy="${p}" aria-label="Copy phone">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      </div>`;
+  });
+
+  // ── Name + URL field rows ─────────────────────────────────
+  const nameHtml = card.businessName ? `
+    <div class="le-field-row">
+      <span class="le-field-lbl">Name</span>
+      <span class="le-field-val v-name">${card.businessName}</span>
+      <button class="le-copy-btn" data-copy="${card.businessName}" aria-label="Copy name">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+    </div>` : '';
+
+  const urlHtml = card.sourceUrl ? `
+    <div class="le-field-row">
+      <span class="le-field-lbl">URL</span>
+      <span class="le-field-val v-url">${_hostnameFromUrl(card.sourceUrl)}</span>
+      <button class="le-copy-btn" data-copy="${card.sourceUrl}" aria-label="Copy URL">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+    </div>` : '';
+
+  // ── Item 5: Address field (from Schema.org) ───────────────
+  const addressHtml = card.address ? `
+    <div class="le-field-row">
+      <span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
+      <span class="le-field-val v-address">${_escHtml(card.address)}</span>
+      <button class="le-copy-btn" data-copy="${_escHtml(card.address)}" aria-label="Copy address">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+    </div>` : '';
+
+  // ── Build social link field rows ──────────────────────────
+  const socialLinks = _dedupSocialLinks(card.socialLinks);
+  let socialLinksHtml = '';
+  socialLinks.forEach((s, i) => {
+    const platformIcon = (typeof getSocialPlatformIcon === 'function' && getSocialPlatformIcon(s.platform, 14)) || null;
+    const iconHtml = platformIcon
+      ? `<span class="le-field-icon" title="${s.platform}">${platformIcon}</span>`
+      : (i === 0
+          ? '<span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>'
+          : '<span class="le-field-icon"></span>');
+    socialLinksHtml += `
+      <div class="le-field-row">
+        ${iconHtml}
+        <span class="le-field-val v-social">${_escHtml(s.url)}</span>
+        <button class="le-copy-btn" data-copy="${_escHtml(s.url)}" aria-label="Copy ${s.platform} URL">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      </div>`;
+  });
+
+  // ── Item 4: Tech stack chips row ──────────────────────────
+  const techStackHtml = (card.techStack?.length > 0) ? `
+    <div class="le-techstack-row">
+      ${card.techStack.map(t => `<span class="le-stack-chip" title="${t.full}">${t.full}</span>`).join('')}
+    </div>` : '';
+
+  // ── Item 3: Quick-copy full profile button ────────────────
+  const profileParts = [
+    card.businessName && `Company: ${card.businessName}`,
+    emails.length     && `Email: ${emails.map(e => e.email).join(', ')}`,
+    phones.length     && `Phone: ${phones.join(', ')}`,
+    card.sourceUrl    && `Website: ${card.sourceUrl}`,
+    card.address      && `Address: ${card.address}`,
+    (() => {
+      const li = socialLinks.find(s => s.platform === 'LinkedIn');
+      return li ? `LinkedIn: ${li.url}` : '';
+    })(),
+  ].filter(Boolean).join('\n');
+
+  const copyProfileHtml = (emails.length || phones.length) ? `
+    <div class="le-copy-profile-row">
+      <button class="le-copy-profile-btn" data-profile="${_escHtml(profileParts)}" title="Copy all contact details">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Copy full profile
+      </button>
+    </div>` : '';
+
+  // ── Assemble full card HTML ───────────────────────────────
+  el.innerHTML = `
+    <div class="le-card-head">
+      <div class="le-card-chk"></div>
+      <div class="le-card-info">
+        <div class="le-card-name">${card.businessName || _hostnameFromUrl(card.sourceUrl) || 'Contact'}</div>
+        <div class="le-card-brief">${briefText}${rescanHtml}</div>
+      </div>
+      ${icpBadgeHtml}
+      ${scoreBadgeHtml}
+      <span class="le-card-status s-grey" title="Unverified"></span>
+      <span class="le-card-verif-label" title="Email verification status"></span>
+      <span class="le-card-chev">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </span>
+    </div>
+    <div class="le-card-body">
+      <div class="le-card-inner">
+        ${nameHtml}
+        ${urlHtml}
+        ${addressHtml}
+        ${emailFieldsHtml}
+        ${phoneFieldsHtml}
+        ${socialLinksHtml}
+        ${techStackHtml}
+        ${copyProfileHtml}
+        ${_FEEDBACK_ROW_HTML}
+      </div>
+    </div>`;
+
+  // ── Toggle expand / collapse on card head click ───────────
+  const head = el.querySelector('.le-card-head');
+  head?.addEventListener('click', e => {
+    if (e.target.closest('.le-card-chk')) return;
+    el.classList.toggle('expanded');
+  });
+
+  // ── Checkbox toggle ───────────────────────────────────────
+  const chk = el.querySelector('.le-card-chk');
+  chk?.addEventListener('click', e => {
+    e.stopPropagation();
+    const isOn = chk.classList.toggle('on');
+    el.classList.toggle('is-checked', isOn);
+    if (context === 'csv') {
+      window.CsvBulk.onCardCheckboxToggle(isOn);
+    } else {
+      if (!isOn) {
+        window.ExportUI.resetSelectAllLabel();
+      }
+      window.ExportUI.updateSelCount();
+    }
+  });
+
+  // ── Copy buttons (fields) ─────────────────────────────────
+  el.querySelectorAll('.le-copy-btn').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const text = btn.dataset.copy || '';
+      if (text) navigator.clipboard?.writeText(text).then(() => showToast('Copied!'));
+    });
+  });
+
+  // ── Item 3: Copy full profile button ─────────────────────
+  el.querySelectorAll('.le-copy-profile-btn').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const text = btn.dataset.profile || '';
+      if (text) navigator.clipboard?.writeText(text).then(() => showToast('Profile copied!'));
+    });
+  });
+
+  return el;
+}
+
+
+// ─── Multi-page scan engine ───────────────────────────────
+
+/**
+ * Fetches every URL in _pendingScanRelevantPages via the background service
+ * worker, extracts contacts from each, merges them, then shows done state.
+ */
+async function _scanAdditionalPages() {
+  if (!_pendingScanTab) return;
+
+  const tab      = _pendingScanTab;
+  const hostname = _hostnameFromUrl(tab.url || '');
+  const pages    = _pendingScanRelevantPages;
+
+  // Show progress bar (hide done panel if visible from a previous scan)
+  const progRunning = document.getElementById('prog-running');
+  const progDone    = document.getElementById('prog-done');
+  if (progRunning) progRunning.style.display = '';
+  if (progDone)    progDone.style.display    = 'none';
+
+  document.getElementById('scan-empty')?.classList.remove('visible');
+  document.getElementById('multipage-prompt')?.classList.remove('visible');
+
+  // Load blacklist
+  let blacklist = window.DEFAULT_BLACKLIST_DOMAINS || [];
+  try {
+    const stored = await new Promise(r => chrome.storage.local.get(['le_blacklist'], r));
+    if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
+  } catch (_) {}
+
+  // Wait for the async OCR+PDF phase to finish before seeding the merged extractor.
+  // This ensures OCR results from page 1 are included in the final merged output.
+  // _asyncScanPromise resolves immediately if there was no OCR to do.
+  await _asyncScanPromise;
+
+  // Seed a merged extractor with first-page results (emails, phones, socials, businessName)
+  const merged = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
+  if (_pendingScanResults) {
+    _pendingScanResults.emails.forEach(e => merged._addEmail(e.email, e.source));
+    _pendingScanResults.phones.forEach(p => merged._addPhone(p.phone));
+    if (_pendingScanResults.businessName) merged._businessName = _pendingScanResults.businessName;
+    (_pendingScanResults.socialLinks || []).forEach(sl => {
+      if (sl.platform) merged._socialLinks.set(sl.platform, sl);
+    });
+  }
+
+  const total       = pages.length;
+  // CONCURRENCY: 8 parallel fetches — aggressive but within Chrome's per-host limit.
+  // Tab-based fallback (for 403/WAF-blocked pages) is handled inside background.js —
+  // those open a real browser tab which is slower, so batch size stays manageable.
+  const CONCURRENCY = 8;
+  let doneCount     = 0;
+
+  // Level-2 crawl: collect new high-value links found inside contact/about/team pages.
+  // Cap at 20 extra pages total to avoid runaway scans.
+  const seenUrls    = new Set([tab.url, ...pages]);
+  const L2_CAP      = 20;
+  const l2Queue     = [];
+
+  // Score a URL for relevance (same scoring as discoverAllPages)
+  const _scoreUrl = u => {
+    const l = u.toLowerCase();
+    if (/contact|reach|touch|get-in-touch/.test(l)) return 10;
+    if (/about|team|staff|people/.test(l))           return 8;
+    if (/location|office|find|direction/.test(l))    return 6;
+    if (/department|service|clinic|doctor/.test(l))  return 4;
+    return 0;
+  };
+
+  for (let i = 0; i < total && !_scanAborted; i += CONCURRENCY) {
+    const batch = pages.slice(i, i + CONCURRENCY);
+
+    const stat = document.getElementById('prog-status');
+    if (stat) {
+      const upTo = Math.min(i + CONCURRENCY, total);
+      stat.textContent = `Scanning ${doneCount + 1}–${upTo} / ${total} pages…`;
+    }
+
+    await Promise.allSettled(batch.map(async pageUrl => {
+      if (_scanAborted) return;
+      try {
+        const response = await new Promise(resolve =>
+          chrome.runtime.sendMessage({ type: 'FETCH_URL', url: pageUrl }, resolve)
+        );
+        if (response?.html) {
+          const parser  = new DOMParser();
+          const pageDoc = parser.parseFromString(response.html, 'text/html');
+          merged.scanAdditionalPage(pageDoc, pageUrl, response.html);
+
+          // Level-2: collect new relevant links from high-value pages
+          if (_scoreUrl(pageUrl) >= 6 && l2Queue.length < L2_CAP) {
+            try {
+              const origin = new URL(tab.url).origin;
+              pageDoc.querySelectorAll('a[href]').forEach(a => {
+                try {
+                  const abs = new URL(a.getAttribute('href'), pageUrl).href.split('#')[0].replace(/\/$/, '');
+                  if (abs.startsWith(origin) && !seenUrls.has(abs) && _scoreUrl(abs) >= 4 && l2Queue.length < L2_CAP) {
+                    seenUrls.add(abs);
+                    l2Queue.push(abs);
+                  }
+                } catch (_) {}
+              });
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+      doneCount++;
+    }));
+  }
+
+  // Scan level-2 pages discovered from contact/about/team pages
+  if (l2Queue.length > 0 && !_scanAborted) {
+    const stat = document.getElementById('prog-status');
+    for (let i = 0; i < l2Queue.length && !_scanAborted; i += CONCURRENCY) {
+      const batch = l2Queue.slice(i, i + CONCURRENCY);
+      if (stat) stat.textContent = `Deep scan ${Math.min(i + CONCURRENCY, l2Queue.length)} / ${l2Queue.length} sub-pages…`;
+      await Promise.allSettled(batch.map(async pageUrl => {
+        try {
+          const response = await new Promise(resolve =>
+            chrome.runtime.sendMessage({ type: 'FETCH_URL', url: pageUrl }, resolve)
+          );
+          if (response?.html) {
+            const parser  = new DOMParser();
+            const pageDoc = parser.parseFromString(response.html, 'text/html');
+            merged.scanAdditionalPage(pageDoc, pageUrl, response.html);
+          }
+        } catch (_) {}
+      }));
+    }
+  }
+
+  if (_scanAborted) return;
+
+  const mergedResults = merged.getResults();
+  // socialLinks already accumulated in merged._socialLinks via scanAdditionalPage
+  const totalFound = mergedResults.emails.length + mergedResults.phones.length;
+
+  // Re-populate cards with the full merged results
+  if (_appendMode) {
+    if (_sessionCard) { _sessionCard.remove(); _sessionCard = null; }
+  } else {
+    _appendMode = false;
+    document.querySelectorAll('#cards-wrap .le-card').forEach(c => c.remove());
+  }
+  // Sync address from merged results (multi-page may have found schema.org data)
+  if (mergedResults.address && !_pendingAddress) _pendingAddress = mergedResults.address;
+  _populateResults(mergedResults, tab.url, hostname);
+
+  // pages.length = additional pages; +1 for the first page
+  _notifyScanDone(totalFound, hostname, pages.length + 1);
+}
+
+  function setIcpKeywords(keywords) {
+    _icpKeywords = Array.isArray(keywords) ? keywords : [];
+  }
+
+  function indexHistoryHosts(sessions) {
+    (sessions || []).forEach(s => {
+      const host = _hostnameFromUrl(s.sourceUrl || s.url || '');
+      if (host && !_scanHistoryHosts.has(host)) {
+        _scanHistoryHosts.set(host, s.date || s.timestamp || '');
+      }
+    });
+  }
+
+  function init() {
+    initManualScan();
+    document.getElementById('btn-rescan')?.addEventListener('click', triggerRescan);
+    document.getElementById('btn-scan-empty-yes')?.addEventListener('click', () => {
+      document.getElementById('scan-empty')?.classList.remove('visible');
+      if (_pendingScanRelevantPages.length > 0) {
+        _scanAdditionalPages();
+      } else {
+        showScreen('screen-main');
+      }
+    });
+    document.getElementById('btn-scan-empty-no')?.addEventListener('click', () => {
+      document.getElementById('scan-empty')?.classList.remove('visible');
+      showScreen('screen-main');
+    });
+  }
+
+  window._FEEDBACK_ROW_HTML = _FEEDBACK_ROW_HTML;
+  window._buildContactCard = _buildContactCard;
+  window.bindFeedbackRow = bindFeedbackRow;
+
+  return {
+    initQuota: initScanQuota,
+    init,
+    buildContactCard: _buildContactCard,
+    bindFeedbackRow,
+    applyVerifyResult,
+    findRowByEmail,
+    collectEmails,
+    updateSummaryBar,
+    basicAutoCheck: _basicAutoCheck,
+    isVerifying: () => verificationRunning,
+    setIcpKeywords,
+    indexHistoryHosts,
+  };
+})();

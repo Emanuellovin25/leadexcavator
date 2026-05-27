@@ -335,8 +335,8 @@ popup/
 - [x] **3.2** Extrage `stats.js` (stats screen din side panel)
 - [x] **3.3** Extrage `gmaps.js` (Google Maps extraction + export)
 - [x] **3.4** Extrage `csv-bulk.js` (CSV upload, BulkExtractor UI, resume banner)
-- [ ] **3.5** Extrage `scan.js` (Scan Page, filtre, carduri, verificare)
-- [ ] **3.6** Extrage `outreach-ui.js` (issue picker, message generator UI)
+- [x] **3.5** Extrage `scan.js` (Scan Page, filtre, carduri, verificare)
+- [x] **3.6** Extrage `outreach-ui.js` (issue picker, message generator UI)
 - [ ] **3.7** Extrage `history-bridge.js` + `account.js` (plan badge, referral, ZB widget)
 - [ ] **3.8** Slim `popup.js` — doar init, nav, message listeners, wiring
 - [ ] **3.9** Actualizează `popup.html` script order; smoke test complet
@@ -400,3 +400,5 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.17: copy Free/PRO/founder — find first leads vs build pipeline, limit overlays value-first, Config COPY_* constants |
 | 2026-05-27 | 2.5 | 2.5.18: smoke test automated + static audit PASS → `docs/PHASE2.5_SMOKE_TEST.md` |
 | 2026-05-27 | 3 | 3.4: extracted `popup/modules/csv-bulk.js` — CSV upload, bulk quota, cards, resume banner |
+| 2026-05-27 | 3 | 3.5: extracted `popup/modules/scan.js` — Scan Page, cards, basic verify, scan quota |
+| 2026-05-27 | 3 | 3.6: extracted `popup/modules/outreach-ui.js` — issue picker, message generator UI, outreach quota |
