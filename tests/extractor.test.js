@@ -63,6 +63,24 @@ describe('LeadExtractor — phone regex & normalization', () => {
     expect(ext._normalizePhone('0752 667 733')).toBe('+40752667733');
   });
 
+  it('infers RO from .ro TLD for local mobile without explicit country', () => {
+    const ext = makeExtractor({ sourceUrl: 'https://www.firma.ro/contact' });
+    expect(LeadExtractor.inferCountryFromUrl('https://www.firma.ro/contact')).toBe('ro');
+    expect(ext._normalizePhone('0752 667 733')).toBe('+40752667733');
+  });
+
+  it('infers GB from .co.uk TLD for local mobile', () => {
+    const ext = makeExtractor({ sourceUrl: 'https://shop.example.co.uk/' });
+    expect(LeadExtractor.inferCountryFromUrl('https://shop.example.co.uk/')).toBe('gb');
+    expect(ext._normalizePhone('07911 123456')).toBe('+447911123456');
+  });
+
+  it('does not infer country from .com gTLD', () => {
+    expect(LeadExtractor.inferCountryFromUrl('https://example.com/')).toBe('');
+    const ext = makeExtractor({ sourceUrl: 'https://example.com/' });
+    expect(ext._normalizePhone('0752 667 733')).toBeNull();
+  });
+
   it('normalizes UK numbers to E.164', () => {
     const ext = makeExtractor();
     expect(ext._normalizePhone('+44 7911 123456')).toBe('+447911123456');
@@ -89,6 +107,49 @@ describe('LeadExtractor — phone regex & normalization', () => {
     const phones = ext.getResults().phones.map((p) => p.phone);
     expect(phones.length).toBeGreaterThanOrEqual(1);
     expect(phones.some((p) => p.includes('7911') || p.startsWith('+44'))).toBe(true);
+  });
+});
+
+describe('LeadExtractor — locale detection (_detectLocale)', () => {
+  it('does not treat html lang alone as phone country', () => {
+    const doc = new DOMParser().parseFromString('<html lang="en"><body></body></html>', 'text/html');
+    const ext = makeExtractor({ sourceUrl: 'https://www.firma.ro/' });
+    expect(ext._detectLocale(doc)).toBe('');
+  });
+
+  it('uses TLD when lang=en on .ro site (Romanian local mobile, not +1)', () => {
+    const doc = new DOMParser().parseFromString(
+      '<html lang="en"><body>Call 0752 667 733</body></html>',
+      'text/html',
+    );
+    const ext = makeExtractor({ sourceUrl: 'https://www.firma.ro/contact' });
+    ext.scanPage(doc);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    expect(phones).toContain('+40752667733');
+  });
+
+  it('reads geo.country meta tag', () => {
+    const doc = new DOMParser().parseFromString(
+      '<html><head><meta name="geo.country" content="RO"></head></html>',
+      'text/html',
+    );
+    expect(makeExtractor()._detectLocale(doc)).toBe('ro');
+  });
+
+  it('reads country from og:locale territory part', () => {
+    const doc = new DOMParser().parseFromString(
+      '<html><head><meta property="og:locale" content="en_US"></head></html>',
+      'text/html',
+    );
+    expect(makeExtractor()._detectLocale(doc)).toBe('us');
+  });
+
+  it('ignores og:locale without territory (language only)', () => {
+    const doc = new DOMParser().parseFromString(
+      '<html><head><meta property="og:locale" content="en"></head></html>',
+      'text/html',
+    );
+    expect(makeExtractor()._detectLocale(doc)).toBe('');
   });
 });
 

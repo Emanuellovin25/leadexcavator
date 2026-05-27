@@ -445,8 +445,8 @@ popup/
 | Task | Test minim |
 |------|------------|
 | [x] **6.18** Integrare `libphonenumber-js` — normalizare/validare E.164 în `_normalizePhone` / `_addPhone` | `npm test` + teste RO/US/UK |
-| [ ] **6.19** Inferență țară din TLD (`.ro`→+40) pentru numere locale fără prefix | Vitest TLD→CC |
-| [ ] **6.20** Fix `_detectLocale` — fără `lang` ca țară; TLD + `geo.country` + prefix explicit | Vitest: `lang=en` pe `.ro` nu forțează +1 |
+| [x] **6.19** Inferență țară din TLD (`.ro`→+40) pentru numere locale fără prefix | Vitest TLD→CC |
+| [x] **6.20** Fix `_detectLocale` — fără `lang` ca țară; TLD + `geo.country` + prefix explicit | Vitest: `lang=en` pe `.ro` nu forțează +1 |
 | [ ] **6.21** Extensii telefon — `tel:;ext=`, `x123`, `ext. 123` | Vitest parse ext |
 | [ ] **6.22** Protocoale `callto:`, `sms:`, `facetime:` în `_scanAttributes` | Vitest sau fixture HTML |
 | [ ] **6.23** Numere fragmentate DOM — agregă `[class*=phone]`, `[class*=tel]`, `.phone` | Vitest fixture span-split |
@@ -572,3 +572,5 @@ popup/
 | 2026-05-27 | 6 | 6.15: Deep scan toggle — le_deep_scan OFF default; OCR/PDF via scanPageAsync only when ON; Vitest 84 pass |
 | 2026-05-27 | 6 | 6.16: TechStack + DetectorEngine deferred — Phase A cards first, requestIdleCallback patch score/chips; Vitest 84 pass |
 | 2026-05-27 | 6 | 6.18: libphonenumber-js E.164 în _normalizePhone/_addPhone; utils/lpn.js bundle; teste RO/US/UK; Vitest 90 pass |
+| 2026-05-27 | 6 | 6.19: inferCountryFromUrl — ccTLD → default phone country (.ro→RO, .co.uk→GB); Vitest TLD→CC |
+| 2026-05-27 | 6 | 6.20: _detectLocale — fără html[lang]/og language-only ca țară; TLD fallback; Vitest 98 pass |

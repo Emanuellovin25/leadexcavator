@@ -70,6 +70,12 @@ const LOCALE_CC_MAP = {
 // Valid 2-char TLDs (ISO 3166-1 ccTLDs) — rejects fabricated 2-letter TLDs like ".we"
 const VALID_CC_TLDS = new Set('ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo bq br bs bt bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw'.split(' '));
 
+/** ccTLDs that are not usable as libphonenumber default countries. */
+const NON_PHONE_CCTLD = new Set(['eu', 'su', 'aq']);
+
+/** ccTLD → ISO-3166 when they differ (libphonenumber expects GB, not UK). */
+const CCTLD_COUNTRY_OVERRIDE = { uk: 'gb' };
+
 // Valid gTLDs with 4+ characters — rejects fabricated long TLDs like ".vanessa"
 const VALID_LONG_TLDS = new Set('info name mobi asia jobs aero coop post club site shop blog tech link life live work news plus page host zone vote wiki chat city fail fish fund gift gold golf guru help land land love menu navy pics pink show surf taxi team tips town toys tube wine yoga beer best buzz camp care cars casa cash cool deal farm film game haus immo limo loan luxe meet moda open play prod rent rich sale rest date wang email world today media group space store cloud dance earth games glass green guide house legal money movie ninja parts party photo pizza place press rocks salon shoes solar sport style tools tours trade video watch works build cheap click coach codes deals dream drive event faith gives homes horse hotel lease loans poker promo rehab rodeo rugby tokyo vegas online studio design agency expert center global church social market health dental casino coffee degree direct doctor energy estate family garden gratis insure lawyer london luxury museum nature photos repair report review school search soccer stream supply tattoo tennis travel vision voyage webcam dating kaufen academy auction bargain capital careers catering charity cleaning clothing college community company computer condos consulting contractors cooking country coupons cruises delivery democrat dentist diamonds digital directory discount domains download education engineer engineering enterprises equipment exchange express fashion finance financial fishing fitness flights florist flowers football forsale foundation furniture gallery graphics guitars healthcare heating holdings holiday hospital hosting industries insurance international investments jewelry kitchen lawyers leather lending limited management marketing memorial monster mortgage network organic partners pharmacy photography pictures plumbing productions properties property protection realestate recipes rentals repairs republican restaurant reviews science security services singles software solutions storage supplies support surgery systems technology theater theatre tickets training university vacations ventures viajes villas watches weather website wedding'.split(' '));
 
@@ -1012,10 +1018,35 @@ class LeadExtractor {
     });
   }
 
-  /** ISO-3166 default country for libphonenumber (uppercase), from detected page locale. */
+  /** ISO-3166 default country for libphonenumber (uppercase), from locale then page TLD. */
   _defaultPhoneCountry() {
     const cc = (this._countryCode || '').trim().toLowerCase();
-    return /^[a-z]{2}$/.test(cc) ? cc.toUpperCase() : undefined;
+    if (/^[a-z]{2}$/.test(cc)) return cc.toUpperCase();
+
+    const fromTld = LeadExtractor.inferCountryFromUrl(this.sourceUrl);
+    return fromTld ? fromTld.toUpperCase() : undefined;
+  }
+
+  /**
+   * Infer ISO-3166 country from URL ccTLD (e.g. example.ro → ro, shop.co.uk → gb).
+   * Returns lowercase country code or '' when not inferrable (gTLD, invalid host).
+   */
+  static inferCountryFromUrl(url) {
+    if (!url) return '';
+    try {
+      const hostname = new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+      const parts = hostname.split('.').filter(Boolean);
+      if (parts.length < 2) return '';
+
+      const tld = parts[parts.length - 1];
+      if (tld.length !== 2) return '';
+      if (!VALID_CC_TLDS.has(tld)) return '';
+      if (NON_PHONE_CCTLD.has(tld)) return '';
+
+      return CCTLD_COUNTRY_OVERRIDE[tld] || tld;
+    } catch (_) {
+      return '';
+    }
   }
 
   /** libphonenumber bundle exposed as window.LPN / globalThis.LPN (utils/lpn.js). */
@@ -1770,8 +1801,9 @@ class LeadExtractor {
   }
 
   // ───────────────────────────────────────────────────────────
-  // 17. LOCALE DETECTION — reads html[lang], og:locale, geo.country
+  // 17. LOCALE DETECTION — geo.country, og:locale territory only
   //     Returns ISO-3166 two-letter country code (lowercase) or ''.
+  //     html[lang] is language, not country — TLD fallback in _defaultPhoneCountry.
   // ───────────────────────────────────────────────────────────
   _detectLocale(doc) {
     try {
@@ -1779,17 +1811,15 @@ class LeadExtractor {
       const geo = (doc.querySelector('meta[name="geo.country"]')?.getAttribute('content') || '').trim().toLowerCase().slice(0, 2);
       if (/^[a-z]{2}$/.test(geo)) return geo;
 
-      // og:locale — format is "language_COUNTRY" e.g. "fr_FR", "en_US", "ro_RO"
+      // og:locale — only when territory is explicit: "language_TERRITORY" (en_US, ro_RO)
       const ogRaw = (doc.querySelector('meta[property="og:locale"]')?.getAttribute('content') || '').trim().toLowerCase();
       if (ogRaw) {
         const parts = ogRaw.replace('-', '_').split('_');
-        const country = parts.length >= 2 ? parts[1].slice(0, 2) : parts[0].slice(0, 2);
-        if (/^[a-z]{2}$/.test(country)) return country;
+        if (parts.length >= 2) {
+          const country = parts[1].slice(0, 2);
+          if (/^[a-z]{2}$/.test(country)) return country;
+        }
       }
-
-      // html[lang] — use language as proxy when country part unavailable
-      const lang = (doc.documentElement?.getAttribute('lang') || '').trim().toLowerCase().slice(0, 2);
-      if (/^[a-z]{2}$/.test(lang)) return lang;
     } catch (_) {}
     return '';
   }
