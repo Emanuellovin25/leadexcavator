@@ -1012,6 +1012,19 @@ class LeadExtractor {
     });
   }
 
+  /** ISO-3166 default country for libphonenumber (uppercase), from detected page locale. */
+  _defaultPhoneCountry() {
+    const cc = (this._countryCode || '').trim().toLowerCase();
+    return /^[a-z]{2}$/.test(cc) ? cc.toUpperCase() : undefined;
+  }
+
+  /** libphonenumber bundle exposed as window.LPN / globalThis.LPN (utils/lpn.js). */
+  _phoneLib() {
+    if (typeof LPN !== 'undefined' && LPN?.parsePhoneNumberFromString) return LPN;
+    if (typeof window !== 'undefined' && window.LPN?.parsePhoneNumberFromString) return window.LPN;
+    return null;
+  }
+
   _normalizePhone(raw) {
     if (!raw) return null;
 
@@ -1019,39 +1032,42 @@ class LeadExtractor {
     let decoded = raw;
     try { decoded = decodeURIComponent(raw); } catch (_) {}
 
-    // Strip everything except digits and leading +
-    let digits = decoded.replace(/[^\d+]/g, '');
+    const trimmed = String(decoded).trim();
+    if (!trimmed) return null;
 
-    // Too short or too long
+    const lpn = this._phoneLib();
+    if (!lpn) return this._normalizePhoneLegacy(trimmed);
+
+    const defaultCountry = this._defaultPhoneCountry();
+    let parsed = lpn.parsePhoneNumberFromString(trimmed, defaultCountry);
+
+    // Bare US/CA 10-digit when locale is unknown
+    if (!parsed && !defaultCountry) {
+      parsed = lpn.parsePhoneNumberFromString(trimmed, 'US');
+    }
+
+    if (!parsed || !parsed.isValid()) return null;
+    return parsed.format('E.164');
+  }
+
+  /** Pre-libphonenumber fallback when LPN bundle is not loaded. */
+  _normalizePhoneLegacy(trimmed) {
+    let digits = trimmed.replace(/[^\d+]/g, '');
     const digitCount = digits.replace('+', '').length;
     if (digitCount < 8 || digitCount > 15) return null;
-
-    // 00 → + prefix
     if (digits.startsWith('00')) digits = '+' + digits.slice(2);
-
     if (digits.startsWith('+')) {
-      const dc = digits.slice(1).length;
-      // Reject obviously wrong country codes (000, 0000)
       if (digits.startsWith('+000')) return null;
-      if (dc >= 8 && dc <= 15) return digits; // E.164 — min 8 digits after + avoids false positives
+      const dc = digits.slice(1).length;
+      if (dc >= 8 && dc <= 15) return digits;
       return null;
     }
-
-    // Local number starting with 0 — must be 9–12 digits
     if (digits.startsWith('0')) {
       if (digits.length < 9 || digits.length > 12) return null;
-      if (digits.startsWith('000')) return null; // implausible prefix
+      if (digits.startsWith('000')) return null;
       return digits;
     }
-
-    // US/CA: 10-digit number starting with valid area-code digit (2–9)
-    // e.g. (212) 335-1846 → digits = "2123351846" → "+12123351846"
-    if (/^[2-9]\d{9}$/.test(digits)) {
-      return '+1' + digits;
-    }
-
-    // Reject bare digit strings with no 0 or + prefix — they are almost
-    // certainly IDs, coordinates, or other non-phone numbers.
+    if (/^[2-9]\d{9}$/.test(digits)) return '+1' + digits;
     return null;
   }
 
@@ -1067,8 +1083,7 @@ class LeadExtractor {
 
     const currentHref = originUrl;
 
-    // ── 1. Dynamic links first (nav + footer + whole page) ──
-    // These are real URLs that actually exist on the site — highest priority.
+    // ── Only real links from the page (nav, footer, body) — no guessed paths ──
     const dynamic = new Set();
     const selectors = 'footer a, [class*="footer"] a, [id*="footer"] a, nav a, [role="navigation"] a, [class*="nav"] a, a[href]';
     try {
@@ -1089,18 +1104,7 @@ class LeadExtractor {
       });
     } catch (_) {}
 
-    // ── 2. Fallback paths — max 5, only when not already found via DOM links ──
-    const hardcoded = new Set();
-    for (const { path } of FALLBACK_PROBE_PATHS) {
-      const url = origin + path;
-      if (!dynamic.has(url)) hardcoded.add(url);
-    }
-
-    // Merge: dynamic (real) first, hardcoded guesses after
-    const merged = [...dynamic, ...hardcoded];
-
-    // Remove current page
-    return merged.filter(u => u !== currentHref);
+    return [...dynamic].filter(u => u !== currentHref);
   }
 
 
@@ -1350,7 +1354,7 @@ class LeadExtractor {
       }
     } catch (_) {}
 
-    // ── 4. Probe high-value paths — skip categories already in sitemap/nav/relevantPages ──
+    // ── 4. Probe high-value paths — only when sitemap + homepage links found nothing ──
     const normalizeUrl = u => {
       try { return String(u).split('#')[0].replace(/\/$/, ''); } catch (_) { return String(u); }
     };
@@ -1360,11 +1364,13 @@ class LeadExtractor {
     ]);
 
     const probeTargets = [];
-    for (const { path, keywords } of FALLBACK_PROBE_PATHS) {
-      const u = origin + path;
-      if (found.has(u)) continue;
-      if (LeadExtractor._probeCategoryKnown(knownUrls, keywords)) continue;
-      probeTargets.push(u);
+    if (found.size === 0) {
+      for (const { path, keywords } of FALLBACK_PROBE_PATHS) {
+        const u = origin + path;
+        if (found.has(u)) continue;
+        if (LeadExtractor._probeCategoryKnown(knownUrls, keywords)) continue;
+        probeTargets.push(u);
+      }
     }
 
     await Promise.allSettled(probeTargets.map(async probeUrl => {
@@ -1523,22 +1529,11 @@ class LeadExtractor {
   // both formats of the same Romanian number are deduped correctly.
   // ───────────────────────────────────────────────────────────
   _canonicalPhoneKey(phone) {
-    let digits = phone.replace(/[^\d+]/g, '');
-    if (digits.startsWith('0040')) digits = '+40' + digits.slice(4);
-    if (digits.startsWith('+')) return digits;
-    // US/CA 10-digit bare form: (212) 335-1846 → "2123351846" → "+12123351846"
-    if (/^[2-9]\d{9}$/.test(digits)) return '+1' + digits;
-    if (digits.startsWith('0')) {
-      // Romanian mobile: 07XX XXXXXX (10 digits 07x) or landline 02X/03X XXXXXXX (10 digits)
-      if (/^0[237]\d{8}$/.test(digits)) return '+40' + digits.slice(1);
-      // Locale-aware: use detected page country code for deduplication of local numbers
-      if (this._countryCode) {
-        const cc = LOCALE_CC_MAP[this._countryCode];
-        if (cc && digits.length >= 9 && digits.length <= 11) return cc + digits.slice(1);
-      }
-      return digits; // preserve as-is for unknown locales
-    }
-    return digits;
+    const e164 = this._normalizePhone(phone);
+    if (e164) return e164;
+    // Last-resort key when libphonenumber cannot parse (should be rare)
+    const digits = String(phone).replace(/[^\d+]/g, '');
+    return digits || phone;
   }
 
   // ───────────────────────────────────────────────────────────
@@ -1555,13 +1550,15 @@ class LeadExtractor {
     // Must contain at least 7 actual digits — rejects text like "mobile-one"
     const digitsOnly = clean.replace(/[^\d]/g, '');
     if (digitsOnly.length < 7) return;
-    // Reject US 555 fictitious exchange (NPA-555-XXXX)
+    // Reject US 555 fictitious exchange (NPA-555-XXXX) — libphonenumber may still accept these
     if (/^1?[2-9]\d{2}555\d{4}$/.test(digitsOnly)) return;
-    const key = this._canonicalPhoneKey(clean);
-    if (this._phones.has(key)) return;
 
-    this._phones.set(key, {
-      phone:         clean,
+    const e164 = this._normalizePhone(clean);
+    if (!e164) return;
+    if (this._phones.has(e164)) return;
+
+    this._phones.set(e164, {
+      phone:         e164,
       sourceUrl:     this.sourceUrl,
       dateExtracted: new Date().toISOString()
     });

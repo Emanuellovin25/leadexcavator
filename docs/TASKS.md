@@ -438,13 +438,13 @@ popup/
 | [x] **6.14** DOM stability — `STABLE_MS` 80ms; detect SPA (mutations continue) → cap până la 1000ms | Manual: site static snapshot <500ms |
 | [x] **6.15** Toggle „Deep scan (images & PDFs)” — OFF default, storage `le_deep_scan`; OCR/PDF doar când ON | Manual: scan rapid fără Tesseract; deep scan găsește email din imagine |
 | [x] **6.16** TechStack + DetectorEngine async după afișarea contactelor (non-blocking Phase A) | Manual: card apare înainte de lead score |
-| [ ] **6.17** Cap pagini crawl per plan — Free smart (ex. 15), Unlimited full (ex. 150) din Config | Manual Free: max N pagini; Unlimited: full cap |
+| [x] **6.17** Cap pagini crawl per plan — Free smart (ex. 15), Unlimited full (ex. 150) din Config | Manual Free: max N pagini; Unlimited: full cap |
 
 ### B — Telefoane (acuratețe)
 
 | Task | Test minim |
 |------|------------|
-| [ ] **6.18** Integrare `libphonenumber-js` — normalizare/validare E.164 în `_normalizePhone` / `_addPhone` | `npm test` + teste RO/US/UK |
+| [x] **6.18** Integrare `libphonenumber-js` — normalizare/validare E.164 în `_normalizePhone` / `_addPhone` | `npm test` + teste RO/US/UK |
 | [ ] **6.19** Inferență țară din TLD (`.ro`→+40) pentru numere locale fără prefix | Vitest TLD→CC |
 | [ ] **6.20** Fix `_detectLocale` — fără `lang` ca țară; TLD + `geo.country` + prefix explicit | Vitest: `lang=en` pe `.ro` nu forțează +1 |
 | [ ] **6.21** Extensii telefon — `tel:;ext=`, `x123`, `ext. 123` | Vitest parse ext |
@@ -571,3 +571,4 @@ popup/
 | 2026-05-27 | 6 | 6.14: DOM stability — STABLE_MS 80ms, SPA hydration flag + 1000ms cap, 20ms poll; static snapshot ~80–120ms |
 | 2026-05-27 | 6 | 6.15: Deep scan toggle — le_deep_scan OFF default; OCR/PDF via scanPageAsync only when ON; Vitest 84 pass |
 | 2026-05-27 | 6 | 6.16: TechStack + DetectorEngine deferred — Phase A cards first, requestIdleCallback patch score/chips; Vitest 84 pass |
+| 2026-05-27 | 6 | 6.18: libphonenumber-js E.164 în _normalizePhone/_addPhone; utils/lpn.js bundle; teste RO/US/UK; Vitest 90 pass |

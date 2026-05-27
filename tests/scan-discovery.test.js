@@ -285,20 +285,20 @@ describe('LeadExtractor.discoverAllPages — probe skip', () => {
     expect(contactProbeFetches(fetched)).toHaveLength(0);
   });
 
-  it('still probes contact paths when no contact/about URL is known', async () => {
+  it('still probes contact paths when sitemap and homepage have no internal links', async () => {
     const fetched = [];
     const fetchFn = makeFetchFn({ fetched });
-    const html = `<!DOCTYPE html><html><body><a href="${ORIGIN}/blog">Blog</a></body></html>`;
+    const html = `<!DOCTYPE html><html><body><p>No internal links</p></body></html>`;
 
     await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, { homeHtml: html });
 
     expect(contactProbeFetches(fetched).length).toBeGreaterThan(0);
   });
 
-  it('probes at most 5 fallback paths and skips removed hardcoded paths', async () => {
+  it('probes at most 5 fallback paths when discovery finds no pages', async () => {
     const fetched = [];
     const fetchFn = makeFetchFn({ fetched });
-    const html = `<!DOCTYPE html><html><body><a href="${ORIGIN}/blog">Blog</a></body></html>`;
+    const html = `<!DOCTYPE html><html><body><p>Static</p></body></html>`;
 
     await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, { homeHtml: html });
 
@@ -310,22 +310,30 @@ describe('LeadExtractor.discoverAllPages — probe skip', () => {
     expect(fetched.some((u) => u.includes('/departments'))).toBe(false);
     expect(fetched.some((u) => u.includes('/reach-us'))).toBe(false);
   });
+
+  it('skips fallback probes when homepage already has internal links', async () => {
+    const fetched = [];
+    const fetchFn = makeFetchFn({ fetched });
+    const html = `<!DOCTYPE html><html><body><a href="${ORIGIN}/blog">Blog</a></body></html>`;
+
+    const pages = await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, { homeHtml: html });
+
+    expect(fallbackProbeFetches(fetched).length).toBe(0);
+    expect(pages.some((u) => u.replace(/\/$/, '') === `${ORIGIN}/blog`)).toBe(true);
+  });
 });
 
-describe('LeadExtractor.detectRelevantPages — fallback paths', () => {
-  it('uses DOM links first and adds only 5 fallback paths', () => {
+describe('LeadExtractor.detectRelevantPages — DOM links only', () => {
+  it('returns only real nav/footer links — no guessed fallback paths', () => {
     const html = `<!DOCTYPE html><html><body>
       <nav><a href="${ORIGIN}/custom-contact">Reach us</a></nav>
     </body></html>`;
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const pages = globalThis.LeadExtractor.detectRelevantPages(doc, ORIGIN_URL);
 
-    expect(pages[0]).toBe(`${ORIGIN}/custom-contact`);
-    const fallbacks = pages.filter((u) =>
-      FALLBACK_PROBE_SUFFIXES.some((s) => u.replace(/\/$/, '') === `${ORIGIN}${s}`),
-    );
-    expect(fallbacks.length).toBe(5);
+    expect(pages).toEqual([`${ORIGIN}/custom-contact`]);
     expect(pages.some((u) => u.includes('/privacy'))).toBe(false);
+    expect(fallbackProbeFetches(pages).length).toBe(0);
   });
 });
 
@@ -414,7 +422,7 @@ describe('LeadExtractor — early exit crawl', () => {
     const ext = new LE({ sourceUrl: ORIGIN_URL });
     ext._addEmail('info@site.com', 'test');
     const before = ext.getResults();
-    ext._addPhone('+15551234567');
+    ext._addPhone('+12123351846');
     const after = ext.getResults();
     const state = { hasHighValueEmail: false, hasHighValuePhone: false };
 
@@ -438,7 +446,7 @@ describe('LeadExtractor — early exit crawl', () => {
     expect(state.hasHighValueEmail).toBe(true);
     expect(LE.shouldEarlyExitCrawl(state)).toBe(false);
 
-    ext._addPhone('+15551234567');
+    ext._addPhone('+12123351846');
     state = LE.updateEarlyExitState(
       `${ORIGIN}/team`,
       state,

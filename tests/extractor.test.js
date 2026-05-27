@@ -52,9 +52,22 @@ describe('LeadExtractor — phone regex & normalization', () => {
     expect(ext._normalizePhone('(212) 335-1846')).toBe('+12123351846');
   });
 
-  it('keeps international E.164 numbers', () => {
+  it('keeps international E.164 numbers (Romania)', () => {
     const ext = makeExtractor();
     expect(ext._normalizePhone('+40 721 000 000')).toBe('+40721000000');
+  });
+
+  it('normalizes Romanian local mobile with page locale', () => {
+    const ext = makeExtractor();
+    ext._countryCode = 'ro';
+    expect(ext._normalizePhone('0752 667 733')).toBe('+40752667733');
+  });
+
+  it('normalizes UK numbers to E.164', () => {
+    const ext = makeExtractor();
+    expect(ext._normalizePhone('+44 7911 123456')).toBe('+447911123456');
+    ext._countryCode = 'gb';
+    expect(ext._normalizePhone('07911 123456')).toBe('+447911123456');
   });
 
   it('rejects US 555 fictitious exchange', () => {

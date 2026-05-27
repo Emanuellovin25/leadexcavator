@@ -8,12 +8,19 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run"
+    "build:popup": "node scripts/build-popup-modules.mjs",
+    "build:lpn": "node scripts/build-libphonenumber.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "devDependencies": {
+    "esbuild": "^0.28.0",
     "eslint": "^8.57.1",
     "jsdom": "^26.1.0",
     "prettier": "^3.5.3",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.13.3"
   }
 }
