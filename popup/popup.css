@@ -507,6 +507,52 @@ p      { margin: 0; }
 .btn-upgrade:hover { background: var(--accent-h); }
 .limit-reset { font-size: 11px; color: var(--text-dim); margin-top: 10px; }
 
+/* ─── Quota limit: blur card + PRO overlay (no layout shift) ─── */
+.hero-action-btn.hero-action-btn--at-limit {
+  pointer-events: none;
+  cursor: default;
+  border-color: rgba(249, 115, 22, 0.35);
+}
+.hero-action-btn.hero-action-btn--at-limit:hover {
+  transform: none;
+  box-shadow: none;
+}
+.hero-action-btn.hero-action-btn--at-limit > :not(.hero-action-pro-pill) {
+  opacity: 0.55;
+}
+.hero-action-btn.hero-action-btn--at-limit .hero-action-icon,
+.hero-action-btn.hero-action-btn--at-limit .hero-action-title {
+  filter: grayscale(0.35) blur(1.8px);
+}
+.hero-action-btn.hero-action-btn--at-limit .hero-action-desc,
+.hero-action-btn.hero-action-btn--at-limit .hero-action-arrow {
+  filter: grayscale(0.35) blur(2px);
+}
+.hero-action-btn.hero-action-btn--at-limit .hero-action-arrow {
+  visibility: hidden;
+}
+.hero-action-pro-pill {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  z-index: 2;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 20px;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  filter: none;
+  opacity: 1;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.45);
+}
+.hero-action-pro-pill[hidden] { display: none !important; }
+
 /* ─── Free Extractions Bar ─── */
 .free-extractions-bar {
   padding: 16px;
@@ -868,6 +914,34 @@ p      { margin: 0; }
 
 /* ─── Progress Area ─── */
 /* ─── Progress Area — full-height centered hero ─── */
+/* ── Scan depth mode selector (screen-scan) ─────────────── */
+.scan-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 0;
+  flex-shrink: 0;
+}
+.scan-mode-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.scan-mode-group {
+  flex: 1;
+  min-width: 0;
+}
+.scan-mode-chip.scan-mode-locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.scan-mode-chip:disabled {
+  pointer-events: none;
+}
+
 .prog-area {
   flex: 1;
   display: flex;
@@ -2377,6 +2451,7 @@ p      { margin: 0; }
   flex-shrink: 0;
 }
 .hero-action-btn {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;

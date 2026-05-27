@@ -130,6 +130,7 @@ function initScanQuota() {
 
     _updateScanQuotaBar(used, unlimited);
     applyScanLimitLockout(!unlimited && used >= FREE_SCAN_MONTH_LIMIT);
+    refreshScanModeUI();
   });
 }
 
@@ -138,8 +139,7 @@ function _updateScanQuotaBar(used, unlimited) {
   _setMainQuotaRingsVisible(unlimited);
 
   if (unlimited) {
-    const desc = document.getElementById('scan-action-desc');
-    if (desc) desc.textContent = 'Crawl full site — emails, phones & socials';
+    _updateScanActionDesc(window.Config.SCAN_MODE_DEFAULT, true);
     window.QuotaUX?.applyLimitUX('scan', false, true);
     return;
   }
@@ -151,6 +151,10 @@ function _updateScanQuotaBar(used, unlimited) {
   if (limitEl) limitEl.textContent = FREE_SCAN_MONTH_LIMIT;
 
   window.QuotaUX?.applyLimitUX('scan', capped >= FREE_SCAN_MONTH_LIMIT, false);
+  _storageGet([window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode'], data => {
+    const mode = window.Config.resolveScanMode(data[window.Config.SCAN_MODE_STORAGE_KEY], false);
+    _updateScanActionDesc(mode, false);
+  });
 }
 
 /**
@@ -201,6 +205,115 @@ function applyScanLimitLockout(lock) {
     window.QuotaUX?.applyLimitUX('scan', lock, unlimited);
   });
 }
+
+// ─── Scan depth mode (current / smart / full) ────────────
+
+function initScanModeSelector() {
+  const bar = document.getElementById('scan-mode-bar');
+  if (!bar || bar.dataset.bound) return;
+  bar.dataset.bound = '1';
+
+  const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
+
+  bar.querySelectorAll('.scan-mode-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const mode = chip.dataset.mode;
+      _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
+        const unlimited = window.Subscription.computeAccess(data).hasAccess;
+        if (!window.Config.isScanModeAllowed(mode, unlimited)) {
+          showErrorToast('Full site crawl is available on PRO');
+          window.QuotaUX?.onBlockedAction?.('scan');
+          return;
+        }
+        _storageSet({ [storageKey]: mode }, () => refreshScanModeUI());
+      });
+    });
+  });
+
+  refreshScanModeUI();
+}
+
+function refreshScanModeUI() {
+  const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
+  _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    const mode = window.Config.resolveScanMode(data[storageKey], unlimited);
+    _applyScanModeUI(mode, unlimited);
+  });
+}
+
+function _applyScanModeUI(mode, unlimited) {
+  document.querySelectorAll('.scan-mode-chip').forEach(chip => {
+    const m = chip.dataset.mode;
+    const allowed = window.Config.isScanModeAllowed(m, unlimited);
+    chip.classList.toggle('active', m === mode);
+    chip.setAttribute('aria-checked', m === mode ? 'true' : 'false');
+    chip.disabled = !allowed;
+    chip.classList.toggle('scan-mode-locked', !allowed);
+    chip.title = !allowed && m === 'full' ? 'PRO — full site crawl up to 150 pages' : '';
+  });
+  _updateScanActionDesc(mode, unlimited);
+}
+
+function _updateScanActionDesc(mode, unlimited) {
+  const desc = document.getElementById('scan-action-desc');
+  if (!desc) return;
+  if (unlimited) {
+    desc.textContent = 'Crawl full site — emails, phones & socials';
+    return;
+  }
+  const caps = window.Config.SCAN_PAGE_CAPS;
+  const labels = {
+    current: 'Current page only — emails, phones & socials',
+    smart:   `Smart crawl — up to ${caps.smart.free} pages on Free`,
+    full:    `Full site crawl — up to ${caps.full.free} pages on Free`,
+  };
+  desc.textContent = labels[mode] || labels.smart;
+}
+
+/**
+ * Resolve scan mode + page cap for the active user.
+ * @returns {Promise<{ mode: string, maxPages: number, maxAdditional: number, skipMultiPage: boolean }>}
+ */
+function _resolveScanSettings() {
+  const storageKey = window.Config?.SCAN_MODE_STORAGE_KEY || 'le_scan_mode';
+  return new Promise(resolve => {
+    _storageGet(window.Subscription.STORAGE_KEYS.concat([storageKey]), data => {
+      const unlimited = window.Subscription.computeAccess(data).hasAccess;
+      const mode = window.Config.resolveScanMode(data[storageKey], unlimited);
+      const maxPages = window.Config.getScanPageCap(mode, unlimited);
+      const maxAdditional = Math.max(0, maxPages - 1);
+      resolve({
+        mode,
+        maxPages,
+        maxAdditional,
+        skipMultiPage: mode === 'current' || maxPages <= 1,
+      });
+    });
+  });
+}
+
+/** Current-page mode: merge OCR/PDF enrichment, then finish without multi-page. */
+async function _finishCurrentPageScan(tab, hostname) {
+  if (_scanAborted) { _stopBarAnimation(); return; }
+
+  const stat = document.getElementById('prog-status');
+  if (stat) stat.textContent = 'Enriching page…';
+
+  await _asyncScanPromise;
+
+  if (_scanAborted) return;
+
+  if (_pendingScanResults) {
+    _populateResults(_pendingScanResults, tab.url, hostname);
+    const totalFound = (_pendingScanResults.emails?.length || 0)
+      + (_pendingScanResults.phones?.length || 0);
+    _notifyScanDone(totalFound, hostname, 1);
+  } else {
+    _stopBarAnimation();
+  }
+}
+
 // Rescan button on main screen — triggers manual scan flow
 function triggerRescan() {
   const manualBtn = document.getElementById('btn-manual');
@@ -895,12 +1008,23 @@ async function _startManualScan() {
     if (!_scanAborted) _pendingScanResults = enriched;
   }).catch(() => {});
 
+  const scanSettings = await _resolveScanSettings();
+
+  if (scanSettings.skipMultiPage) {
+    const stat = document.getElementById('prog-status');
+    if (stat) stat.textContent = 'Current page only…';
+    _finishCurrentPageScan(tab, hostname);
+    return;
+  }
+
   // ── Step 5: instant DOM pages + full discovery in parallel ──
   const fetchFn = url => new Promise(resolve =>
     chrome.runtime.sendMessage({ type: 'FETCH_URL', url }, r => resolve(r || {}))
   );
 
-  const relevantPages = window.LeadExtractor.detectRelevantPages(doc, tab.url);
+  const relevantPages = window.LeadExtractor
+    .detectRelevantPages(doc, tab.url)
+    .slice(0, scanSettings.maxAdditional);
   const seenUrls      = new Set([tab.url, ...relevantPages]);
   _pendingScanRelevantPages = [...relevantPages];
 
@@ -911,16 +1035,18 @@ async function _startManualScan() {
       : 'Discovering pages…';
   }
 
-  // Full sitemap/crawl discovery runs in background; URLs append to scan queue.
-  const discoveryPromise = window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150, {
-    homeHtml: pageData.html,
-    relevantPages,
-  })
-    .then(fullSitePages => fullSitePages.filter(u => !seenUrls.has(u)))
-    .catch(() => []);
+  const discoveryMax = Math.max(0, scanSettings.maxAdditional - relevantPages.length);
+  const discoveryPromise = discoveryMax > 0
+    ? window.LeadExtractor.discoverAllPages(tab.url, fetchFn, discoveryMax, {
+        homeHtml: pageData.html,
+        relevantPages,
+      })
+        .then(fullSitePages => fullSitePages.filter(u => !seenUrls.has(u)))
+        .catch(() => [])
+    : Promise.resolve([]);
 
   // ── Step 6: multi-page fetch starts immediately (6.3) ────
-  _scanAdditionalPages({ discoveryPromise, seenUrls });
+  _scanAdditionalPages({ discoveryPromise, seenUrls, maxAdditional: scanSettings.maxAdditional });
 
 }
 
@@ -1259,14 +1385,16 @@ function _buildContactCard(card, context) {
 
 /**
  * Fetches URLs via the background service worker, extracts contacts, merges, done.
- * @param {{ discoveryPromise?: Promise<string[]>, seenUrls?: Set<string> }} [opts]
+ * @param {{ discoveryPromise?: Promise<string[]>, seenUrls?: Set<string>, maxAdditional?: number }} [opts]
  *   discoveryPromise — full-site discovery; new URLs append to the live queue.
+ *   maxAdditional — cap on extra pages beyond the active tab (plan + scan mode).
  */
 async function _scanAdditionalPages(opts) {
   if (!_pendingScanTab) return;
 
   const tab      = _pendingScanTab;
   const hostname = _hostnameFromUrl(tab.url || '');
+  const maxAdditional = opts?.maxAdditional ?? Infinity;
 
   // Show progress bar (hide done panel if visible from a previous scan)
   const progRunning = document.getElementById('prog-running');
@@ -1298,7 +1426,7 @@ async function _scanAdditionalPages(opts) {
   }
 
   // Live queue: detectRelevantPages first; discoverAllPages appends in parallel.
-  const queue           = [..._pendingScanRelevantPages];
+  const queue           = _pendingScanRelevantPages.slice(0, maxAdditional);
   const seenUrls        = opts?.seenUrls || new Set([tab.url, ...queue]);
   let discoveryPending  = !!opts?.discoveryPromise;
   const CONCURRENCY     = 8;
@@ -1309,6 +1437,7 @@ async function _scanAdditionalPages(opts) {
     opts.discoveryPromise.then(extras => {
       if (_scanAborted) return;
       for (const u of extras) {
+        if (queue.length >= maxAdditional) break;
         if (!seenUrls.has(u)) {
           seenUrls.add(u);
           queue.push(u);
@@ -1340,7 +1469,12 @@ async function _scanAdditionalPages(opts) {
       continue;
     }
 
-    const batchEnd = Math.min(queueIndex + CONCURRENCY, queue.length);
+    if (queueIndex >= maxAdditional) {
+      discoveryPending = false;
+      break;
+    }
+
+    const batchEnd = Math.min(queueIndex + CONCURRENCY, queue.length, maxAdditional);
     const batch    = queue.slice(queueIndex, batchEnd);
 
     const stat = document.getElementById('prog-status');
@@ -1462,6 +1596,7 @@ async function _scanAdditionalPages(opts) {
 
   function init() {
     initManualScan();
+    initScanModeSelector();
     document.getElementById('btn-rescan')?.addEventListener('click', triggerRescan);
     document.getElementById('btn-scan-empty-yes')?.addEventListener('click', () => {
       document.getElementById('scan-empty')?.classList.remove('visible');

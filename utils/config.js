@@ -50,6 +50,17 @@ window.Config = Object.freeze({
   STATS_CACHE_TTL_MS:  60 * 1000,  // 1-minute local stats cache
   DISCOVERY_CACHE_TTL_MS: 30 * 60 * 1000,  // per-hostname scan discovery (chrome.storage.session)
 
+  // ─── Scan Page depth modes (Faza 6) ───────────────────────
+  SCAN_MODE_STORAGE_KEY: 'le_scan_mode',
+  SCAN_MODE_DEFAULT:     'smart',
+  SCAN_MODES: Object.freeze(['current', 'smart', 'full']),
+  /** Total pages per scan session (including the active tab). */
+  SCAN_PAGE_CAPS: Object.freeze({
+    current: Object.freeze({ free: 1, paid: 1 }),
+    smart:   Object.freeze({ free: 15, paid: 50 }),
+    full:    Object.freeze({ free: 15, paid: 150 }),
+  }),
+
   // ─── History retention (local chrome.storage only — no cloud sync) ─
   HISTORY_FREE_DAYS:  14,   // Free plan: show/keep last 14 days on this device
   HISTORY_PAID_DAYS:   0,   // Unlimited: 0 = no day cap (still capped at 500 sessions)
@@ -153,6 +164,25 @@ window.Config = Object.freeze({
   /** Founder FOMO compare line (settings progress bar). */
   get COPY_FOUNDER_COMPARE() {
     return `Founder ${this.EARLY_ADOPTER_MONTHLY_PRICE_LABEL} — PRO ${this.PRO_MONTHLY_PRICE_LABEL} after ${this.EARLY_ADOPTER_PAID_USER_CAP} founders`;
+  },
+
+  /** Max pages for a scan mode (1 = current page only, no multi-page crawl). */
+  getScanPageCap(mode, unlimited) {
+    const m = this.SCAN_MODES.includes(mode) ? mode : this.SCAN_MODE_DEFAULT;
+    const row = this.SCAN_PAGE_CAPS[m] || this.SCAN_PAGE_CAPS.smart;
+    return unlimited ? row.paid : row.free;
+  },
+
+  /** Full-site mode requires PRO/Unlimited. */
+  isScanModeAllowed(mode, unlimited) {
+    if (mode === 'full' && !unlimited) return false;
+    return this.SCAN_MODES.includes(mode);
+  },
+
+  /** Normalize stored preference for the user's plan. */
+  resolveScanMode(storedMode, unlimited) {
+    const mode = this.SCAN_MODES.includes(storedMode) ? storedMode : this.SCAN_MODE_DEFAULT;
+    return this.isScanModeAllowed(mode, unlimited) ? mode : this.SCAN_MODE_DEFAULT;
   },
 
   // ─── Runtime check: is the extension configured? ──────
