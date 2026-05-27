@@ -64,8 +64,13 @@ CREATE TABLE IF NOT EXISTS email_verifications (
   status      TEXT        NOT NULL,
   sub_status  TEXT,
   source      TEXT        NOT NULL DEFAULT 'zerobounce',
-  verified_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  verified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  source_url  TEXT,
+  business_name TEXT
 );
+
+ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS source_url    TEXT;
+ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS business_name TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_ev_install_id  ON email_verifications (install_id);
 CREATE INDEX IF NOT EXISTS idx_ev_email       ON email_verifications (email);
@@ -163,7 +168,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 | `supabase/functions/verify-email/index.ts` | Verificare email via ZeroBounce API; credit system lunar + topup |
 | `supabase/functions/create-topup-session/index.ts` | Creează Stripe Checkout one-time pentru +500 credite |
 | `supabase/functions/stripe-webhook/index.ts` | Detectează topup vs subscripție; adaugă creditele în DB |
-| `supabase/functions/export-verifications/index.ts` | Exportă istoricul verificărilor ca CSV |
+| `supabase/functions/export-verifications/index.ts` | Exportă istoricul ZeroBounce ca CSV: `email,status,reason,source,verified_at,source_url,business_name` |
 | `utils/verifier.js` | Client JS: verifyAll, checkUsage, startTopup, exportCSV |
 | `utils/config.js` | URLs pentru toate funcțiile noi |
 | `supabase/schema.sql` | Migration: coloana zb_topup_credits + tabel email_verifications |

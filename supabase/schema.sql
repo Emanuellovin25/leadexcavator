@@ -162,10 +162,16 @@ CREATE TABLE IF NOT EXISTS email_verifications (
   install_id  TEXT        NOT NULL,
   email       TEXT        NOT NULL,
   status      TEXT        NOT NULL,   -- 'valid' | 'invalid' | 'bounce' | 'unknown'
-  sub_status  TEXT,                   -- sub_status raw din ZeroBounce
+  sub_status  TEXT,                   -- sub_status raw din ZeroBounce (export: reason)
   source      TEXT        NOT NULL DEFAULT 'zerobounce',
-  verified_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  verified_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  source_url  TEXT,                   -- opțional: URL-ul lead-ului la momentul verificării
+  business_name TEXT                  -- opțional: numele business-ului la momentul verificării
 );
+
+-- Coloane noi pentru legătura verificare ↔ lead (migration safe)
+ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS source_url    TEXT;
+ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS business_name TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_ev_install_id  ON email_verifications (install_id);
 CREATE INDEX IF NOT EXISTS idx_ev_email       ON email_verifications (email);

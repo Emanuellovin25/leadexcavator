@@ -57,6 +57,7 @@
     'Business',
     'URL',
     'Email/s',
+    'Verification Status',
     'Phone/s',
     'Address',
     'LinkedIn',
@@ -141,14 +142,29 @@
   // STATUS MAPPINGS
   // ───────────────────────────────────────────────────────
 
+  /** Prefer the most informative status when merging duplicate emails on one row. */
+  function _mergeVerificationStatus(existing, incoming) {
+    const rank = {
+      valid: 6, invalid: 6, bounce: 6,
+      basic_valid: 4, basic_invalid: 4,
+      unknown: 2,
+      unverified: 1,
+    };
+    const a = (existing || 'unverified').toLowerCase();
+    const b = (incoming || 'unverified').toLowerCase();
+    return (rank[b] || 0) >= (rank[a] || 0) ? b : a;
+  }
+
   /** Map internal verificationStatus to export label. */
   function mapVerificationStatus(status) {
     const map = {
-      valid:      'Valid',
-      invalid:    'Invalid',
-      bounce:     'Bounce',
-      unknown:    'Unknown',
-      unverified: 'Unverified',
+      valid:          'Valid (ZeroBounce)',
+      invalid:        'Invalid (ZeroBounce)',
+      bounce:         'Bounce (ZeroBounce)',
+      unknown:        'Unknown',
+      unverified:     'Unverified',
+      basic_valid:    'Basic Valid',
+      basic_invalid:  'Basic Invalid',
     };
     return map[(status || '').toLowerCase()] || 'Unverified';
   }
@@ -202,6 +218,7 @@
       ec.businessName || extractCompany(ec.sourceUrl),
       ec.sourceUrl    || '',
       ec.email        || '',
+      mapVerificationStatus(ec.verificationStatus),
       phone           || '',
       ec.address      || '',
       ...primaryCols,
@@ -228,15 +245,23 @@
           date:        ec.dateExtracted,
           business:    ec.businessName || extractCompany(ec.sourceUrl),
           url:         ec.sourceUrl || '',
-          emails:      [],
+          emailRows:   [],
           phones:      [],
           address:     '',
           socialLinks: new Map(),
         });
       }
       const entry = rowMap.get(key);
-      if (ec.email && !entry.emails.includes(ec.email)) {
-        entry.emails.push(ec.email);
+      if (ec.email) {
+        const existing = entry.emailRows.find(r => r.email === ec.email);
+        if (existing) {
+          existing.status = _mergeVerificationStatus(existing.status, ec.verificationStatus);
+        } else {
+          entry.emailRows.push({
+            email:  ec.email,
+            status: ec.verificationStatus || 'unverified',
+          });
+        }
       }
       if (ec.address && !entry.address) entry.address = ec.address;
       (ec.socialLinks || []).forEach(sl => {
@@ -253,7 +278,7 @@
           date:        p.dateExtracted || new Date().toISOString(),
           business:    extractCompany(p.sourceUrl),
           url:         p.sourceUrl || '',
-          emails:      [],
+          emailRows:   [],
           phones:      [],
           address:     '',
           socialLinks: new Map(),
@@ -282,7 +307,8 @@
         formatDate(entry.date),
         entry.business,
         entry.url,
-        entry.emails.join(', '),
+        entry.emailRows.map(r => r.email).join(', '),
+        entry.emailRows.map(r => mapVerificationStatus(r.status)).join(', '),
         entry.phones.join(', '),
         entry.address || '',
         ...primaryCols,
@@ -815,7 +841,7 @@
           const cells = [
             row[1] || extractCompany(row[2]) || '—',
             row[3] || '—',
-            row[4] || '—',
+            row[5] || '—',
           ];
           return `<tr>${cells.map(c =>
             `<td>${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</td>`

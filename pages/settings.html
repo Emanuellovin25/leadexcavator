@@ -138,7 +138,7 @@
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
             Email Verification
           </span>
-          <label class="zb-toggle" title="Verificare automată la scanare">
+          <label class="zb-toggle" title="Auto-verify new emails after scan (uses credits — off by default)">
             <input type="checkbox" id="zb-auto-toggle">
             <span class="zb-toggle-track"><span class="zb-toggle-thumb"></span></span>
             <span class="zb-toggle-lbl">Auto</span>
@@ -154,7 +154,7 @@
         </div>
         <div class="zb-actions">
           <button class="zb-btn zb-btn--topup" id="zb-btn-topup">+500 credite · $5.99</button>
-          <button class="zb-btn zb-btn--export" id="zb-btn-export">Export CSV</button>
+          <button class="zb-btn zb-btn--export" id="zb-btn-export" title="Download ZeroBounce verification log">Verification CSV</button>
         </div>
       </div>
     </div>
@@ -168,11 +168,26 @@
     <div class="settings-section-title">Account</div>
     <div class="settings-card">
 
+      <!-- Where verification status appears -->
+      <div class="settings-row settings-row--stack">
+        <div class="row-label-group">
+          <div class="settings-row-label">Where to see verification</div>
+          <div class="settings-row-desc">Status dots and labels appear on scan/bulk/Maps result cards in the side panel. History shows per-email status, filters, and session summaries. Dashboard charts aggregate all stored statuses. Export the ZeroBounce log below or from the side panel widget.</div>
+        </div>
+        <ul class="verif-where-list">
+          <li>Side panel — colored dot + label on each result card; <strong>Basic Check</strong> (free) vs <strong>ZeroBounce</strong> (PRO)</li>
+          <li>History — status column, detail tabs, and advanced filters</li>
+          <li>Dashboard — Verification Status chart</li>
+          <li>CSV export — <code>Verification Status</code> column (one label per email, same order as Email/s)</li>
+          <li>Verification CSV — ZeroBounce log: email, status, reason, source, verified_at, source_url, business_name (last two filled when verified from scan results)</li>
+        </ul>
+      </div>
+
       <!-- Email Verification Usage -->
       <div class="settings-row">
         <div class="row-label-group">
-          <div class="settings-row-label">Email Verification</div>
-          <div class="settings-row-desc">We check each email address against DNS records before you send — no API key needed. Free plan includes 50/month, Unlimited includes 500/month.</div>
+          <div class="settings-row-label">ZeroBounce Verification</div>
+          <div class="settings-row-desc">Premium email verification (PRO plan). 250 verifications every 30 days included; +500 credit top-ups available. Run verification manually from scan results, or enable Auto above.</div>
         </div>
         <!-- Any plan: show usage bar -->
         <div id="verif-usage-block">

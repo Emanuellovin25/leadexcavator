@@ -131,18 +131,22 @@ async function callZeroBounce(email: string): Promise<ZbResult> {
 
 // ─── Log verificare în email_verifications ────────────────
 async function logVerification(
-  installId: string,
-  email:     string,
-  status:    string,
-  subStatus: string
+  installId:    string,
+  email:        string,
+  status:       string,
+  subStatus:    string,
+  sourceUrl?:   string,
+  businessName?: string,
 ): Promise<void> {
   const { error } = await supabase.from('email_verifications').insert({
-    install_id:  installId,
+    install_id:    installId,
     email,
     status,
-    sub_status:  subStatus || null,
-    source:      'zerobounce',
-    verified_at: new Date().toISOString(),
+    sub_status:    subStatus || null,
+    source:        'zerobounce',
+    verified_at:   new Date().toISOString(),
+    source_url:    sourceUrl?.trim() || null,
+    business_name: businessName?.trim() || null,
   })
   if (error) console.warn('[verify-email] log insert error:', error.message)
 }
@@ -158,6 +162,8 @@ serve(async (req: Request) => {
 
   const email     = ((body.email     as string) ?? '').trim().toLowerCase()
   const installId = ((body.installId as string) ?? '').trim()
+  const sourceUrl = ((body.sourceUrl as string) ?? '').trim()
+  const businessName = ((body.businessName as string) ?? '').trim()
 
   if (!email)     return json({ error: 'email is required' }, 400)
   if (!installId) return json({ error: 'installId is required' }, 400)
@@ -284,7 +290,7 @@ serve(async (req: Request) => {
         .eq('install_id', installId)
     }
   } else {
-    await logVerification(installId, email, result.status, result.zbSubStatus)
+    await logVerification(installId, email, result.status, result.zbSubStatus, sourceUrl, businessName)
   }
 
   const nextReset = new Date(

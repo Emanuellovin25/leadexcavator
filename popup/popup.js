@@ -80,6 +80,7 @@ function _updateBottomNav(screenId) {
 function showScreen(id) {
   screens.forEach(s => s.classList.toggle('active', s.id === id));
   _updateBottomNav(id);
+  if (typeof _syncZbWidgetVisibility === 'function') _syncZbWidgetVisibility();
 }
 
 /** nav buttons with data-nav="screen-id" */
@@ -832,17 +833,15 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
 
   // Persist to le_history (full-page history.html)
   if (_bulkContacts.length > 0) {
+    const bulkSessionId = 'csv_' + (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2, 9)));
+    _lastHistorySessionId = bulkSessionId;
     const session = {
-      id:        'csv_' + (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2,9))),
+      id:        bulkSessionId,
       createdAt: new Date().toISOString(),
       name:      _bulkFilename,
       type:      'csv',
       contacts:  _bulkContacts,
-      stats: {
-        total: _bulkContacts.length, valid: 0, invalid: 0,
-        bounce: 0, unverified: _bulkContacts.length,
-        replied: 0, sent: 0, bounceReported: 0,
-      },
+      stats: _computeContactStats(_bulkContacts),
     };
     _appendSession(session);
   }
@@ -1273,6 +1272,7 @@ function _csvBuildAllResultCards(urls, resultsMap) {
   });
 
   _updateCsvSelCount();
+  _syncZbWidgetVisibility();
 }
 
 /**
@@ -2417,6 +2417,7 @@ document.getElementById('btn-csv-limit-upgrade')?.addEventListener('click', open
 document.getElementById('btn-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-outreach-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-gmaps-limit-upgrade')?.addEventListener('click', openStripeCheckout);
+document.getElementById('btn-go-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-upgrade-pro')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-header-upgrade')?.addEventListener('click', openStripeCheckout);
 
@@ -2801,51 +2802,73 @@ function _saveToHistory(entry) {
   });
 
   // ── 2. Write to le_history (full-page history.html) ─────
-  // Convert popup's lightweight schema → HistoryStorage session schema.
-  const now         = new Date().toISOString();
-  const contacts    = [];
+  const now              = new Date().toISOString();
   const entrySocialLinks = entry.socialLinks || [];
-  (entry.emails || []).forEach(e => {
-    contacts.push({
-      email:              e.email || '',
-      phone:              '',
-      sourceUrl:          entry.url || '',
-      sourceType:         'Website',
-      verificationStatus: 'unverified',
-      feedbackStatus:     '',
-      dateExtracted:      now,
-      socialLinks:        entrySocialLinks,
+  const contacts         = [];
+  const domColl          = _collectContactsFromDOM('#cards-wrap');
+
+  if (domColl.emailContacts.length || domColl.phoneContacts.length) {
+    domColl.emailContacts.forEach(c => {
+      contacts.push({
+        email:              c.email || '',
+        phone:              '',
+        sourceUrl:          c.sourceUrl || entry.url || '',
+        sourceType:         c.sourceType || 'Website',
+        verificationStatus: c.verificationStatus || 'unverified',
+        feedbackStatus:     c.feedbackStatus || '',
+        dateExtracted:      c.dateExtracted || now,
+        socialLinks:        c.socialLinks?.length ? c.socialLinks : entrySocialLinks,
+      });
     });
-  });
-  (entry.phones || []).forEach(phone => {
-    contacts.push({
-      email:              '',
-      phone:              typeof phone === 'string' ? phone : (phone.phone || ''),
-      sourceUrl:          entry.url || '',
-      sourceType:         'Website',
-      verificationStatus: 'unverified',
-      feedbackStatus:     '',
-      dateExtracted:      now,
-      socialLinks:        entrySocialLinks,
+    domColl.phoneContacts.forEach(c => {
+      contacts.push({
+        email:              '',
+        phone:              c.phone || '',
+        sourceUrl:          c.sourceUrl || entry.url || '',
+        sourceType:         'Website',
+        verificationStatus: 'unverified',
+        feedbackStatus:     '',
+        dateExtracted:      c.dateExtracted || now,
+        socialLinks:        c.socialLinks?.length ? c.socialLinks : entrySocialLinks,
+      });
     });
-  });
+  } else {
+    (entry.emails || []).forEach(e => {
+      contacts.push({
+        email:              e.email || '',
+        phone:              '',
+        sourceUrl:          entry.url || '',
+        sourceType:         'Website',
+        verificationStatus: 'unverified',
+        feedbackStatus:     '',
+        dateExtracted:      now,
+        socialLinks:        entrySocialLinks,
+      });
+    });
+    (entry.phones || []).forEach(phone => {
+      contacts.push({
+        email:              '',
+        phone:              typeof phone === 'string' ? phone : (phone.phone || ''),
+        sourceUrl:          entry.url || '',
+        sourceType:         'Website',
+        verificationStatus: 'unverified',
+        feedbackStatus:     '',
+        dateExtracted:      now,
+        socialLinks:        entrySocialLinks,
+      });
+    });
+  }
+
+  const sessionId = entry.id || (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2, 9)));
+  _lastHistorySessionId = sessionId;
 
   const session = {
-    id:        entry.id || (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2, 9))),
+    id:        sessionId,
     createdAt: entry.timestamp ? new Date(entry.timestamp).toISOString() : now,
     name:      entry.hostname || entry.businessName || 'Unknown',
     type:      'manual',
     contacts,
-    stats: {
-      total:          contacts.length,
-      valid:          0,
-      invalid:        0,
-      bounce:         0,
-      unverified:     contacts.length,
-      replied:        0,
-      sent:           0,
-      bounceReported: 0,
-    },
+    stats:     _computeContactStats(contacts),
   };
 
   _appendSession(session);
@@ -4503,6 +4526,7 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
     if (scanBottom) scanBottom.style.display = '';
     if (cardsWrap)  cardsWrap.style.display  = 'flex';
     _updateGmapsSelCount();
+    _syncZbWidgetVisibility();
 
     const total = cardsWrap ? cardsWrap.querySelectorAll('.le-card').length : _gmapsResults.length;
     if (quotaLimited) {
@@ -4556,17 +4580,15 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
 
     if (!contacts.length) return;
 
+    const gmapsSessionId = 'gmaps_' + (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2, 9)));
+    _lastHistorySessionId = gmapsSessionId;
     const session = {
-      id:        'gmaps_' + (crypto.randomUUID?.() || (Date.now() + '_' + Math.random().toString(36).substr(2,9))),
+      id:        gmapsSessionId,
       createdAt: now,
       name:      'Google Maps — ' + _gmapsResults.length + ' businesses',
       type:      'gmaps',
       contacts,
-      stats: {
-        total: contacts.length, valid: 0, invalid: 0,
-        bounce: 0, unverified: contacts.length,
-        replied: 0, sent: 0, bounceReported: 0,
-      },
+      stats: _computeContactStats(contacts),
     };
 
     _appendSession(session);
@@ -4580,21 +4602,95 @@ document.getElementById('btn-graphify')?.addEventListener('click', () => {
 // ═══════════════════════════════════════════════════════════
 
 let verificationRunning = false;
+let zbVerificationRunning = false;
+/** Most recent le_history session id — used to sync card verification into History. */
+let _lastHistorySessionId = null;
+
+const EMAIL_VERIF_PAID_LIMIT = window.Config?.EMAIL_VERIF_PAID_LIMIT ?? 250;
 
 // ═══════════════════════════════════════════════════════════
 // ── ZeroBounce Widget ──────────────────────────────────────
 // ═══════════════════════════════════════════════════════════
 
+/** Which results panel is active (scan / bulk / gmaps). */
+function _getActiveResultsWrap() {
+  const checks = [
+    { id: 'cards-wrap',       screen: 'screen-scan' },
+    { id: 'csv-cards-wrap',   screen: 'screen-csv' },
+    { id: 'gmaps-cards-wrap', screen: 'screen-gmaps' },
+  ];
+  for (const { id, screen } of checks) {
+    const wrap = document.getElementById(id);
+    const screenEl = document.getElementById(screen);
+    if (wrap?.querySelector('.le-card') && screenEl?.classList.contains('active')) {
+      return '#' + id;
+    }
+  }
+  if (document.querySelector('#cards-wrap .le-card')) return '#cards-wrap';
+  if (document.querySelector('#csv-cards-wrap .le-card')) return '#csv-cards-wrap';
+  if (document.querySelector('#gmaps-cards-wrap .le-card')) return '#gmaps-cards-wrap';
+  return '#cards-wrap';
+}
+
+/** Collect emails from current results by scope: selected | unverified | all */
+function _collectEmailsForVerify(scope) {
+  const wrapSel = _getActiveResultsWrap();
+  let cards;
+  if (scope === 'selected') {
+    cards = document.querySelectorAll(wrapSel + ' .le-card.is-checked');
+  } else {
+    cards = document.querySelectorAll(wrapSel + ' .le-card');
+  }
+
+  const emails = [];
+  cards.forEach(card => {
+    const verif = (card.dataset.verification || 'unverified').toLowerCase();
+    if (scope === 'unverified' && window.BasicEmailCheck?.isZeroBounceStatus(verif)) return;
+
+    (card.dataset.emails || '').split(',')
+      .map(e => e.trim())
+      .filter(e => e.includes('@'))
+      .forEach(e => emails.push(e));
+  });
+
+  const seen = {};
+  return emails.filter(e => {
+    const key = e.toLowerCase();
+    if (seen[key]) return false;
+    seen[key] = true;
+    return true;
+  });
+}
+
+function _syncZbWidgetVisibility() {
+  const widget = document.getElementById('zb-widget');
+  if (!widget) return;
+  const resultsScreens = ['screen-scan', 'screen-csv', 'screen-gmaps'];
+  const activeScreen   = document.querySelector('.screen.active')?.id || '';
+  const onResultsScreen = resultsScreens.includes(activeScreen);
+  const hasResults = !!(
+    document.querySelector('#cards-wrap .le-card') ||
+    document.querySelector('#csv-cards-wrap .le-card') ||
+    document.querySelector('#gmaps-cards-wrap .le-card')
+  );
+  widget.style.display = (onResultsScreen && hasResults) ? '' : 'none';
+}
+
 /** Actualizează bara de usage din cache local */
 function _zbUpdateWidget() {
-  window.Verifier.checkUsage().then(({ used, limit, topup_credits }) => {
-    const fill     = document.getElementById('zb-bar-fill');
-    const label    = document.getElementById('zb-bar-label');
-    const topupRow = document.getElementById('zb-topup-row');
-    const topupCnt = document.getElementById('zb-topup-count');
+  window.Verifier?.checkUsage().then(({ used, limit, topup_credits }) => {
+    const fill      = document.getElementById('zb-bar-fill');
+    const label     = document.getElementById('zb-bar-label');
+    const topupRow  = document.getElementById('zb-topup-row');
+    const topupCnt  = document.getElementById('zb-topup-count');
+    const limitMsg  = document.getElementById('zb-limit-msg');
+    const cycleNote = document.getElementById('zb-cycle-note');
 
-    const displayLimit = limit > 0 ? limit : 50;
+    const displayLimit = limit > 0 ? limit : EMAIL_VERIF_PAID_LIMIT;
     const pct = displayLimit > 0 ? Math.min(100, (used / displayLimit) * 100) : 0;
+    const remainingIncluded = Math.max(0, displayLimit - used);
+    const remainingTotal    = remainingIncluded + (topup_credits || 0);
+
     if (fill) {
       fill.style.width = pct + '%';
       fill.classList.toggle('zb-bar--danger', pct >= 90);
@@ -4602,34 +4698,208 @@ function _zbUpdateWidget() {
     if (label) label.textContent = used + ' / ' + displayLimit;
     if (topupRow) topupRow.style.display = (topup_credits > 0) ? 'flex' : 'none';
     if (topupCnt) topupCnt.textContent = topup_credits;
+
+    if (cycleNote) {
+      cycleNote.textContent = displayLimit + ' credits every 30 days · ' + remainingTotal + ' remaining';
+    }
+
+    if (limitMsg) {
+      if (remainingIncluded <= 0 && topup_credits <= 0) {
+        limitMsg.style.display = '';
+        limitMsg.textContent = 'Monthly limit reached. Buy a +500 top-up to continue verifying.';
+      } else if (remainingIncluded <= 0 && topup_credits > 0) {
+        limitMsg.style.display = '';
+        limitMsg.textContent = 'Using top-up credits — included quota exhausted for this cycle.';
+      } else if (remainingIncluded <= 10) {
+        limitMsg.style.display = '';
+        limitMsg.textContent = 'Almost out of included credits — ' + remainingIncluded + ' left this cycle.';
+      } else {
+        limitMsg.style.display = 'none';
+        limitMsg.textContent = '';
+      }
+    }
+  });
+
+  _storageGet(['le_verif_cycle_start'], data => {
+    const cycleNote = document.getElementById('zb-cycle-note');
+    if (!cycleNote || !data.le_verif_cycle_start) return;
+    const nextReset = new Date(new Date(data.le_verif_cycle_start).getTime() + 30 * 24 * 60 * 60 * 1000);
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    cycleNote.textContent = EMAIL_VERIF_PAID_LIMIT + ' credits / 30 days · resets ' +
+      months[nextReset.getMonth()] + ' ' + nextReset.getDate();
   });
 }
 
-/** Citește starea toggle-ului din storage */
+function _zbGetPremiumAccess() {
+  return new Promise(resolve => {
+    _storageGet(window.Subscription.STORAGE_KEYS, data => {
+      resolve(window.Subscription.computeAccess(data).hasAccess);
+    });
+  });
+}
+
+/** ZeroBounce auto-verify toggle — OFF by default (paid advanced setting). */
 function _zbGetAutoVerif() {
   return new Promise(resolve => {
-    _storageGet(['le_auto_verif'], d => resolve(d.le_auto_verif !== false)); // default: true
+    _storageGet(['le_auto_verif'], d => resolve(d.le_auto_verif === true));
   });
 }
 
-/** Rulează auto-verificare după scanare (dacă toggle-ul e activ) */
-async function _zbAutoVerify() {
-  const autoOn = await _zbGetAutoVerif();
+/** Confirm modal — returns true if user confirms credit consumption. */
+function _showZbConfirmModal(emailCount) {
+  return new Promise(resolve => {
+    const modal   = document.getElementById('modal-zb-confirm');
+    const msgEl   = document.getElementById('zb-confirm-msg');
+    const noteEl  = document.getElementById('zb-confirm-note');
+    const goBtn   = document.getElementById('zb-confirm-go');
+    const cancel  = document.getElementById('zb-confirm-cancel');
+    const close   = document.getElementById('zb-confirm-close');
+
+    if (!modal) { resolve(false); return; }
+
+    window.Verifier.checkUsage().then(({ used, limit, topup_credits }) => {
+      const displayLimit = limit > 0 ? limit : EMAIL_VERIF_PAID_LIMIT;
+      const remainingIncluded = Math.max(0, displayLimit - used);
+      const remainingTotal    = remainingIncluded + (topup_credits || 0);
+
+      if (msgEl) {
+        msgEl.textContent = 'Verify ' + emailCount + ' email' + (emailCount !== 1 ? 's' : '') +
+          '? This will use ' + emailCount + ' credit' + (emailCount !== 1 ? 's' : '') + '.';
+      }
+      if (noteEl) {
+        if (emailCount > remainingTotal) {
+          noteEl.textContent = 'You have ' + remainingTotal + ' credits left (' + remainingIncluded +
+            ' included + ' + (topup_credits || 0) + ' top-up). Verification will stop when credits run out.';
+        } else {
+          noteEl.textContent = remainingIncluded + ' of ' + displayLimit +
+            ' included credits remain this 30-day cycle' +
+            (topup_credits > 0 ? ' (+ ' + topup_credits + ' top-up credits).' : '.');
+        }
+      }
+
+      const finish = (confirmed) => {
+        modal.classList.remove('open');
+        cancel?.removeEventListener('click', onCancel);
+        close?.removeEventListener('click', onCancel);
+        goBtn?.removeEventListener('click', onGo);
+        resolve(confirmed);
+      };
+      const onCancel = () => finish(false);
+      const onGo     = () => finish(true);
+
+      cancel?.addEventListener('click', onCancel);
+      close?.addEventListener('click', onCancel);
+      goBtn?.addEventListener('click', onGo);
+      modal.classList.add('open');
+    });
+  });
+}
+
+/** Map email → { sourceUrl, businessName } from visible result cards. */
+function _buildEmailVerifyContext() {
+  const map = {};
+  const selectors = ['#cards-wrap .le-card', '#csv-cards-wrap .le-card', '#gmaps-cards-wrap .le-card'];
+  selectors.forEach(sel => {
+    document.querySelectorAll(sel).forEach(card => {
+      const sourceUrl    = card.dataset.sourceUrl    || '';
+      const businessName = card.dataset.businessName || '';
+      (card.dataset.emails || '').split(',').forEach(raw => {
+        const key = raw.trim().toLowerCase();
+        if (key.includes('@')) map[key] = { sourceUrl, businessName };
+      });
+    });
+  });
+  return map;
+}
+
+/** Run ZeroBounce batch verification on email list. */
+async function _runZeroBounceVerify(emails, { skipConfirm = false } = {}) {
+  if (!emails.length) {
+    showToast('No emails to verify');
+    return;
+  }
+  if (zbVerificationRunning || verificationRunning) {
+    showToast('Verification already running');
+    return;
+  }
+
+  const isPremium = await _zbGetPremiumAccess();
+  if (!isPremium) {
+    document.getElementById('verify-nokey-row')?.classList.add('visible');
+    return;
+  }
+
+  if (!skipConfirm) {
+    const confirmed = await _showZbConfirmModal(emails.length);
+    if (!confirmed) return;
+  }
+
+  const progressRow  = document.getElementById('verify-progress-row');
+  const progressText = document.getElementById('verify-progress-text');
+  const nokeyRow     = document.getElementById('verify-nokey-row');
+
+  nokeyRow?.classList.remove('visible');
+  zbVerificationRunning = true;
+  progressRow?.classList.add('visible');
+
+  await window.Verifier.verifyAll(emails, {
+    onNoPlan() {
+      nokeyRow?.classList.add('visible');
+    },
+
+    onLimitReached(used, lim) {
+      const limit = lim || EMAIL_VERIF_PAID_LIMIT;
+      showErrorToast('Credit limit reached (' + used + '/' + limit + '). Buy a +500 top-up to continue.');
+      _zbUpdateWidget();
+    },
+
+    onApiError(msg) {
+      console.warn('[ZeroBounce]', msg);
+    },
+
+    onProgress(done, total) {
+      if (progressText) progressText.textContent = 'ZeroBounce… ' + done + ' / ' + total;
+    },
+
+    onResult(email, status) {
+      const card = findRowByEmail(email);
+      applyVerifyResult(card, status);
+    },
+
+    onComplete(summary) {
+      zbVerificationRunning = false;
+      progressRow?.classList.remove('visible');
+      updateSummaryBar(summary);
+      _zbUpdateWidget();
+      _syncActiveHistoryVerification();
+      const valid   = summary.valid   || 0;
+      const invalid = summary.invalid || 0;
+      const bounce  = summary.bounce  || 0;
+      const unknown = summary.unknown || 0;
+      showToast(valid + ' Valid · ' + invalid + ' Invalid · ' + bounce + ' Bounce · ' + unknown + ' Unknown');
+    },
+  }, _buildEmailVerifyContext());
+}
+
+/** Basic check after scan (free, no credits) — separate from ZeroBounce auto. */
+async function _basicAutoCheck() {
+  if (!window.BasicEmailCheck) return;
+  const autoOn = await new Promise(resolve => {
+    _storageGet(['le_auto_basic_check'], d => resolve(d.le_auto_basic_check !== false));
+  });
   if (!autoOn) return;
 
   const emails = collectEmails();
   if (!emails.length) return;
+  if (verificationRunning || zbVerificationRunning) return;
 
-  // Verificăm să nu fie deja în rulare
-  if (verificationRunning) return;
-
-  await window.Verifier.verifyAll(emails, {
+  await window.BasicEmailCheck.checkAll(emails, {
     onProgress(done, total) {
       if (!verificationRunning) verificationRunning = true;
       const progressText = document.getElementById('verify-progress-text');
       const progressRow  = document.getElementById('verify-progress-row');
       if (progressRow)  progressRow.classList.add('visible');
-      if (progressText) progressText.textContent = 'Verificare… ' + done + ' / ' + total;
+      if (progressText) progressText.textContent = 'Basic check… ' + done + ' / ' + total;
     },
     onResult(email, status) {
       const card = findRowByEmail(email);
@@ -4639,51 +4909,60 @@ async function _zbAutoVerify() {
       verificationRunning = false;
       document.getElementById('verify-progress-row')?.classList.remove('visible');
       updateSummaryBar(summary);
-      _zbUpdateWidget();
-    },
-    onLimitReached(used, limit) {
-      verificationRunning = false;
-      document.getElementById('verify-progress-row')?.classList.remove('visible');
-      showToast('Limita de verificări atinsă — cumpără top-up din widget');
-      _zbUpdateWidget();
-    },
-    onNoPlan() { /* free user — tăcut */ },
-    onApiError(msg) {
-      verificationRunning = false;
-      document.getElementById('verify-progress-row')?.classList.remove('visible');
-      console.warn('[ZB auto-verify] error:', msg);
+      _syncActiveHistoryVerification();
     },
   });
 }
 
+/** ZeroBounce auto-verify after scan — paid only, OFF by default, no confirm prompt. */
+async function _zbAutoVerify() {
+  const isPremium = await _zbGetPremiumAccess();
+  if (!isPremium) return;
+
+  const autoOn = await _zbGetAutoVerif();
+  if (!autoOn) return;
+
+  const emails = _collectEmailsForVerify('unverified');
+  if (!emails.length) return;
+  if (zbVerificationRunning || verificationRunning) return;
+
+  await _runZeroBounceVerify(emails, { skipConfirm: true });
+}
+
 // ─── Widget event listeners ────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
-  // Check for pending topup confirmation (user returned from Stripe while popup was closed)
   chrome.storage.local.get(['le_topup_confirmed'], d => {
     if (d.le_topup_confirmed) {
       chrome.storage.local.remove('le_topup_confirmed');
-      showToast('Topup successful! Credits will appear after your next verification.');
+      showToast('Top-up successful! Credits will appear after your next verification.');
+      _zbUpdateWidget();
     }
   });
 
-  // Inițializăm widget-ul
   _zbUpdateWidget();
+  _syncZbWidgetVisibility();
 
-  // Stare toggle din storage
   _storageGet(['le_auto_verif'], d => {
     const toggle = document.getElementById('zb-auto-toggle');
-    if (toggle) toggle.checked = d.le_auto_verif !== false; // default ON
+    if (toggle) toggle.checked = d.le_auto_verif === true;
   });
 
-  // Toggle schimbat
   document.getElementById('zb-auto-toggle')?.addEventListener('change', e => {
     chrome.storage.local.set({ le_auto_verif: e.target.checked });
   });
 
-  // Buton upgrade din lock overlay — același flow ca Upgrade Now
   document.getElementById('zb-lock-upgrade-btn')?.addEventListener('click', openStripeCheckout);
 
-  // Buton Top-up — fetch Stripe Checkout session și deschide tab
+  document.getElementById('zb-btn-verify-selected')?.addEventListener('click', () => {
+    _runZeroBounceVerify(_collectEmailsForVerify('selected'));
+  });
+  document.getElementById('zb-btn-verify-unverified')?.addEventListener('click', () => {
+    _runZeroBounceVerify(_collectEmailsForVerify('unverified'));
+  });
+  document.getElementById('zb-btn-verify-all')?.addEventListener('click', () => {
+    _runZeroBounceVerify(_collectEmailsForVerify('all'));
+  });
+
   document.getElementById('zb-btn-topup')?.addEventListener('click', async () => {
     const btn = document.getElementById('zb-btn-topup');
     if (!btn || btn.disabled) return;
@@ -4756,7 +5035,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!installId || !exportUrl) {
         showToast('Export unavailable');
         btn.disabled = false;
-        btn.textContent = 'Export CSV';
+        btn.textContent = 'Verification CSV';
         return;
       }
 
@@ -4787,7 +5066,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('Network error — try again');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Export CSV';
+        btn.textContent = 'Verification CSV';
       }
     });
   });
@@ -4824,32 +5103,131 @@ function collectEmails() {
 
 // ─── Card update (verification) ──────────────────────────
 
+/** Aggregate verification counts for a contacts array (History session stats). */
+function _computeContactStats(contacts) {
+  const stats = {
+    total: 0, valid: 0, invalid: 0, bounce: 0, unverified: 0,
+    basic_valid: 0, basic_invalid: 0, unknown: 0,
+    replied: 0, sent: 0, bounceReported: 0,
+  };
+  (contacts || []).forEach(c => {
+    stats.total++;
+    const vs = (c.verificationStatus || 'unverified').toLowerCase();
+    if      (vs === 'valid')         stats.valid++;
+    else if (vs === 'invalid')       stats.invalid++;
+    else if (vs === 'bounce')        stats.bounce++;
+    else if (vs === 'basic_valid')   stats.basic_valid++;
+    else if (vs === 'basic_invalid') stats.basic_invalid++;
+    else if (vs === 'unknown')       stats.unknown++;
+    else                             stats.unverified++;
+  });
+  return stats;
+}
+
+function _verifTagClass(status) {
+  const map = {
+    valid: 'vt-valid', invalid: 'vt-invalid', bounce: 'vt-bounce',
+    basic_valid: 'vt-basic-valid', basic_invalid: 'vt-basic-invalid',
+    unknown: 'vt-unknown', unverified: 'vt-unknown',
+  };
+  return map[(status || '').toLowerCase()] || 'vt-unknown';
+}
+
+/** Push card-level verification statuses into the matching le_history session. */
+function _syncHistoryVerification(cardsSelector, sessionId) {
+  if (!sessionId || typeof chrome === 'undefined' || !chrome.storage) return;
+
+  const { emailContacts } = _collectContactsFromDOM(cardsSelector);
+  const byEmail = {};
+  emailContacts.forEach(c => {
+    if (c.email) byEmail[c.email.toLowerCase()] = c.verificationStatus || 'unverified';
+  });
+  if (!Object.keys(byEmail).length) return;
+
+  _historyWriteQueue = _historyWriteQueue.then(() => new Promise(resolve => {
+    chrome.storage.local.get(['le_history'], stored => {
+      const hist     = stored.le_history || { sessions: [] };
+      const sessions = Array.isArray(hist.sessions) ? hist.sessions.slice() : [];
+      const idx      = sessions.findIndex(s => s.id === sessionId);
+      if (idx < 0) { resolve(); return; }
+
+      const session = sessions[idx];
+      let changed     = false;
+      (session.contacts || []).forEach(c => {
+        const key = (c.email || '').trim().toLowerCase();
+        if (!key || !byEmail[key]) return;
+        if (c.verificationStatus !== byEmail[key]) {
+          c.verificationStatus = byEmail[key];
+          changed = true;
+        }
+      });
+      if (!changed) { resolve(); return; }
+
+      session.stats = _computeContactStats(session.contacts);
+      sessions[idx]   = session;
+      chrome.storage.local.set({ le_history: { sessions } }, () => resolve());
+    });
+  }));
+}
+
+function _syncActiveHistoryVerification() {
+  if (!_lastHistorySessionId) return;
+  _syncHistoryVerification(_getActiveResultsWrap(), _lastHistorySessionId);
+}
+
 /**
  * Apply a verification result to a single .le-card.
- * status: 'valid' | 'invalid' | 'bounce' | 'unknown'
+ * status: basic_valid | basic_invalid | unknown | valid | invalid | bounce
+ * ZeroBounce results are never overwritten by basic check.
  */
 function applyVerifyResult(card, status) {
   if (!card) return;
 
-  // 1. Update status dot (.le-card-status in the card header)
+  const current = (card.dataset.verification || 'unverified').toLowerCase();
+  const isBasic = ['basic_valid', 'basic_invalid', 'unknown'].includes(status);
+  if (isBasic && window.BasicEmailCheck?.isZeroBounceStatus(current)) return;
+
+  const labelFn = window.BasicEmailCheck?.statusLabel || (s => s);
+  const dotClass = {
+    valid:          's-valid',
+    invalid:        's-invalid',
+    bounce:         's-bounce',
+    basic_valid:    's-basic-valid',
+    basic_invalid:  's-basic-invalid',
+    unknown:        's-grey',
+  }[status] || 's-grey';
+
   const dot = card.querySelector('.le-card-status');
   if (dot) {
-    dot.className = 'le-card-status';
-    const dotClass = {
-      valid:   's-valid',
-      invalid: 's-invalid',
-      bounce:  's-bounce',
-      unknown: 's-grey',
-    }[status] || 's-grey';
-    dot.classList.add(dotClass);
-    dot.title = status.charAt(0).toUpperCase() + status.slice(1);
+    dot.className = 'le-card-status ' + dotClass;
+    dot.title = labelFn(status);
   }
 
-  // 2. Store verification on dataset for export
+  const headLbl = card.querySelector('.le-card-verif-label');
+  if (headLbl) {
+    if (status === 'unverified') {
+      headLbl.textContent = '';
+      headLbl.className = 'le-card-verif-label';
+    } else {
+      headLbl.textContent = labelFn(status);
+      headLbl.className = 'le-card-verif-label visible ' + _verifTagClass(status);
+    }
+  }
+
+  const emailTag = card.querySelector('.le-email-verif-tag');
+  if (emailTag) {
+    if (status === 'unverified') {
+      emailTag.textContent = '';
+      emailTag.className = 'le-email-verif-tag';
+    } else {
+      emailTag.textContent = labelFn(status);
+      emailTag.className = 'le-email-verif-tag verify-tag ' + _verifTagClass(status);
+    }
+  }
+
   card.dataset.verification = status;
 
-  // 3. Slight tint for bad emails
-  if (status === 'invalid' || status === 'bounce') {
+  if (status === 'invalid' || status === 'bounce' || status === 'basic_invalid') {
     card.classList.add('row-bad-bg');
   } else {
     card.classList.remove('row-bad-bg');
@@ -4860,11 +5238,20 @@ function applyVerifyResult(card, status) {
 
 /**
  * Update the done-text after verification completes.
- * summary: { valid, invalid, bounce, unknown, total }
+ * Accepts basic-check summary or legacy ZeroBounce summary shape.
  */
 function updateSummaryBar(summary) {
   const doneText = document.getElementById('done-text');
   if (!doneText) return;
+
+  if (summary.basic_valid != null || summary.basic_invalid != null) {
+    const ok  = summary.basic_valid   || 0;
+    const bad = summary.basic_invalid || 0;
+    const unk = summary.unknown       || 0;
+    doneText.textContent = `${ok} Basic OK · ${bad} Basic Fail · ${unk} Unknown`;
+    return;
+  }
+
   const valid   = summary.valid   || 0;
   const invalid = summary.invalid || 0;
   const bounce  = summary.bounce  || 0;
@@ -4876,13 +5263,17 @@ function updateSummaryBar(summary) {
 
 document.getElementById('btn-verify')?.addEventListener('click', async () => {
   if (verificationRunning) return;
+  if (!window.BasicEmailCheck) {
+    showToast('Basic check unavailable');
+    return;
+  }
 
   document.getElementById('verify-nokey-row')?.classList.remove('visible');
   document.getElementById('verify-progress-row')?.classList.remove('visible');
 
   const emails = collectEmails();
   if (!emails.length) {
-    showToast('No emails to verify');
+    showToast('No emails to check');
     return;
   }
 
@@ -4890,40 +5281,14 @@ document.getElementById('btn-verify')?.addEventListener('click', async () => {
   const progressRow  = document.getElementById('verify-progress-row');
   const progressText = document.getElementById('verify-progress-text');
 
-  await window.Verifier.verifyAll(emails, {
-
-    onNoKey() {
-      const msgEl = document.getElementById('verify-nokey-msg');
-      if (msgEl) msgEl.innerHTML = 'Email verification is available on the <button class="btn-inline-link" id="btn-go-upgrade">Unlimited plan</button>';
-      document.getElementById('verify-nokey-row')?.classList.add('visible');
-      document.getElementById('btn-go-upgrade')?.addEventListener('click', () => {
-        if (typeof chrome !== 'undefined' && chrome.tabs) chrome.tabs.create({ url: window.Config?.UPGRADE_URL || 'https://leadexcavator.com/upgrade' });
-      });
-    },
-
-    onLimitReached(used, limit) {
-      verificationRunning = false;
-      document.getElementById('btn-verify')?.classList.remove('verifying');
-      document.getElementById('verify-progress-row')?.classList.remove('visible');
-      const msgEl = document.getElementById('verify-nokey-msg');
-      if (msgEl) msgEl.textContent = used + ' / ' + limit + ' verifications used this month — resets on the 1st';
-      document.getElementById('verify-nokey-row')?.classList.add('visible');
-    },
-
-    onApiError(msg) {
-      verificationRunning = false;
-      document.getElementById('btn-verify')?.classList.remove('verifying');
-      document.getElementById('verify-progress-row')?.classList.remove('visible');
-      showErrorToast('Verification failed — check your internet');
-    },
-
+  await window.BasicEmailCheck.checkAll(emails, {
     onProgress(done, total) {
       if (!verificationRunning) {
         verificationRunning = true;
         btnVerify?.classList.add('verifying');
         progressRow?.classList.add('visible');
       }
-      if (progressText) progressText.textContent = `Verifying… ${done} / ${total}`;
+      if (progressText) progressText.textContent = `Basic check… ${done} / ${total}`;
     },
 
     onResult(email, status) {
@@ -4935,14 +5300,12 @@ document.getElementById('btn-verify')?.addEventListener('click', async () => {
       verificationRunning = false;
       btnVerify?.classList.remove('verifying');
       progressRow?.classList.remove('visible');
-
       updateSummaryBar(summary);
-
-      const valid   = summary.valid   || 0;
-      const invalid = summary.invalid || 0;
-      const bounce  = summary.bounce  || 0;
-      const unknown = summary.unknown || 0;
-      showToast(`${valid} Valid · ${invalid} Invalid · ${bounce} Bounce · ${unknown} Unknown`);
+      _syncActiveHistoryVerification();
+      const ok  = summary.basic_valid   || 0;
+      const bad = summary.basic_invalid || 0;
+      const unk = summary.unknown       || 0;
+      showToast(`${ok} Basic OK · ${bad} Basic Fail · ${unk} Unknown`);
     },
   });
 });
@@ -5622,8 +5985,13 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1) {
       });
     }
 
-    // Auto-verificare ZeroBounce după scanare (dacă toggle-ul e activ)
-    setTimeout(_zbAutoVerify, 400);
+    // Auto basic email check după scanare (dacă toggle-ul e activ)
+    setTimeout(_basicAutoCheck, 400);
+    // ZeroBounce auto-verify — paid only, OFF by default
+    setTimeout(_zbAutoVerify, 600);
+    // Sync verification into History after auto-checks finish
+    setTimeout(_syncActiveHistoryVerification, 4000);
+    _syncZbWidgetVisibility();
 
     // ── Item 7: Update session stats bar ─────────────────────
     const _domColl = _collectContactsFromDOM();
@@ -5980,10 +6348,12 @@ function _buildContactCard(card, context) {
   emails.forEach((e, i) => {
     const lbl = i === 0 ? '<span class="le-field-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></span>' : '<span class="le-field-icon"></span>';
     const personBadge = e.personName ? `<span class="le-person-badge" title="${e.personTitle ? e.personTitle : ''}">${_escHtml(e.personName)}${e.personTitle ? ' · <em>' + _escHtml(e.personTitle) + '</em>' : ''}</span>` : '';
+    const verifTagHtml = i === 0 ? '<span class="le-email-verif-tag" title="Verification status"></span>' : '';
     emailFieldsHtml += `
       <div class="le-field-row">
         ${lbl}
         <span class="le-field-val v-email">${e.email}${personBadge}</span>
+        ${verifTagHtml}
         <button class="le-copy-btn" data-copy="${e.email}" aria-label="Copy email">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         </button>
@@ -6091,6 +6461,7 @@ function _buildContactCard(card, context) {
       ${icpBadgeHtml}
       ${scoreBadgeHtml}
       <span class="le-card-status s-grey" title="Unverified"></span>
+      <span class="le-card-verif-label" title="Email verification status"></span>
       <span class="le-card-chev">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
       </span>

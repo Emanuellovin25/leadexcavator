@@ -163,16 +163,25 @@ function initEmailVerification(premiumStatus) {
 
   const isPremium = window.Subscription.isUnlimited(premiumStatus);
 
-  const limit     = isPremium ? EMAIL_VERIF_PAID_LIMIT : EMAIL_VERIF_FREE_LIMIT;
+  const limit     = isPremium ? EMAIL_VERIF_PAID_LIMIT : 0;
 
   // Update badge
   const badgeEl = document.getElementById('verif-plan-badge');
   if (badgeEl) {
-    badgeEl.textContent = isPremium ? 'UNLIMITED' : 'FREE';
+    badgeEl.textContent = isPremium ? 'PRO' : 'FREE';
     badgeEl.classList.toggle('badge-pro', isPremium);
   }
 
-  // Read locally cached usage
+  if (!isPremium) {
+    if (labelEl) labelEl.textContent = 'ZeroBounce not included — upgrade to PRO for 250 credits / 30 days';
+    if (fillEl)  { fillEl.style.width = '0%'; fillEl.className = 'usage-bar-fill fill-safe'; }
+    if (resetEl) resetEl.textContent = 'Basic email check (format + domain) is free from scan results';
+    if (usageBlock) usageBlock.style.display = '';
+    if (upgradeBlock) upgradeBlock.style.display = '';
+    return;
+  }
+
+  // Read locally cached usage (PRO only)
   if (typeof chrome === 'undefined' || !chrome.storage) return;
   chrome.storage.local.get(['le_verif_used', 'le_verif_cycle_start'], r => {
     const used       = r.le_verif_used ?? 0;
@@ -185,7 +194,7 @@ function initEmailVerification(premiumStatus) {
       resetLabel = 'Resets on ' + nextReset.getDate() + ' ' + MONTHS[nextReset.getMonth()] + ' ' + nextReset.getFullYear();
     }
 
-    if (labelEl) labelEl.textContent = used + ' / ' + limit + ' verifications used this month';
+    if (labelEl) labelEl.textContent = used + ' / ' + limit + ' ZeroBounce credits used (30-day cycle)';
     if (fillEl)  { fillEl.style.width = pct + '%'; fillEl.className = 'usage-bar-fill ' + (pct < 60 ? 'fill-safe' : pct < 85 ? 'fill-warn' : 'fill-danger'); }
     if (resetEl) resetEl.textContent = resetLabel;
   });
@@ -782,7 +791,7 @@ function initAccountZone(premiumStatus) {
   if (typeof chrome !== 'undefined' && chrome.storage) {
     chrome.storage.local.get(['le_auto_verif'], d => {
       const toggle = document.getElementById('zb-auto-toggle');
-      if (toggle) toggle.checked = d.le_auto_verif !== false;
+      if (toggle) toggle.checked = d.le_auto_verif === true;
     });
   }
 
@@ -845,7 +854,7 @@ function initAccountZone(premiumStatus) {
     } catch (e) {
       showToast('Network error — try again', true);
     } finally {
-      btn.disabled = false; btn.textContent = 'Export CSV';
+      btn.disabled = false; btn.textContent = 'Verification CSV';
     }
   });
 
@@ -860,10 +869,10 @@ function _acct_zbUpdateWidget() {
     const label    = document.getElementById('zb-bar-label');
     const topupRow = document.getElementById('zb-topup-row');
     const topupCnt = document.getElementById('zb-topup-count');
-    const displayLimit = limit > 0 ? limit : 50;
+    const displayLimit = limit > 0 ? limit : EMAIL_VERIF_PAID_LIMIT;
     const pct = displayLimit > 0 ? Math.min(100, (used / displayLimit) * 100) : 0;
     if (fill) { fill.style.width = pct + '%'; fill.classList.toggle('zb-bar--danger', pct >= 90); }
-    if (label) label.textContent = used + ' / ' + displayLimit;
+    if (label) label.textContent = used + ' / ' + displayLimit + ' · 30 days';
     if (topupRow) topupRow.style.display = (topup_credits > 0) ? 'flex' : 'none';
     if (topupCnt) topupCnt.textContent = topup_credits;
   });

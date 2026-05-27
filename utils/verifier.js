@@ -3,7 +3,7 @@
 
    Email verification via /verify-email Edge Function (ZeroBounce).
    Plan-gated:
-     - Free plan:               50 verificări / 30 de zile
+     - Free plan:               ZeroBounce not included (basic check only)
      - Unlimited / unlimited_paid: 250 verificări / 30 de zile + topup
 
    Public API (window.Verifier):
@@ -46,14 +46,18 @@
 
   // ─── Single email via Edge Function ────────────────────
 
-  async function verifySingleEmail(email, installId) {
+  async function verifySingleEmail(email, installId, meta) {
     var url = getVerifyUrl()
     if (!url) return { status: 'unknown', reason: 'not_configured', used: 0, limit: 50, topup_credits: 0 }
+
+    var payload = { email: email, installId: installId }
+    if (meta && meta.sourceUrl)    payload.sourceUrl    = meta.sourceUrl
+    if (meta && meta.businessName) payload.businessName = meta.businessName
 
     var resp = await _fetchWithTimeout(url, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ email: email, installId: installId }),
+      body:    JSON.stringify(payload),
     })
 
     // Guard against non-JSON error responses (e.g. Cloudflare 503 HTML page)
@@ -174,6 +178,10 @@
   /**
    * Verify an array of email strings, one at a time.
    *
+   * @param {string[]} emails
+   * @param {object}   callbacks
+   * @param {object}   [contextMap]  email (lowercase) → { sourceUrl, businessName }
+   *
    * Callbacks:
    *   onNoPlan()               — user fără plan / installId lipsă
    *   onLimitReached(used,lim) — monthly cap + topup epuizat
@@ -184,7 +192,7 @@
    *
    *   (onNoKey = alias pentru onNoPlan, backward compat)
    */
-  async function verifyAll(emails, callbacks) {
+  async function verifyAll(emails, callbacks, contextMap) {
     callbacks = callbacks || {}
     var onNoPlan       = callbacks.onNoPlan || callbacks.onNoKey
     var onLimitReached = callbacks.onLimitReached
@@ -209,7 +217,7 @@
       var result
 
       try {
-        result = await verifySingleEmail(email, installId)
+        result = await verifySingleEmail(email, installId, contextMap && contextMap[email.toLowerCase()])
       } catch (err) {
         // Network / fetch failure — skip this email and continue with the rest.
         // Calling onApiError here would abort the batch; instead treat as unknown.

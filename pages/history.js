@@ -133,14 +133,18 @@ const HistoryStorage = (() => {
   /* ── compute stats from a contacts array ──────────────── */
   function computeStats(contacts) {
     const stats = { total: 0, valid: 0, invalid: 0, bounce: 0, unverified: 0,
+                    basic_valid: 0, basic_invalid: 0, unknown: 0,
                     replied: 0, sent: 0, bounceReported: 0 };
     (contacts || []).forEach(c => {
       stats.total++;
       const vs = (c.verificationStatus || 'unverified').toLowerCase();
-      if      (vs === 'valid')   stats.valid++;
-      else if (vs === 'invalid') stats.invalid++;
-      else if (vs === 'bounce')  stats.bounce++;
-      else                       stats.unverified++;
+      if      (vs === 'valid')          stats.valid++;
+      else if (vs === 'invalid')        stats.invalid++;
+      else if (vs === 'bounce')         stats.bounce++;
+      else if (vs === 'basic_valid')    stats.basic_valid++;
+      else if (vs === 'basic_invalid')  stats.basic_invalid++;
+      else if (vs === 'unknown')        stats.unknown++;
+      else                              stats.unverified++;
 
       const fb = (c.feedbackStatus || '').toLowerCase();
       if (fb === 'sent-replied') { stats.replied++; stats.sent++; }
@@ -246,8 +250,31 @@ function svgFeedbackArrow() {
 }
 
 function statusDotClass(vs) {
-  const map = { valid: 's-valid', invalid: 's-invalid', bounce: 's-bounce' };
-  return map[(vs||'').toLowerCase()] || 's-grey';
+  const map = {
+    valid: 's-valid', invalid: 's-invalid', bounce: 's-bounce',
+    basic_valid: 's-basic-valid', basic_invalid: 's-basic-invalid',
+  };
+  return map[(vs || '').toLowerCase()] || 's-grey';
+}
+
+function statusDisplayLabel(vs) {
+  if (window.BasicEmailCheck?.statusLabel) return window.BasicEmailCheck.statusLabel(vs);
+  const key = (vs || 'unverified').toLowerCase();
+  return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+/** Compact verification summary for session list cards. */
+function sessionVerifSummary(stats) {
+  if (!stats) return '';
+  const parts = [];
+  if (stats.valid)         parts.push(`${stats.valid} ZB ✓`);
+  if (stats.basic_valid)   parts.push(`${stats.basic_valid} basic ✓`);
+  if (stats.invalid)       parts.push(`${stats.invalid} ZB ✗`);
+  if (stats.bounce)        parts.push(`${stats.bounce} bounce`);
+  if (stats.basic_invalid) parts.push(`${stats.basic_invalid} basic ✗`);
+  if (stats.unknown)       parts.push(`${stats.unknown} unknown`);
+  if (stats.unverified)    parts.push(`${stats.unverified} unverified`);
+  return parts.join(' · ');
 }
 
 function srcIconClass(sourceType) {
@@ -338,10 +365,13 @@ function sessionMatchesFilters(session) {
   if (_filterState.statuses.size > 0) {
     const stats = session.stats || HistoryStorage.computeStats(session.contacts);
     const match = [..._filterState.statuses].some(s => {
-      if (s === 'valid')      return (stats.valid      || 0) > 0;
-      if (s === 'invalid')    return (stats.invalid    || 0) > 0;
-      if (s === 'bounce')     return (stats.bounce     || 0) > 0;
-      if (s === 'unverified') return (stats.unverified || 0) > 0;
+      if (s === 'valid')           return (stats.valid          || 0) > 0;
+      if (s === 'invalid')         return (stats.invalid        || 0) > 0;
+      if (s === 'bounce')          return (stats.bounce         || 0) > 0;
+      if (s === 'basic_valid')     return (stats.basic_valid    || 0) > 0;
+      if (s === 'basic_invalid')   return (stats.basic_invalid  || 0) > 0;
+      if (s === 'unknown')         return (stats.unknown        || 0) > 0;
+      if (s === 'unverified')      return (stats.unverified     || 0) > 0;
       return false;
     });
     if (!match) return false;
@@ -515,7 +545,20 @@ function renderList(query) {
 
   // Update stats bar
   const totalContacts = filtered.reduce((acc, s) => acc + (s.stats?.total || s.contacts?.length || 0), 0);
-  statsEl.textContent = `${totalContacts.toLocaleString()} contact${totalContacts !== 1 ? 's' : ''} · ${filtered.length} session${filtered.length !== 1 ? 's' : ''}`;
+  const verifTotals = { valid: 0, basic_valid: 0, unverified: 0 };
+  filtered.forEach(s => {
+    const st = s.stats || HistoryStorage.computeStats(s.contacts);
+    verifTotals.valid        += st.valid        || 0;
+    verifTotals.basic_valid  += st.basic_valid  || 0;
+    verifTotals.unverified   += st.unverified   || 0;
+  });
+  let statsText = `${totalContacts.toLocaleString()} contact${totalContacts !== 1 ? 's' : ''} · ${filtered.length} session${filtered.length !== 1 ? 's' : ''}`;
+  if (verifTotals.valid || verifTotals.basic_valid) {
+    statsText += ` · ${verifTotals.valid} ZB verified · ${verifTotals.basic_valid} basic checked`;
+  } else if (verifTotals.unverified > 0) {
+    statsText += ` · ${verifTotals.unverified} unverified`;
+  }
+  statsEl.textContent = statsText;
 
   // Group by calendar day
   const groups = new Map(); // dayKey → Session[]
@@ -584,9 +627,12 @@ function buildSessionCard(session, query) {
   if (stats.replied)        summaryParts.push(`${stats.replied} replied`);
   if (stats.sent)           summaryParts.push(`${stats.sent} sent`);
   if (stats.bounceReported) summaryParts.push(`${stats.bounceReported} bounce`);
+  const verifSummary = sessionVerifSummary(stats);
   const summaryHTML = summaryParts.length
     ? summaryParts.map((p,i) => i === 0 ? p : `<span class="sc-summary-dot">·</span>${p}`).join(' ')
-    : `<span style="color:var(--text-dim)">No feedback yet</span>`;
+    : (verifSummary
+        ? `<span class="sc-verif-summary" title="Verification status">${escapeHtml(verifSummary)}</span>`
+        : `<span style="color:var(--text-dim)">No feedback yet</span>`);
 
   // Highlight query match in name
   const name = query ? highlightText(session.name || '', query) : escapeHtml(session.name || '');
@@ -599,6 +645,7 @@ function buildSessionCard(session, query) {
         <span class="sc-badge">${plural(stats.total,'contact')}</span>
         ${dupCount > 0 ? `<span class="sc-dup-pill" title="${dupCount} duplicate contact${dupCount !== 1 ? 's' : ''} found in other sessions">${dupCount} dup${dupCount !== 1 ? 's' : ''}</span>` : ''}
         <span class="sc-summary">${summaryHTML}</span>
+        ${verifSummary && summaryParts.length ? `<span class="sc-verif-summary" title="Verification status">${escapeHtml(verifSummary)}</span>` : ''}
       </div>
     </div>
     <span class="sc-time">${time}</span>
@@ -672,8 +719,8 @@ function _renderActiveChips() {
     chips.push({ label: 'Has phones', remove: () => { _filterState.hasPhone = false; _syncPhoneToggle(); _applyFilterChange(); } });
   }
   _filterState.statuses.forEach(s => {
-    const cap = s.charAt(0).toUpperCase() + s.slice(1);
-    chips.push({ label: `Status: ${cap}`, remove: () => { _filterState.statuses.delete(s); _syncStatusPills(); _applyFilterChange(); } });
+    const label = statusDisplayLabel(s);
+    chips.push({ label: `Status: ${label}`, remove: () => { _filterState.statuses.delete(s); _syncStatusPills(); _applyFilterChange(); } });
   });
   _filterState.tags.forEach(t => {
     chips.push({ label: `Tag: ${t}`, remove: () => { _filterState.tags.delete(t); _syncTagPills(); _applyFilterChange(); } });
@@ -948,6 +995,14 @@ function openDetailView(session) {
   document.getElementById('ftab-valid').textContent   = stats.valid   || 0;
   document.getElementById('ftab-invalid').textContent = stats.invalid || 0;
   document.getElementById('ftab-bounce').textContent  = stats.bounce  || 0;
+  const ftabBasicOk = document.getElementById('ftab-basic-valid');
+  const ftabBasicBad = document.getElementById('ftab-basic-invalid');
+  if (ftabBasicOk)  ftabBasicOk.textContent  = stats.basic_valid   || 0;
+  if (ftabBasicBad) ftabBasicBad.textContent = stats.basic_invalid || 0;
+  const ftabUnknown = document.getElementById('ftab-unknown');
+  const ftabUnver   = document.getElementById('ftab-unverified');
+  if (ftabUnknown) ftabUnknown.textContent = stats.unknown     || 0;
+  if (ftabUnver)   ftabUnver.textContent   = stats.unverified || 0;
   const ftabDupEl = document.getElementById('ftab-dup');
   if (ftabDupEl) ftabDupEl.textContent = dupCount;
   // Show/hide the duplicates tab based on whether any exist
@@ -1000,7 +1055,7 @@ function buildContactRow(contact) {
   row.className = 'result-row';
 
   const vs     = (contact.verificationStatus || 'unverified').toLowerCase();
-  const isBad  = vs === 'invalid' || vs === 'bounce';
+  const isBad  = vs === 'invalid' || vs === 'bounce' || vs === 'basic_invalid';
   if (isBad)              row.classList.add('row-bad-bg');
   if (contact.isDuplicate) row.classList.add('row-duplicate');
 
@@ -1051,7 +1106,10 @@ function buildContactRow(contact) {
     <span class="src-icon ${srcCls}" title="${escapeHtml(srcType)}">
       ${srcType.toLowerCase() === 'pdf' ? svgPdfIcon() : svgWebIcon()}
     </span>
-    <span class="sdot ${statusDotClass(vs)}" title="${vs.charAt(0).toUpperCase()+vs.slice(1)}"></span>
+    <span class="row-verif-wrap" title="${escapeHtml(statusDisplayLabel(vs))}">
+      <span class="sdot ${statusDotClass(vs)}"></span>
+      <span class="row-verif-label">${escapeHtml(statusDisplayLabel(vs))}</span>
+    </span>
     <button class="btn-icon row-copy" aria-label="Copy email" title="Copy email">
       ${svgCopyIcon()}
     </button>
@@ -1570,11 +1628,12 @@ function bindModalEvents() {
 
 /* Fallback CSV when Exporter is unavailable */
 function _fallbackCsvDownload(emailContacts, phoneContacts) {
-  const headers = ['Email','Phone','Company','Source URL','Source Type','Status','Feedback','Date'];
+  const mapStatus = window.Exporter?.mapVerificationStatus || (s => s || 'unverified');
+  const headers = ['Email','Phone','Company','Source URL','Source Type','Verification Status','Feedback','Date'];
   const rows    = emailContacts.map(c => [
     c.email, c.phone, _extractCompany(c.sourceUrl),
     c.sourceUrl, c.sourceType,
-    c.verificationStatus, c.feedbackStatus, c.dateExtracted,
+    mapStatus(c.verificationStatus), c.feedbackStatus, c.dateExtracted,
   ]);
   const csv  = [headers, ...rows].map(r => r.map(_csvCell).join(',')).join('\r\n');
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });

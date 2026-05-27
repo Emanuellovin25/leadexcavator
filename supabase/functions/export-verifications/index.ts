@@ -1,8 +1,13 @@
 // ═══════════════════════════════════════════════════════════
 // LEAD EXCAVATOR — Supabase Edge Function: /export-verifications
 //
-// Exportă istoricul verificărilor de email ale unui utilizator
-// ca fișier CSV (email, status, sub_status, verified_at).
+// Exportă istoricul verificărilor ZeroBounce ca CSV:
+//   email, status, reason (ZeroBounce sub_status), source, verified_at,
+//   source_url, business_name
+//
+// source_url / business_name sunt populate când verificarea pornește din
+// scan/bulk/Maps (context trimis de extensie). Înregistrările vechi pot
+// avea aceste coloane goale.
 //
 // Flow:
 //   1. Extension trimite POST { installId }
@@ -65,7 +70,7 @@ serve(async (req: Request) => {
   // ── Citim verificările ────────────────────────────────
   const { data, error } = await supabase
     .from('email_verifications')
-    .select('email, status, sub_status, verified_at')
+    .select('email, status, sub_status, source, verified_at, source_url, business_name')
     .eq('install_id', installId)
     .order('verified_at', { ascending: false })
     .limit(10000)   // max 10k rânduri per export
@@ -76,13 +81,16 @@ serve(async (req: Request) => {
   }
 
   // ── Construim CSV ─────────────────────────────────────
-  const header = 'email,status,sub_status,verified_at'
+  const header = 'email,status,reason,source,verified_at,source_url,business_name'
   const rows   = (data ?? []).map(row =>
     [
       csvField(row.email),
       csvField(row.status),
       csvField(row.sub_status),
+      csvField(row.source),
       csvField(row.verified_at),
+      csvField(row.source_url),
+      csvField(row.business_name),
     ].join(',')
   )
   const csv = [header, ...rows].join('\r\n')

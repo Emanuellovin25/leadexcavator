@@ -225,22 +225,22 @@ Rezumat rapid:
   - Free păstrează/arată 14 zile
   - Unlimited păstrează nelimitat local sau definește explicit perioada maximă
   - copy-ul nu promite cloud sync dacă nu există
-- [ ] **2.5.10** Definește și implementează Basic email check non-ZeroBounce:
+- [x] **2.5.10** Definește și implementează Basic email check non-ZeroBounce:
   - rulează fără credite
   - nu confundă statusul basic cu statusul ZeroBounce
   - statusurile sunt exportate și afișate consecvent
-- [ ] **2.5.11** Rework ZeroBounce UX:
+- [x] **2.5.11** Rework ZeroBounce UX:
   - verificare manuală pentru selected/all unverified/current results
   - confirmare înainte de consum credite
   - auto-verify OFF default sau paid advanced setting
   - usage widget 250/30 zile + top-up credits
   - mesaje clare pentru limit reached / top-up needed
-- [ ] **2.5.12** Clarifică unde se văd emailurile verificate:
+- [x] **2.5.12** Clarifică unde se văd emailurile verificate:
   - status pe cardurile din scan/bulk/Maps
   - status și filtre în History
   - agregare în Dashboard
   - listă sau export din Settings/Account / Verification History
-- [ ] **2.5.13** Clarifică exportul verificărilor:
+- [x] **2.5.13** Clarifică exportul verificărilor:
   - CSV principal include statusul fiecărui email
   - `Verification CSV` exportă istoricul verificărilor ZeroBounce
   - documentează dacă `sourceUrl` / `businessName` nu există încă în backend și trebuie adăugate
@@ -394,3 +394,6 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.6: quota Google Maps — 25 business-uri/lună Free (`le_gmaps_count`), oprire curată mid-scan + rezultate parțiale, quota bar + lockout |
 | 2026-05-27 | 2.5 | 2.5.7: quota Bulk CSV — 10 URL-uri/lună Free (`le_bulk_urls`), cap upload + resume, carduri locked, oprire mid-scan, quota bar + lockout |
 | 2026-05-27 | 2.5 | 2.5.9: History retention — Free 14 zile local, Unlimited fără cap zile, banner + empty state, `filterSessionsByRetention`, copy fără cloud sync |
+| 2026-05-27 | 2.5 | 2.5.10: Basic email check — `utils/basic-email-check.js`, Edge Function `check-email-basic`, btn Basic Check, statusuri distincte în UI/export/history/dashboard |
+| 2026-05-27 | 2.5 | 2.5.11: ZeroBounce UX — widget popup cu Selected/Unverified/All, confirm modal credite, auto-verify OFF default (paid), usage 250/30 zile + top-up, mesaje limit reached |
+| 2026-05-27 | 2.5 | 2.5.13: export verificări — coloană Verification Status în CSV principal; Verification CSV cu reason/source/source_url/business_name; context la verify ZeroBounce |
