@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>History — Lead Extractor</title>
+  <!-- Apply saved theme instantly before paint to avoid flash -->
+  <script>
+    try {
+      var t = localStorage.getItem('le_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+    } catch(e) {}
+  </script>
+  <link rel="stylesheet" href="history.css">
+</head>
+<body>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     VIEW: SESSION LIST
+═══════════════════════════════════════════════════════════ -->
+<div class="hview active" id="hview-list">
+
+  <!-- Top bar -->
+  <div class="hist-topbar">
+    <div class="hist-topbar-left">
+      <button class="btn-icon" id="btn-back" aria-label="Back to extension">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <div class="hist-logo">
+        <div class="hist-logo-mark">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+          </svg>
+        </div>
+        <span class="hist-topbar-title">History</span>
+      </div>
+    </div>
+    <div class="hist-topbar-right">
+      <button class="btn-icon" id="btn-clear-all" aria-label="Clear all history" title="Clear all history">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+          <path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Search bar -->
+  <div class="hist-search-wrap">
+    <span class="hist-search-icon">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    </span>
+    <input
+      type="text"
+      id="hist-search"
+      class="hist-search-input"
+      placeholder="Search emails, phones, companies, URLs…"
+      autocomplete="off"
+      spellcheck="false"
+    >
+    <button class="hist-search-clear" id="hist-search-clear" aria-label="Clear search">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <div class="hist-search-divider"></div>
+    <button class="hist-filter-btn" id="hist-filter-btn" aria-label="Toggle filters" title="Advanced filters">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+        <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+        <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+        <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/>
+        <line x1="17" y1="16" x2="23" y2="16"/>
+      </svg>
+      <span class="hfb-badge" id="hfb-badge"></span>
+    </button>
+  </div>
+
+  <!-- Advanced Filter Panel -->
+  <div class="hist-filter-panel" id="hist-filter-panel">
+    <div class="hfp-inner">
+
+      <!-- Row 1: Source + Date -->
+      <div class="hfp-row-split">
+        <div class="hfp-section">
+          <div class="hfp-label">Source type</div>
+          <div class="hfp-pills" id="hfp-source">
+            <button class="hfp-pill active" data-val="">All</button>
+            <button class="hfp-pill" data-val="manual">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              Manual
+            </button>
+            <button class="hfp-pill" data-val="csv">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="hfp-section">
+          <div class="hfp-label">Scan date</div>
+          <div class="hfp-pills" id="hfp-date">
+            <button class="hfp-pill active" data-val="">Any</button>
+            <button class="hfp-pill" data-val="today">Today</button>
+            <button class="hfp-pill" data-val="week">7 days</button>
+            <button class="hfp-pill" data-val="month">30 days</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Contacts count + Phone toggle -->
+      <div class="hfp-row-split hfp-row-count">
+        <div class="hfp-section hfp-section-count">
+          <div class="hfp-label">Emails found</div>
+          <div class="hfp-count-inputs">
+            <input type="number" id="hfp-min" class="hfp-num-input" placeholder="Min" min="0">
+            <span class="hfp-count-sep">–</span>
+            <input type="number" id="hfp-max" class="hfp-num-input" placeholder="Max" min="0">
+          </div>
+        </div>
+
+        <div class="hfp-section hfp-section-phone">
+          <div class="hfp-label">Phone available</div>
+          <button class="hfp-toggle" id="hfp-has-phone" data-active="false" aria-label="Toggle phone filter">
+            <span class="hfp-toggle-track">
+              <span class="hfp-toggle-thumb"></span>
+            </span>
+            <span class="hfp-toggle-label">Off</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Row 3: Verification status -->
+      <div class="hfp-section">
+        <div class="hfp-label">Verification status</div>
+        <div class="hfp-pills" id="hfp-status">
+          <button class="hfp-pill hfp-pill-status" data-val="valid">
+            <span class="hfp-sdot hfp-sdot-valid"></span>Valid
+          </button>
+          <button class="hfp-pill hfp-pill-status" data-val="invalid">
+            <span class="hfp-sdot hfp-sdot-invalid"></span>Invalid
+          </button>
+          <button class="hfp-pill hfp-pill-status" data-val="bounce">
+            <span class="hfp-sdot hfp-sdot-bounce"></span>Bounce
+          </button>
+          <button class="hfp-pill hfp-pill-status" data-val="unverified">
+            <span class="hfp-sdot hfp-sdot-grey"></span>Unverified
+          </button>
+        </div>
+      </div>
+
+      <!-- Row 4: Tags (populated dynamically) -->
+      <div class="hfp-section" id="hfp-tags-section" style="display:none">
+        <div class="hfp-label">Tags</div>
+        <div class="hfp-pills hfp-pills-wrap" id="hfp-tags"></div>
+      </div>
+
+      <!-- Footer: clear button -->
+      <div class="hfp-footer">
+        <button class="hfp-clear-btn" id="hfp-clear-btn">Clear all filters</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Active filter chips -->
+  <div class="hist-active-chips" id="hist-active-chips"></div>
+
+  <!-- Stats bar -->
+  <div class="hist-stats-bar" id="hist-stats-bar"></div>
+
+  <!-- Session list: day groups + cards rendered by JS -->
+  <div class="hist-list" id="hist-list"></div>
+
+  <!-- Empty state (no history at all) -->
+  <div class="hist-empty" id="hist-empty">
+    <div class="hist-empty-icon">
+      <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+      </svg>
+    </div>
+    <p class="hist-empty-title">No history yet</p>
+    <p class="hist-empty-desc">Your past scans will appear here once you start extracting contacts.</p>
+  </div>
+
+  <!-- No results state (search returned nothing) -->
+  <div class="hist-noresults" id="hist-noresults">
+    <div class="hist-empty-icon">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        <line x1="8" y1="11" x2="14" y2="11"/>
+      </svg>
+    </div>
+    <p class="hist-empty-title">No results found</p>
+    <p class="hist-empty-desc">Try a different search term.</p>
+  </div>
+
+</div><!-- /hview-list -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     VIEW: SESSION DETAIL
+═══════════════════════════════════════════════════════════ -->
+<div class="hview" id="hview-detail">
+
+  <!-- Top bar -->
+  <div class="hist-topbar">
+    <div class="hist-topbar-left">
+      <button class="btn-icon" id="btn-detail-back" aria-label="Back to history">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <div class="detail-title-wrap">
+        <span class="hist-topbar-title" id="detail-session-name">amazon.com</span>
+        <span class="detail-session-date" id="detail-session-date">12 January 2025</span>
+      </div>
+    </div>
+    <div class="hist-topbar-right">
+      <button class="btn-icon" id="btn-detail-download" aria-label="Download contacts" title="Download contacts">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Email type summary bars -->
+  <div class="type-summary-block" id="detail-summary-bar">
+    <div class="type-summary-row">
+      <span class="tsb-dot tsb-generic"></span>
+      <span class="tsb-label">Generic</span>
+      <div class="tsb-bar-wrap">
+        <div class="tsb-bar-fill tsb-fill-generic" id="tsb-fill-generic" style="width:0%"></div>
+      </div>
+      <span class="tsb-count" id="tsb-count-generic">0</span>
+    </div>
+    <div class="type-summary-row">
+      <span class="tsb-dot tsb-personal"></span>
+      <span class="tsb-label">Personal</span>
+      <div class="tsb-bar-wrap">
+        <div class="tsb-bar-fill tsb-fill-personal" id="tsb-fill-personal" style="width:0%"></div>
+      </div>
+      <span class="tsb-count" id="tsb-count-personal">0</span>
+    </div>
+    <div class="type-summary-row">
+      <span class="tsb-dot tsb-role"></span>
+      <span class="tsb-label">Role-based</span>
+      <div class="tsb-bar-wrap">
+        <div class="tsb-bar-fill tsb-fill-role" id="tsb-fill-role" style="width:0%"></div>
+      </div>
+      <span class="tsb-count" id="tsb-count-role">0</span>
+    </div>
+  </div>
+
+  <!-- Filter tabs -->
+  <div class="filter-tabs" id="detail-filter-tabs">
+    <button class="ftab active" data-filter="all">All <span class="ftab-count" id="ftab-all">0</span></button>
+    <button class="ftab" data-filter="valid">Valid <span class="ftab-count" id="ftab-valid">0</span></button>
+    <button class="ftab" data-filter="invalid">Invalid <span class="ftab-count" id="ftab-invalid">0</span></button>
+    <button class="ftab" data-filter="bounce">Bounce <span class="ftab-count" id="ftab-bounce">0</span></button>
+    <button class="ftab ftab-dup" data-filter="duplicates" style="display:none">Dups <span class="ftab-count" id="ftab-dup">0</span></button>
+  </div>
+
+  <!-- Email type filters -->
+  <div class="type-filters" id="detail-type-filters">
+    <button class="type-btn" data-type="generic">
+      <span class="tdot t-generic"></span>
+      <span class="type-btn-label" id="tbtn-generic">0 Generic</span>
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button class="type-btn" data-type="personal">
+      <span class="tdot t-personal"></span>
+      <span class="type-btn-label" id="tbtn-personal">0 Personal</span>
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button class="type-btn" data-type="role-based">
+      <span class="tdot t-role"></span>
+      <span class="type-btn-label" id="tbtn-role">0 Role-based</span>
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+  </div>
+
+  <!-- Select bar -->
+  <div class="select-bar">
+    <button class="sel-btn" id="btn-select-all-detail">Select All</button>
+    <button class="sel-btn" id="btn-select-invalid-detail">Select Invalid Only</button>
+  </div>
+
+  <!-- Contact rows (rendered by JS) -->
+  <div class="detail-contacts" id="detail-contacts"></div>
+
+  <!-- No contacts matching filter -->
+  <div class="detail-empty" id="detail-empty">
+    <p class="detail-empty-text">No contacts match the current filter.</p>
+  </div>
+
+</div><!-- /hview-detail -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     MODAL: DOWNLOAD / EXPORT
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-download">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 class="modal-title">Export contacts</h3>
+      <button class="btn-icon modal-close" id="modal-close" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="modal-sub">Choose how you want to save your contacts</p>
+
+    <button class="modal-opt" id="btn-dl-csv">
+      <div class="modal-opt-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+          <polyline points="10 9 9 9 8 9"/>
+        </svg>
+      </div>
+      <div class="modal-opt-text">
+        <span class="modal-opt-title">Download CSV</span>
+        <span class="modal-opt-desc">Save a file to your computer</span>
+      </div>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="modal-opt" id="btn-dl-sheets">
+      <div class="modal-opt-icon sheets-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/>
+          <line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/>
+        </svg>
+      </div>
+      <div class="modal-opt-text">
+        <span class="modal-opt-title">Export to Google Sheets</span>
+        <span class="modal-opt-desc">Append to existing or create new</span>
+      </div>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <p class="modal-count-note" id="modal-count-note">0 contacts ready to export</p>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     MODAL: CONFIRM CLEAR ALL
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-confirm">
+  <div class="modal-card modal-confirm-card">
+    <div class="modal-header">
+      <h3 class="modal-title">Clear all history?</h3>
+    </div>
+    <p class="modal-sub">This will permanently delete all <strong id="confirm-count">0</strong> sessions and their contacts. This cannot be undone.</p>
+    <div class="confirm-actions">
+      <button class="btn-confirm-cancel" id="btn-confirm-cancel">Cancel</button>
+      <button class="btn-confirm-delete" id="btn-confirm-delete">Delete All</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     TOAST
+═══════════════════════════════════════════════════════════ -->
+<div class="toast" id="toast">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+  <span id="toast-msg">Copied!</span>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PANEL: LEAD TAGS & NOTES
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="panel-lead-meta">
+  <div class="modal-card lead-meta-card">
+
+    <!-- Header -->
+    <div class="lm-top">
+      <div class="lm-contact-info">
+        <div class="lm-email" id="lm-email"></div>
+        <div class="lm-meta-sub" id="lm-meta-sub"></div>
+      </div>
+      <button class="btn-icon" id="lm-close" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <!-- Tags -->
+    <div class="lm-section">
+      <div class="lm-section-label">Tags</div>
+      <div class="lm-preset-wrap" id="lm-presets"></div>
+      <div class="lm-active-wrap" id="lm-active-tags"></div>
+      <div class="lm-custom-wrap">
+        <input type="text" id="lm-custom-input" class="lm-custom-input" placeholder="Add custom tag…" maxlength="28" autocomplete="off" spellcheck="false">
+        <button class="lm-add-btn" id="lm-add-btn">Add</button>
+      </div>
+    </div>
+
+    <!-- Notes -->
+    <div class="lm-section">
+      <div class="lm-section-label">Notes</div>
+      <textarea id="lm-notes" class="lm-notes-ta" placeholder="Notes about this lead…" maxlength="1000"></textarea>
+    </div>
+
+    <button class="lm-save-btn" id="lm-save-btn">Save</button>
+
+  </div>
+</div>
+
+
+<script src="../utils/exporter.js"></script>
+<script src="../utils/deduplicator.js"></script>
+<script src="history.js"></script>
+</body>
+</html>

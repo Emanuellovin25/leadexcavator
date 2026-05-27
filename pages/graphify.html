@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lead Graph · Lead Excavator</title>
+  <script>
+    try {
+      var t = localStorage.getItem('le_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+    } catch(e) {}
+  </script>
+  <link rel="stylesheet" href="graphify.css">
+</head>
+<body>
+
+<!-- ── Top Bar ─────────────────────────────────────────────── -->
+<div class="gfy-topbar">
+  <div class="gfy-topbar-left">
+    <button class="btn-icon" id="btn-back" title="Close">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <div class="gfy-logo">
+      <div class="gfy-logo-mark">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="19" r="2"/>
+          <line x1="7" y1="5" x2="17" y2="5"/><line x1="5" y1="7" x2="11" y2="17"/><line x1="19" y1="7" x2="13" y2="17"/>
+        </svg>
+      </div>
+      <span class="gfy-topbar-title">Lead Graph</span>
+    </div>
+    <span class="gfy-badge" id="gfy-badge">0 leads</span>
+  </div>
+  <div class="gfy-topbar-right">
+    <button class="gfy-btn-outline" id="btn-export-json" title="Export as JSON">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      JSON
+    </button>
+    <button class="gfy-btn-outline" id="btn-export-csv" title="Export as CSV">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      CSV
+    </button>
+    <button class="btn-icon" id="btn-refresh" title="Reload data">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- ── Filter & Controls Bar ──────────────────────────────── -->
+<div class="gfy-controls">
+  <div class="gfy-filters">
+    <span class="gfy-filter-label">Show:</span>
+    <button class="gfy-chip active" data-type="domain" title="Website domains">
+      <span class="chip-dot dot-domain"></span> Domains
+    </button>
+    <button class="gfy-chip active" data-type="email" title="Email addresses">
+      <span class="chip-dot dot-email"></span> Emails
+    </button>
+    <button class="gfy-chip active" data-type="phone" title="Phone numbers">
+      <span class="chip-dot dot-phone"></span> Phones
+    </button>
+    <button class="gfy-chip active" data-type="business" title="Google Maps businesses">
+      <span class="chip-dot dot-business"></span> Businesses
+    </button>
+  </div>
+  <div class="gfy-zoom-controls">
+    <button class="btn-icon" id="btn-zoom-in" title="Zoom in">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+    </button>
+    <button class="btn-icon" id="btn-zoom-out" title="Zoom out">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+    </button>
+    <button class="btn-icon" id="btn-zoom-fit" title="Fit to screen">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+    </button>
+    <div class="gfy-divider"></div>
+    <button class="btn-icon" id="btn-layout-force" title="Force layout" class="active">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><line x1="12" y1="7" x2="7" y2="17"/><line x1="12" y1="7" x2="17" y2="17"/><line x1="7" y1="19" x2="17" y2="19"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- ── Tooltip ─────────────────────────────────────────────── -->
+<div id="gfy-tooltip" style="display:none"></div>
+
+<!-- ── Main Canvas ─────────────────────────────────────────── -->
+<div class="gfy-main">
+  <!-- Graph SVG -->
+  <div class="gfy-canvas-wrap" id="gfy-canvas">
+    <!-- D3 renders here -->
+    <div class="gfy-empty" id="gfy-empty">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.3">
+        <circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="19" r="2"/>
+        <line x1="7" y1="5" x2="17" y2="5"/><line x1="5" y1="7" x2="11" y2="17"/><line x1="19" y1="7" x2="13" y2="17"/>
+      </svg>
+      <p class="gfy-empty-title">No data to display</p>
+      <p class="gfy-empty-sub">Scan some websites or Google Maps results first, then come back here.</p>
+    </div>
+  </div>
+
+  <!-- Details Side Panel -->
+  <div class="gfy-panel" id="gfy-panel">
+    <div class="gfy-panel-header">
+      <span class="gfy-panel-title" id="panel-title">Node Details</span>
+      <button class="btn-icon" id="panel-close" title="Close">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="gfy-panel-body" id="panel-body">
+      <!-- Populated by JS -->
+    </div>
+  </div>
+</div>
+
+<!-- ── Legend & Status Bar ─────────────────────────────────── -->
+<div class="gfy-statusbar">
+  <div class="gfy-legend">
+    <div class="legend-item"><span class="legend-dot dot-domain"></span><span>Domain</span></div>
+    <div class="legend-item"><span class="legend-dot dot-business"></span><span>Business (Maps)</span></div>
+    <div class="legend-item"><span class="legend-dot dot-email dot-valid"></span><span>Email · valid</span></div>
+    <div class="legend-item"><span class="legend-dot dot-email dot-invalid"></span><span>Email · invalid</span></div>
+    <div class="legend-item"><span class="legend-dot dot-email dot-unverified"></span><span>Email · unverified</span></div>
+    <div class="legend-item"><span class="legend-dot dot-phone"></span><span>Phone</span></div>
+    <div class="legend-item legend-item--line"><span class="legend-line legend-line--shared"></span><span>Shared email</span></div>
+  </div>
+  <div class="gfy-stats" id="gfy-stats">
+    <span id="stat-nodes">0 nodes</span>
+    <span class="stat-sep">·</span>
+    <span id="stat-edges">0 edges</span>
+    <span class="stat-sep">·</span>
+    <span id="stat-domains">0 domains</span>
+    <span class="stat-sep">·</span>
+    <span id="stat-emails">0 emails</span>
+  </div>
+</div>
+
+<script src="../libs/d3/d3.min.js"></script>
+<script src="graphify.js"></script>
+</body>
+</html>

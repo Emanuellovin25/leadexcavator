@@ -1,0 +1,557 @@
+/* ═══════════════════════════════════════════════════════════
+   LEAD EXCAVATOR — pages/graphify.css
+   Lead Graph  ·  force-directed knowledge graph viewer
+═══════════════════════════════════════════════════════════ */
+
+/* ─── Variables (mirrors dashboard.css palette) ─── */
+:root {
+  --bg:          #0D0D0D;
+  --surface:     #161616;
+  --surface2:    #1E1E1E;
+  --surface3:    #252525;
+  --border:      #2A2A2A;
+  --border-soft: #1E1E1E;
+  --text:        #FFFFFF;
+  --text-muted:  #888888;
+  --text-dim:    #555555;
+  --accent:      #C0392B;
+  --accent-h:    #E0493B;
+  --radius:      10px;
+  --radius-sm:   7px;
+  --font:        -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --transition:  0.15s ease;
+
+  /* node colours */
+  --c-domain:     #3B82F6;
+  --c-business:   #A855F7;
+  --c-email:      #22C55E;
+  --c-email-inv:  #EF4444;
+  --c-email-risk: #EAB308;
+  --c-email-unv:  #64748B;
+  --c-phone:      #F97316;
+
+  /* graph canvas */
+  --canvas-bg:   #0A0A0A;
+  --edge-color:  rgba(255,255,255,0.06);
+  --edge-shared: rgba(168,85,247,0.35);
+}
+
+[data-theme="light"] {
+  --bg:          #F2F2F7;
+  --surface:     #FFFFFF;
+  --surface2:    #F2F2F7;
+  --surface3:    #E5E5EA;
+  --border:      #D1D1D6;
+  --border-soft: #E5E5EA;
+  --text:        #0D0D0D;
+  --text-muted:  #6C6C70;
+  --text-dim:    #AEAEB2;
+  --canvas-bg:   #EBEBF0;
+  --edge-color:  rgba(0,0,0,0.1);
+  --edge-shared: rgba(168,85,247,0.4);
+}
+
+/* ─── Reset ─── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+button { font-family: var(--font); cursor: pointer; border: none; background: none; color: inherit; }
+
+::-webkit-scrollbar       { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 2px; }
+
+
+/* ═══ TOP BAR ═══════════════════════════════════════════════ */
+
+.gfy-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 48px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.gfy-topbar-left  { display: flex; align-items: center; gap: 10px; }
+.gfy-topbar-right { display: flex; align-items: center; gap: 6px; }
+
+.gfy-logo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.gfy-logo-mark {
+  width: 26px; height: 26px;
+  background: var(--accent);
+  border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff;
+}
+
+.gfy-topbar-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.gfy-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  color: var(--text-muted);
+}
+
+.btn-icon {
+  width: 30px; height: 30px;
+  border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-muted);
+  transition: background var(--transition), color var(--transition);
+}
+.btn-icon:hover { background: var(--surface3); color: var(--text); }
+
+.gfy-btn-outline {
+  display: flex; align-items: center; gap: 5px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: all var(--transition);
+}
+.gfy-btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+
+
+/* ═══ CONTROLS BAR ══════════════════════════════════════════ */
+
+.gfy-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+  flex-shrink: 0;
+  gap: 12px;
+}
+
+.gfy-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gfy-filter-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+
+.gfy-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: all var(--transition);
+  background: var(--surface2);
+}
+.gfy-chip:hover { border-color: var(--text-dim); color: var(--text); }
+.gfy-chip.active { border-color: transparent; color: var(--text); background: var(--surface3); }
+.gfy-chip.inactive { opacity: 0.4; }
+
+.chip-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.gfy-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.gfy-divider {
+  width: 1px; height: 18px;
+  background: var(--border);
+  margin: 0 4px;
+}
+
+
+/* ═══ MAIN AREA ═════════════════════════════════════════════ */
+
+.gfy-main {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Graph canvas */
+.gfy-canvas-wrap {
+  flex: 1;
+  position: relative;
+  background: var(--canvas-bg);
+  overflow: hidden;
+  cursor: grab;
+}
+.gfy-canvas-wrap:active { cursor: grabbing; }
+
+.gfy-canvas-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Edge lines */
+.gfy-canvas-wrap .link {
+  stroke: var(--edge-color);
+  stroke-width: 1.5;
+  transition: stroke 0.2s;
+}
+.gfy-canvas-wrap .link.shared-edge {
+  stroke: var(--edge-shared);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+.gfy-canvas-wrap .link.highlighted {
+  stroke: rgba(255,255,255,0.3);
+  stroke-width: 2;
+}
+
+/* Node circles */
+.gfy-canvas-wrap .node circle {
+  stroke-width: 2;
+  transition: filter 0.15s;
+  cursor: pointer;
+}
+.gfy-canvas-wrap .node circle:hover { filter: brightness(1.2); }
+.gfy-canvas-wrap .node.selected circle {
+  stroke-width: 3;
+  filter: brightness(1.25) drop-shadow(0 0 6px currentColor);
+}
+.gfy-canvas-wrap .node.dimmed { opacity: 0.2; }
+
+/* Node labels */
+.gfy-canvas-wrap .node-label {
+  font-size: 10px;
+  fill: var(--text-muted);
+  pointer-events: none;
+  font-family: var(--font);
+  dominant-baseline: middle;
+  user-select: none;
+}
+
+/* Node type icons (text glyphs inside circles) */
+.gfy-canvas-wrap .node-glyph {
+  font-size: 9px;
+  fill: rgba(255,255,255,0.85);
+  pointer-events: none;
+  font-family: var(--font);
+  font-weight: 700;
+  dominant-baseline: middle;
+  text-anchor: middle;
+  user-select: none;
+}
+
+/* Empty state */
+.gfy-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.gfy-empty.hidden { display: none; }
+
+.gfy-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.gfy-empty-sub {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: center;
+  max-width: 280px;
+  line-height: 1.6;
+}
+
+
+/* ═══ DETAILS PANEL ═════════════════════════════════════════ */
+
+.gfy-panel {
+  width: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  transition: width 0.2s ease;
+  flex-shrink: 0;
+}
+.gfy-panel.open { width: 260px; }
+
+.gfy-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+
+.gfy-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.gfy-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Panel content rows */
+.panel-node-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.panel-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.panel-field { display: flex; flex-direction: column; gap: 3px; }
+.panel-field-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-dim);
+}
+.panel-field-val {
+  font-size: 12px;
+  color: var(--text);
+  word-break: break-all;
+  line-height: 1.4;
+}
+.panel-field-val.mono { font-family: 'SF Mono', 'Menlo', monospace; }
+
+.panel-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+
+.panel-connections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.panel-conn-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  cursor: pointer;
+  font-size: 11px;
+  transition: background var(--transition);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel-conn-item:hover { background: var(--surface3); }
+
+.panel-conn-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.panel-verif-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 20px;
+}
+.verif-valid   { background: rgba(34,197,94,0.15);  color: #22C55E; }
+.verif-invalid { background: rgba(239,68,68,0.15);  color: #EF4444; }
+.verif-risky   { background: rgba(234,179,8,0.15);  color: #EAB308; }
+.verif-bounce  { background: rgba(239,68,68,0.12);  color: #F87171; }
+.verif-unverified { background: var(--surface3); color: var(--text-muted); }
+
+.panel-copy-btn {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 500;
+  background: var(--surface3);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: all var(--transition);
+}
+.panel-copy-btn:hover { background: var(--accent); color: #fff; }
+
+
+/* ═══ STATUS BAR ════════════════════════════════════════════ */
+
+.gfy-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface);
+  flex-shrink: 0;
+  gap: 12px;
+}
+
+.gfy-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.legend-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Dot colours (shared with chip-dots) */
+.dot-domain   { background: var(--c-domain); }
+.dot-business { background: var(--c-business); }
+.dot-phone    { background: var(--c-phone); }
+.dot-email    { background: var(--c-email-unv); }
+.dot-valid    { background: var(--c-email); }
+.dot-invalid  { background: var(--c-email-inv); }
+.dot-unverified { background: var(--c-email-unv); }
+
+.gfy-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+.stat-sep { color: var(--text-dim); opacity: 0.4; }
+
+/* Loading spinner overlay */
+.gfy-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--canvas-bg);
+  z-index: 5;
+}
+.gfy-loading.hidden { display: none; }
+
+.spinner {
+  width: 28px; height: 28px;
+  border: 2.5px solid var(--surface3);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── Legend line item (shared email) ─── */
+.legend-item--line { align-items: center; }
+.legend-line {
+  display: inline-block;
+  width: 20px;
+  height: 2px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+.legend-line--shared {
+  border-top: 2px dashed rgba(255,255,255,0.35);
+  background: transparent;
+}
+
+/* ─── Hover Tooltip ─── */
+#gfy-tooltip {
+  position: absolute;
+  z-index: 100;
+  pointer-events: none;
+  background: var(--surface3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  font-family: monospace;
+  padding: 4px 8px;
+  border-radius: 5px;
+  max-width: 280px;
+  word-break: break-all;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+}

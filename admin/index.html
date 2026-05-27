@@ -1,0 +1,1839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lead Excavator — Admin</title>
+<style>
+/* ═══════════════════════════════════════════════
+   RESET & BASE
+═══════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:         #0d0f14;
+  --bg2:        #13161e;
+  --bg3:        #1a1e2a;
+  --bg4:        #222636;
+  --border:     #2a2f3f;
+  --border2:    #363c52;
+  --text:       #e8eaf0;
+  --text2:      #9ba3bc;
+  --text3:      #6b7494;
+  --accent:     #6366f1;
+  --accent2:    #818cf8;
+  --accent-bg:  #6366f114;
+  --green:      #22c55e;
+  --green-bg:   #22c55e14;
+  --red:        #ef4444;
+  --red-bg:     #ef444414;
+  --yellow:     #f59e0b;
+  --yellow-bg:  #f59e0b14;
+  --blue:       #3b82f6;
+  --blue-bg:    #3b82f614;
+  --radius:     10px;
+  --radius-sm:  6px;
+  --shadow:     0 4px 24px rgba(0,0,0,.4);
+}
+html, body { height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+button { cursor: pointer; border: none; font-family: inherit; font-size: inherit; }
+input, textarea, select {
+  font-family: inherit;
+  font-size: inherit;
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border-color .15s;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+a { color: var(--accent2); text-decoration: none; }
+
+/* ═══════════════════════════════════════════════
+   LAYOUT
+═══════════════════════════════════════════════ */
+#app { display: flex; height: 100vh; overflow: hidden; }
+
+/* ── Sidebar ── */
+.sidebar {
+  width: 220px;
+  min-width: 220px;
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.sidebar-logo {
+  padding: 20px 18px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-logo-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sidebar-logo-icon {
+  width: 28px; height: 28px;
+  background: var(--accent);
+  border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.sidebar-logo-text { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: -.2px; }
+.sidebar-logo-sub { font-size: 10px; color: var(--text3); margin-top: 1px; letter-spacing: .5px; text-transform: uppercase; }
+.sidebar-nav { flex: 1; padding: 12px 8px; overflow-y: auto; }
+.nav-label { font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: .8px; padding: 8px 10px 4px; }
+.nav-item {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text2);
+  cursor: pointer;
+  transition: background .12s, color .12s;
+  margin-bottom: 1px;
+  font-size: 13.5px;
+}
+.nav-item:hover { background: var(--bg3); color: var(--text); }
+.nav-item.active { background: var(--accent-bg); color: var(--accent2); }
+.nav-item svg { flex-shrink: 0; opacity: .8; }
+.nav-item.active svg { opacity: 1; }
+.sidebar-footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text3);
+}
+.sidebar-footer strong { color: var(--text2); display: block; margin-bottom: 2px; }
+
+/* ── Main area ── */
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.topbar {
+  height: 52px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  flex-shrink: 0;
+}
+.topbar-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.topbar-right { display: flex; align-items: center; gap: 12px; }
+.admin-badge {
+  background: var(--accent-bg);
+  color: var(--accent2);
+  border: 1px solid var(--accent);
+  border-radius: 20px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .3px;
+}
+.content { flex: 1; overflow-y: auto; padding: 28px 28px; }
+
+/* ── Screens ── */
+.screen { display: none; }
+.screen.active { display: block; }
+
+/* ═══════════════════════════════════════════════
+   LOGIN SCREEN
+═══════════════════════════════════════════════ */
+#login-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  background: var(--bg);
+}
+.login-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 40px 36px;
+  width: 420px;
+  box-shadow: var(--shadow);
+}
+.login-logo {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 28px;
+}
+.login-logo-icon {
+  width: 36px; height: 36px;
+  background: var(--accent);
+  border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+}
+.login-logo-text { font-size: 16px; font-weight: 700; }
+.login-logo-sub { font-size: 11px; color: var(--text3); }
+.login-title { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+.login-sub { font-size: 13px; color: var(--text2); margin-bottom: 28px; }
+.form-group { margin-bottom: 16px; }
+.form-label { display: block; font-size: 12px; font-weight: 600; color: var(--text2); margin-bottom: 6px; letter-spacing: .3px; }
+.form-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+.form-hint { font-size: 11px; color: var(--text3); margin-top: 5px; }
+.form-hint a { color: var(--accent2); }
+.btn-primary {
+  width: 100%;
+  padding: 11px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  transition: opacity .15s, transform .1s;
+}
+.btn-primary:hover { opacity: .9; }
+.btn-primary:active { transform: scale(.99); }
+.login-error {
+  background: var(--red-bg);
+  border: 1px solid var(--red);
+  color: var(--red);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 13px;
+  margin-top: 14px;
+  display: none;
+}
+
+/* ═══════════════════════════════════════════════
+   COMMON COMPONENTS
+═══════════════════════════════════════════════ */
+.page-title { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+.page-sub { font-size: 13px; color: var(--text2); margin-bottom: 24px; }
+
+/* Cards */
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  margin-bottom: 20px;
+}
+.card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text2);
+  letter-spacing: .3px;
+  text-transform: uppercase;
+  margin-bottom: 16px;
+  display: flex; align-items: center; gap: 7px;
+}
+.card-title svg { opacity: .7; }
+
+/* Badges */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .2px;
+}
+.badge-free    { background: var(--bg4); color: var(--text2); border: 1px solid var(--border2); }
+.badge-paid    { background: var(--accent-bg); color: var(--accent2); border: 1px solid var(--accent); }
+.badge-bonus   { background: var(--green-bg); color: var(--green); border: 1px solid var(--green); }
+.badge-perm    { background: #fbbf2414; color: #fbbf24; border: 1px solid #fbbf24; }
+.badge-expired { background: var(--red-bg); color: var(--red); border: 1px solid var(--red); }
+.badge-custom  { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue); }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  transition: opacity .15s;
+  cursor: pointer;
+}
+.btn:hover { opacity: .85; }
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn-accent { background: var(--accent); color: #fff; }
+.btn-green  { background: var(--green); color: #fff; }
+.btn-red    { background: var(--red); color: #fff; }
+.btn-ghost  { background: var(--bg4); color: var(--text2); border: 1px solid var(--border2); }
+.btn-icon   { background: transparent; color: var(--text2); padding: 6px; border-radius: var(--radius-sm); display: inline-flex; align-items: center; justify-content: center; }
+.btn-icon:hover { background: var(--bg4); color: var(--text); }
+
+/* Inputs inside pages */
+.input { padding: 9px 12px; border-radius: var(--radius-sm); font-size: 13.5px; width: 100%; }
+.input-row { display: flex; gap: 8px; }
+.input-row .input { flex: 1; }
+textarea.input { resize: vertical; min-height: 70px; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead th {
+  text-align: left;
+  padding: 10px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  border-bottom: 1px solid var(--border);
+}
+tbody td { padding: 11px 14px; border-bottom: 1px solid var(--border); color: var(--text2); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: var(--bg3); color: var(--text); }
+
+/* Divider */
+.divider { height: 1px; background: var(--border); margin: 20px 0; }
+
+/* Stats row */
+.stats-row { display: flex; gap: 16px; margin-bottom: 24px; }
+.stat-card {
+  flex: 1;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+}
+.stat-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+.stat-value { font-size: 26px; font-weight: 700; color: var(--text); }
+.stat-sub { font-size: 12px; color: var(--text3); margin-top: 2px; }
+
+/* Toast */
+.toast-wrap {
+  position: fixed; top: 20px; right: 20px;
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 9999;
+  pointer-events: none;
+}
+.toast {
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--text);
+  box-shadow: var(--shadow);
+  display: flex; align-items: center; gap: 8px;
+  pointer-events: all;
+  animation: slideIn .2s ease;
+  min-width: 220px;
+}
+.toast.success { border-color: var(--green); }
+.toast.error   { border-color: var(--red); }
+.toast-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.toast.success .toast-dot { background: var(--green); }
+.toast.error   .toast-dot { background: var(--red); }
+@keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+
+/* Loading */
+.loading {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--text3); font-size: 13px; padding: 20px 0;
+}
+.spinner {
+  width: 16px; height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Empty state */
+.empty { text-align: center; padding: 48px 20px; color: var(--text3); }
+.empty svg { opacity: .3; margin-bottom: 12px; }
+.empty p { font-size: 14px; }
+
+/* Modal */
+.modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.6);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1000;
+  display: none;
+}
+.modal-overlay.open { display: flex; }
+.modal {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 28px;
+  width: 500px;
+  max-width: 95vw;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow);
+  animation: popIn .18s ease;
+}
+@keyframes popIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+.modal-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+.modal-sub { font-size: 13px; color: var(--text2); margin-bottom: 22px; }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+
+/* Duration pills */
+.duration-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.pill {
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 12.5px;
+  font-weight: 500;
+  border: 1px solid var(--border2);
+  background: var(--bg4);
+  color: var(--text2);
+  cursor: pointer;
+  transition: all .12s;
+}
+.pill:hover { border-color: var(--accent2); color: var(--accent2); }
+.pill.selected { background: var(--accent-bg); border-color: var(--accent); color: var(--accent2); }
+
+/* User info block */
+.user-info {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-bottom: 20px;
+}
+.user-info-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.user-info-left h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.user-info-meta { font-size: 12px; color: var(--text3); display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.user-info-meta span { display: flex; align-items: center; gap: 5px; }
+.dot-sep { width: 3px; height: 3px; border-radius: 50%; background: var(--border2); }
+
+/* Action grid */
+.action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+.action-card {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+  display: flex; align-items: flex-start; gap: 12px;
+}
+.action-card:hover { border-color: var(--border2); background: var(--bg4); }
+.action-card-icon {
+  width: 34px; height: 34px;
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.action-card-icon.green  { background: var(--green-bg); color: var(--green); }
+.action-card-icon.red    { background: var(--red-bg); color: var(--red); }
+.action-card-icon.blue   { background: var(--blue-bg); color: var(--blue); }
+.action-card-icon.yellow { background: var(--yellow-bg); color: var(--yellow); }
+.action-card-icon.accent { background: var(--accent-bg); color: var(--accent2); }
+.action-card-info h4 { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.action-card-info p  { font-size: 12px; color: var(--text3); }
+
+/* CMS */
+.cms-filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.cms-filter-btn {
+  padding: 5px 13px;
+  border-radius: 20px;
+  font-size: 12px;
+  border: 1px solid var(--border2);
+  background: var(--bg4);
+  color: var(--text2);
+  cursor: pointer;
+  transition: all .12s;
+}
+.cms-filter-btn:hover, .cms-filter-btn.active { border-color: var(--accent); color: var(--accent2); background: var(--accent-bg); }
+.cms-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 8px;
+  background: var(--bg2);
+  transition: border-color .15s;
+}
+.cms-item:hover { border-color: var(--border2); }
+.cms-item-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cms-item-key { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; color: var(--accent2); background: var(--accent-bg); padding: 2px 7px; border-radius: 4px; }
+.cms-item-label { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.cms-item-desc { font-size: 11px; color: var(--text3); margin-bottom: 8px; }
+.cms-item-value {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  resize: vertical;
+  min-height: 36px;
+}
+.cms-item-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.cms-item-updated { font-size: 11px; color: var(--text3); }
+
+/* Audit */
+.audit-action {
+  display: inline-flex; align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: monospace;
+}
+.action-grant   { background: var(--green-bg); color: var(--green); }
+.action-revoke  { background: var(--red-bg); color: var(--red); }
+.action-extend  { background: var(--blue-bg); color: var(--blue); }
+.action-referral{ background: var(--yellow-bg); color: var(--yellow); }
+.action-custom  { background: var(--accent-bg); color: var(--accent2); }
+.action-cms     { background: var(--bg4); color: var(--text2); }
+
+/* Section header */
+.section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+
+/* Overview stats */
+.overview-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+
+/* Tag */
+.tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; background: var(--bg4); color: var(--text3); }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     LOGIN SCREEN
+══════════════════════════════════════════════ -->
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="login-logo-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      </div>
+      <div>
+        <div class="login-logo-text">Lead Excavator</div>
+        <div class="login-logo-sub">Admin Dashboard</div>
+      </div>
+    </div>
+    <div class="login-title">Sign in to Admin</div>
+    <div class="login-sub">Enter your Supabase Service Role key and admin password to continue.</div>
+
+    <div class="form-group">
+      <label class="form-label">SUPABASE SERVICE ROLE KEY</label>
+      <input class="form-input" type="password" id="login-service-key" placeholder="eyJhbGciO..." autocomplete="off">
+      <div class="form-hint">Find it at <a href="https://supabase.com/dashboard" target="_blank">Supabase Dashboard → Settings → API</a> — service_role secret</div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">ADMIN PASSWORD</label>
+      <input class="form-input" type="password" id="login-password" placeholder="Your admin password" autocomplete="off">
+      <div class="form-hint">Set this in <code style="color:var(--accent2);font-size:11px">ADMIN_CONFIG.password</code> below in the script.</div>
+    </div>
+
+    <button class="btn-primary" id="btn-login">Sign In →</button>
+    <div class="login-error" id="login-error"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     APP SHELL
+══════════════════════════════════════════════ -->
+<div id="app" style="display:none">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-logo-mark">
+        <div class="sidebar-logo-icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        </div>
+        <div>
+          <div class="sidebar-logo-text">Lead Excavator</div>
+          <div class="sidebar-logo-sub">Admin</div>
+        </div>
+      </div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-label">Menu</div>
+      <div class="nav-item active" data-page="overview">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Overview
+      </div>
+      <div class="nav-item" data-page="users">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Users
+      </div>
+      <div class="nav-item" data-page="user-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        User Lookup
+      </div>
+      <div class="nav-label" style="margin-top:8px">Content</div>
+      <div class="nav-item" data-page="cms">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        CMS / Content
+      </div>
+      <div class="nav-label" style="margin-top:8px">Logs</div>
+      <div class="nav-item" data-page="audit">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        Audit Log
+      </div>
+    </nav>
+    <div class="sidebar-footer">
+      <strong id="sidebar-admin-email">—</strong>
+      <span id="btn-logout" style="cursor:pointer;color:var(--red);font-size:11px;margin-top:4px;display:block">Sign out</span>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar-title" id="topbar-title">Overview</div>
+      <div class="topbar-right">
+        <span class="admin-badge">ADMIN</span>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- ── Overview ── -->
+      <div id="page-overview" class="screen active">
+        <div class="page-title">Overview</div>
+        <div class="page-sub">Live snapshot of your user base.</div>
+        <div class="overview-grid" id="overview-stats">
+          <div class="stat-card"><div class="stat-label">Total Users</div><div class="stat-value" id="stat-total">—</div><div class="stat-sub">in database</div></div>
+          <div class="stat-card"><div class="stat-label">Paid (Stripe)</div><div class="stat-value" id="stat-paid">—</div><div class="stat-sub">active subscribers</div></div>
+          <div class="stat-card"><div class="stat-label">Bonus Active</div><div class="stat-value" id="stat-bonus">—</div><div class="stat-sub">referral / admin grants</div></div>
+          <div class="stat-card"><div class="stat-label">Free Plan</div><div class="stat-value" id="stat-free">—</div><div class="stat-sub">no premium access</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Recent Admin Actions
+          </div>
+          <div id="overview-recent-log"><div class="loading"><div class="spinner"></div> Loading…</div></div>
+        </div>
+      </div>
+
+      <!-- ── Users List ── -->
+      <div id="page-users" class="screen">
+        <div class="section-header">
+          <div>
+            <div class="page-title">All Users</div>
+            <div class="page-sub">Browse all users in the database.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select class="input" id="users-filter" style="width:160px">
+              <option value="">All plans</option>
+              <option value="free">Free only</option>
+              <option value="unlimited_paid">Stripe paid</option>
+              <option value="unlimited">Bonus access</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="btn-users-refresh">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              Refresh
+            </button>
+          </div>
+        </div>
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Plan</th>
+                  <th>Expires</th>
+                  <th>Admin Note</th>
+                  <th>Created</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody">
+                <tr><td colspan="6"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── User Lookup / Search ── -->
+      <div id="page-user-search" class="screen">
+        <div class="page-title">User Lookup</div>
+        <div class="page-sub">Search by email and manage their plan.</div>
+
+        <div class="card">
+          <div class="input-row" style="margin-bottom:0">
+            <input class="input" id="search-email" type="email" placeholder="user@example.com">
+            <button class="btn btn-accent" id="btn-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              Search
+            </button>
+          </div>
+        </div>
+
+        <!-- Result area -->
+        <div id="search-result" style="display:none">
+          <!-- User info -->
+          <div class="user-info" id="found-user-card">
+            <div class="user-info-row">
+              <div class="user-info-left">
+                <h3 id="found-email">—</h3>
+                <div style="margin-top:6px" id="found-badges"></div>
+                <div class="user-info-meta" id="found-meta"></div>
+              </div>
+              <div id="found-badges-right"></div>
+            </div>
+          </div>
+
+          <!-- Action grid -->
+          <div class="action-grid">
+            <div class="action-card" id="action-grant">
+              <div class="action-card-icon green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+              <div class="action-card-info"><h4>Grant Unlimited</h4><p>Give timed or permanent access</p></div>
+            </div>
+            <div class="action-card" id="action-revoke">
+              <div class="action-card-icon red"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div>
+              <div class="action-card-info"><h4>Revoke Access</h4><p>Reset to Free plan immediately</p></div>
+            </div>
+            <div class="action-card" id="action-add-days">
+              <div class="action-card-icon yellow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="12" y2="18"/><line x1="10" y1="16" x2="14" y2="16"/></svg></div>
+              <div class="action-card-info"><h4>Add Referral Days</h4><p>Stack bonus days on top of existing</p></div>
+            </div>
+            <div class="action-card" id="action-custom-plan">
+              <div class="action-card-icon accent"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></div>
+              <div class="action-card-info"><h4>Custom Plan</h4><p>Set label, pricing, and note</p></div>
+            </div>
+            <div class="action-card" id="action-extend">
+              <div class="action-card-icon blue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
+              <div class="action-card-info"><h4>Extend Subscription</h4><p>Push out current expiry date</p></div>
+            </div>
+            <div class="action-card" id="action-edit-note">
+              <div class="action-card-icon" style="background:var(--bg4);color:var(--text2)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div>
+              <div class="action-card-info"><h4>Edit Admin Note</h4><p>Update reason / internal memo</p></div>
+            </div>
+          </div>
+
+          <!-- Recent actions on this user -->
+          <div class="card">
+            <div class="card-title">Recent Actions on this User</div>
+            <div id="user-audit-log"><div class="loading"><div class="spinner"></div></div></div>
+          </div>
+        </div>
+
+        <div id="search-not-found" style="display:none">
+          <div class="empty">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <p>No user found for that email.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── CMS Content ── -->
+      <div id="page-cms" class="screen">
+        <div class="section-header">
+          <div>
+            <div class="page-title">CMS / Content Editor</div>
+            <div class="page-sub">Edit UI text that appears in the extension. Changes save instantly to Supabase.</div>
+          </div>
+          <button class="btn btn-accent btn-sm" id="btn-cms-new">+ Add Key</button>
+        </div>
+        <div class="cms-filters">
+          <button class="cms-filter-btn active" data-cat="">All</button>
+          <button class="cms-filter-btn" data-cat="pricing">Pricing</button>
+          <button class="cms-filter-btn" data-cat="referral">Referral</button>
+          <button class="cms-filter-btn" data-cat="onboarding">Onboarding</button>
+          <button class="cms-filter-btn" data-cat="banners">Banners</button>
+          <button class="cms-filter-btn" data-cat="features">Features</button>
+          <button class="cms-filter-btn" data-cat="general">General</button>
+        </div>
+        <div id="cms-list"><div class="loading"><div class="spinner"></div> Loading…</div></div>
+      </div>
+
+      <!-- ── Audit Log ── -->
+      <div id="page-audit" class="screen">
+        <div class="section-header">
+          <div>
+            <div class="page-title">Audit Log</div>
+            <div class="page-sub">Every admin action, timestamped and recorded.</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-audit-refresh">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Refresh
+          </button>
+        </div>
+        <div class="card" style="padding:0">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Time</th><th>Action</th><th>Target User</th><th>Reason</th><th>Admin</th><th>Expires</th></tr>
+              </thead>
+              <tbody id="audit-tbody">
+                <tr><td colspan="6"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<!-- ══════════════════════════════════════════════
+     MODALS
+══════════════════════════════════════════════ -->
+
+<!-- Grant Access Modal -->
+<div class="modal-overlay" id="modal-grant">
+  <div class="modal">
+    <div class="modal-title">Grant Unlimited Access</div>
+    <div class="modal-sub" id="modal-grant-sub">—</div>
+
+    <div class="form-group">
+      <label class="form-label">DURATION</label>
+      <div class="duration-pills">
+        <div class="pill" data-days="7">7 days</div>
+        <div class="pill" data-days="14">14 days</div>
+        <div class="pill" data-days="30">30 days</div>
+        <div class="pill" data-days="60">60 days</div>
+        <div class="pill" data-days="90">90 days</div>
+        <div class="pill" data-days="365">1 year</div>
+        <div class="pill" data-days="0">Permanent ∞</div>
+        <div class="pill" data-days="custom">Custom date…</div>
+      </div>
+      <input class="input" type="date" id="grant-custom-date" style="display:none;margin-top:8px">
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">REASON / NOTE <span style="color:var(--text3);font-weight:400">(required)</span></label>
+      <textarea class="input" id="grant-reason" placeholder="e.g. Partnership deal, beta tester, refund compensation…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-grant-cancel">Cancel</button>
+      <button class="btn btn-green" id="btn-grant-confirm">Grant Access</button>
+    </div>
+  </div>
+</div>
+
+<!-- Revoke Modal -->
+<div class="modal-overlay" id="modal-revoke">
+  <div class="modal">
+    <div class="modal-title">Revoke Access</div>
+    <div class="modal-sub" id="modal-revoke-sub">This will immediately reset the user to the Free plan.</div>
+    <div class="form-group" style="margin-top:16px">
+      <label class="form-label">REASON <span style="color:var(--text3);font-weight:400">(required)</span></label>
+      <textarea class="input" id="revoke-reason" placeholder="e.g. Abuse, chargeback, user request…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-revoke-cancel">Cancel</button>
+      <button class="btn btn-red" id="btn-revoke-confirm">Revoke Access</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Days Modal -->
+<div class="modal-overlay" id="modal-add-days">
+  <div class="modal">
+    <div class="modal-title">Add Referral Bonus Days</div>
+    <div class="modal-sub" id="modal-days-sub">Days are stacked on top of any existing bonus.</div>
+    <div class="form-group" style="margin-top:16px">
+      <label class="form-label">NUMBER OF DAYS TO ADD</label>
+      <div class="duration-pills">
+        <div class="pill days-pill" data-d="7">+7 days</div>
+        <div class="pill days-pill" data-d="14">+14 days</div>
+        <div class="pill days-pill" data-d="30">+30 days</div>
+        <div class="pill days-pill" data-d="60">+60 days</div>
+      </div>
+      <input class="input" type="number" id="add-days-input" placeholder="or enter custom number of days…" min="1" style="margin-top:8px">
+    </div>
+    <div class="form-group">
+      <label class="form-label">REASON</label>
+      <textarea class="input" id="add-days-reason" placeholder="e.g. Referral reward, promotion, compensation…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-days-cancel">Cancel</button>
+      <button class="btn btn-accent" id="btn-days-confirm">Add Days</button>
+    </div>
+  </div>
+</div>
+
+<!-- Custom Plan Modal -->
+<div class="modal-overlay" id="modal-custom-plan">
+  <div class="modal">
+    <div class="modal-title">Set Custom Plan</div>
+    <div class="modal-sub">Assign a label and custom pricing for this user (display only — no Stripe changes).</div>
+    <div class="form-group" style="margin-top:16px">
+      <label class="form-label">PLAN LABEL</label>
+      <input class="input" id="custom-plan-label" placeholder="e.g. Partner, Influencer, Beta Tester, Agency Deal…">
+    </div>
+    <div class="form-group">
+      <label class="form-label">CUSTOM PRICE <span style="color:var(--text3);font-weight:400">(display only)</span></label>
+      <input class="input" id="custom-plan-price" placeholder="e.g. $4.99/mo, Free, $99 lifetime…">
+    </div>
+    <div class="form-group">
+      <label class="form-label">ACCESS DURATION</label>
+      <div class="duration-pills">
+        <div class="pill cp-pill" data-days="30">30 days</div>
+        <div class="pill cp-pill" data-days="90">90 days</div>
+        <div class="pill cp-pill" data-days="365">1 year</div>
+        <div class="pill cp-pill" data-days="0">Permanent</div>
+        <div class="pill cp-pill" data-days="custom">Custom…</div>
+      </div>
+      <input class="input" type="date" id="cp-custom-date" style="display:none;margin-top:8px">
+    </div>
+    <div class="form-group">
+      <label class="form-label">NOTE / REASON</label>
+      <textarea class="input" id="custom-plan-reason" placeholder="e.g. Partnership agreement, special deal…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-cp-cancel">Cancel</button>
+      <button class="btn btn-accent" id="btn-cp-confirm">Save Custom Plan</button>
+    </div>
+  </div>
+</div>
+
+<!-- Extend Modal -->
+<div class="modal-overlay" id="modal-extend">
+  <div class="modal">
+    <div class="modal-title">Extend Subscription</div>
+    <div class="modal-sub" id="modal-extend-sub">Push out the current expiry date.</div>
+    <div class="form-group" style="margin-top:16px">
+      <label class="form-label">NEW EXPIRY DATE</label>
+      <input class="input" type="date" id="extend-date">
+    </div>
+    <div class="form-group">
+      <label class="form-label">OR ADD EXTRA DAYS</label>
+      <div class="duration-pills">
+        <div class="pill ext-pill" data-d="7">+7 days</div>
+        <div class="pill ext-pill" data-d="14">+14 days</div>
+        <div class="pill ext-pill" data-d="30">+30 days</div>
+        <div class="pill ext-pill" data-d="60">+60 days</div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">REASON</label>
+      <textarea class="input" id="extend-reason" placeholder="e.g. Service credit, compensation…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-extend-cancel">Cancel</button>
+      <button class="btn btn-blue" style="background:var(--blue);color:#fff" id="btn-extend-confirm">Extend Subscription</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Note Modal -->
+<div class="modal-overlay" id="modal-note">
+  <div class="modal">
+    <div class="modal-title">Edit Admin Note</div>
+    <div class="modal-sub">Internal memo — visible only in the admin dashboard.</div>
+    <div class="form-group" style="margin-top:16px">
+      <label class="form-label">NOTE</label>
+      <textarea class="input" id="note-input" style="min-height:100px" placeholder="Internal notes about this user…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-note-cancel">Cancel</button>
+      <button class="btn btn-accent" id="btn-note-confirm">Save Note</button>
+    </div>
+  </div>
+</div>
+
+<!-- CMS New Key Modal -->
+<div class="modal-overlay" id="modal-cms-new">
+  <div class="modal">
+    <div class="modal-title">Add CMS Key</div>
+    <div class="modal-sub">Create a new editable content entry.</div>
+    <div class="form-group" style="margin-top:16px">
+      <label class="form-label">KEY <span style="color:var(--text3);font-weight:400">(e.g. pricing.new_key)</span></label>
+      <input class="input" id="new-cms-key" placeholder="category.identifier">
+    </div>
+    <div class="form-group">
+      <label class="form-label">LABEL</label>
+      <input class="input" id="new-cms-label" placeholder="Human-readable name">
+    </div>
+    <div class="form-group">
+      <label class="form-label">CATEGORY</label>
+      <select class="input" id="new-cms-cat">
+        <option value="pricing">Pricing</option>
+        <option value="referral">Referral</option>
+        <option value="onboarding">Onboarding</option>
+        <option value="banners">Banners</option>
+        <option value="features">Features</option>
+        <option value="general">General</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">VALUE</label>
+      <textarea class="input" id="new-cms-value" placeholder="The text content…"></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">DESCRIPTION <span style="color:var(--text3);font-weight:400">(optional)</span></label>
+      <input class="input" id="new-cms-desc" placeholder="Hint for editors…">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="btn-cms-new-cancel">Cancel</button>
+      <button class="btn btn-accent" id="btn-cms-new-confirm">Add Key</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-wrap" id="toast-wrap"></div>
+
+<!-- ══════════════════════════════════════════════
+     SCRIPT
+══════════════════════════════════════════════ -->
+<script>
+// ─────────────────────────────────────────────────
+// ADMIN CONFIG — edit these values
+// ─────────────────────────────────────────────────
+const ADMIN_CONFIG = {
+  password:    'leadexcavator_admin_2024',   // ← change this to your admin password
+  supabaseUrl: 'https://uqvhnpebdxpyujwzrybi.supabase.co',
+};
+
+// ─────────────────────────────────────────────────
+// STATE
+// ─────────────────────────────────────────────────
+let serviceKey   = '';
+let adminEmail   = 'admin@leadexcavator.com'; // shown in sidebar
+let foundUser    = null;   // currently viewed user object
+let cmsCategory  = '';     // active CMS filter
+let cmsData      = [];     // loaded CMS records
+let grantDays    = null;   // selected duration in grant modal
+let cpDays       = null;   // custom plan days
+let extDate      = null;   // extend target date
+
+// ─────────────────────────────────────────────────
+// SUPABASE REST HELPERS
+// ─────────────────────────────────────────────────
+async function sbGet(table, params = '') {
+  const r = await fetch(`${ADMIN_CONFIG.supabaseUrl}/rest/v1/${table}${params}`, {
+    headers: {
+      'apikey': serviceKey,
+      'Authorization': `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'count=exact',
+    }
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function sbPatch(table, params, body) {
+  const r = await fetch(`${ADMIN_CONFIG.supabaseUrl}/rest/v1/${table}${params}`, {
+    method: 'PATCH',
+    headers: {
+      'apikey': serviceKey,
+      'Authorization': `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'return=representation',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function sbPost(table, body) {
+  const r = await fetch(`${ADMIN_CONFIG.supabaseUrl}/rest/v1/${table}`, {
+    method: 'POST',
+    headers: {
+      'apikey': serviceKey,
+      'Authorization': `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'return=representation',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function sbDelete(table, params) {
+  const r = await fetch(`${ADMIN_CONFIG.supabaseUrl}/rest/v1/${table}${params}`, {
+    method: 'DELETE',
+    headers: {
+      'apikey': serviceKey,
+      'Authorization': `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+    }
+  });
+  if (!r.ok) throw new Error(await r.text());
+}
+
+// ─────────────────────────────────────────────────
+// LOGIN
+// ─────────────────────────────────────────────────
+document.getElementById('btn-login').addEventListener('click', async () => {
+  const key  = document.getElementById('login-service-key').value.trim();
+  const pass = document.getElementById('login-password').value;
+  const err  = document.getElementById('login-error');
+  err.style.display = 'none';
+
+  if (!key) { showErr('Please enter your Supabase service role key.'); return; }
+  if (pass !== ADMIN_CONFIG.password) { showErr('Incorrect admin password.'); return; }
+
+  // Validate key by making a test request
+  try {
+    const btn = document.getElementById('btn-login');
+    btn.textContent = 'Connecting…'; btn.disabled = true;
+    serviceKey = key;
+    await sbGet('referral_users', '?select=id&limit=1');
+    // Success
+    sessionStorage.setItem('le_admin_key', key);
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').style.display = 'flex';
+    document.getElementById('sidebar-admin-email').textContent = adminEmail;
+    initApp();
+  } catch(e) {
+    serviceKey = '';
+    showErr('Could not connect. Check your service role key.');
+    const btn = document.getElementById('btn-login');
+    btn.textContent = 'Sign In →'; btn.disabled = false;
+  }
+
+  function showErr(msg) {
+    err.textContent = msg;
+    err.style.display = 'block';
+  }
+});
+
+document.getElementById('login-password').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btn-login').click();
+});
+
+// Auto-restore session key
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = sessionStorage.getItem('le_admin_key');
+  if (saved) document.getElementById('login-service-key').value = saved;
+});
+
+// Logout
+document.getElementById('btn-logout').addEventListener('click', () => {
+  sessionStorage.removeItem('le_admin_key');
+  location.reload();
+});
+
+// ─────────────────────────────────────────────────
+// NAVIGATION
+// ─────────────────────────────────────────────────
+function initApp() {
+  loadOverview();
+}
+
+document.querySelectorAll('.nav-item').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    item.classList.add('active');
+    const page = item.dataset.page;
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(`page-${page}`)?.classList.add('active');
+    document.getElementById('topbar-title').textContent = item.textContent.trim();
+
+    if (page === 'overview') loadOverview();
+    else if (page === 'users') loadUsers();
+    else if (page === 'audit') loadAuditLog();
+    else if (page === 'cms') loadCMS();
+  });
+});
+
+// ─────────────────────────────────────────────────
+// OVERVIEW
+// ─────────────────────────────────────────────────
+async function loadOverview() {
+  try {
+    const [all, paid, bonus] = await Promise.all([
+      sbGet('referral_users', '?select=id&limit=1&offset=0'),
+      sbGet('referral_users', '?plan=eq.unlimited_paid&subscription_status=eq.active&select=id'),
+      sbGet('referral_users', `?plan=eq.unlimited&bonus_expires_at=gt.${new Date().toISOString()}&select=id`),
+    ]);
+    // Supabase returns array directly; for count we need different approach
+    const total = await fetch(`${ADMIN_CONFIG.supabaseUrl}/rest/v1/referral_users?select=id`, {
+      headers: { 'apikey': serviceKey, 'Authorization': `Bearer ${serviceKey}`, 'Prefer': 'count=exact', 'Range-Unit': 'items', 'Range': '0-0' }
+    });
+    const count = parseInt(total.headers.get('Content-Range')?.split('/')[1] || '0');
+    document.getElementById('stat-total').textContent  = count;
+    document.getElementById('stat-paid').textContent   = paid.length;
+    document.getElementById('stat-bonus').textContent  = bonus.length;
+    document.getElementById('stat-free').textContent   = count - paid.length - bonus.length;
+  } catch(e) { console.error(e); }
+
+  // Recent audit log
+  try {
+    const logs = await sbGet('admin_audit_log', '?order=created_at.desc&limit=8&select=*');
+    const el = document.getElementById('overview-recent-log');
+    if (!logs.length) { el.innerHTML = '<div class="empty"><p>No admin actions yet.</p></div>'; return; }
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Time</th><th>Action</th><th>User</th><th>Reason</th><th>By</th></tr></thead>
+      <tbody>${logs.map(l => `<tr>
+        <td style="white-space:nowrap">${fmtDate(l.created_at)}</td>
+        <td><span class="audit-action ${actionClass(l.action)}">${l.action}</span></td>
+        <td style="color:var(--text)">${l.target_email}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l.reason || '—'}</td>
+        <td>${l.admin_email}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
+  } catch(e) { console.error(e); }
+}
+
+// ─────────────────────────────────────────────────
+// USERS LIST
+// ─────────────────────────────────────────────────
+async function loadUsers() {
+  const filter = document.getElementById('users-filter').value;
+  const tbody  = document.getElementById('users-tbody');
+  tbody.innerHTML = '<tr><td colspan="6"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>';
+
+  try {
+    let q = '?select=*&order=created_at.desc&limit=100';
+    if (filter) q += `&plan=eq.${filter}`;
+    const users = await sbGet('referral_users', q);
+    if (!users.length) { tbody.innerHTML = '<tr><td colspan="6"><div class="empty"><p>No users found.</p></div></td></tr>'; return; }
+
+    tbody.innerHTML = users.map(u => {
+      const badge  = planBadge(u);
+      const expiry = effectiveExpiry(u);
+      return `<tr>
+        <td style="color:var(--text);font-weight:500">${u.email || '<span style="color:var(--text3)">no email</span>'}</td>
+        <td>${badge}</td>
+        <td style="white-space:nowrap">${expiry}</td>
+        <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3)">${u.admin_note || '—'}</td>
+        <td style="white-space:nowrap">${fmtDate(u.created_at)}</td>
+        <td><button class="btn btn-ghost btn-sm" onclick="jumpToUser('${u.email || ''}')">Manage</button></td>
+      </tr>`;
+    }).join('');
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red)">Error: ${e.message}</td></tr>`;
+  }
+}
+
+document.getElementById('users-filter').addEventListener('change', loadUsers);
+document.getElementById('btn-users-refresh').addEventListener('click', loadUsers);
+
+function jumpToUser(email) {
+  if (!email) return;
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.querySelector('[data-page="user-search"]').classList.add('active');
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('page-user-search').classList.add('active');
+  document.getElementById('topbar-title').textContent = 'User Lookup';
+  document.getElementById('search-email').value = email;
+  searchUser();
+}
+
+// ─────────────────────────────────────────────────
+// USER SEARCH
+// ─────────────────────────────────────────────────
+document.getElementById('btn-search').addEventListener('click', searchUser);
+document.getElementById('search-email').addEventListener('keydown', e => { if (e.key === 'Enter') searchUser(); });
+
+async function searchUser() {
+  const email = document.getElementById('search-email').value.trim().toLowerCase();
+  if (!email) return;
+  document.getElementById('search-result').style.display = 'none';
+  document.getElementById('search-not-found').style.display = 'none';
+
+  try {
+    const users = await sbGet('referral_users', `?email=ilike.${encodeURIComponent(email)}&select=*&limit=1`);
+    if (!users.length) { document.getElementById('search-not-found').style.display = 'block'; return; }
+    foundUser = users[0];
+    renderFoundUser();
+    document.getElementById('search-result').style.display = 'block';
+    loadUserAudit(foundUser.id, foundUser.email);
+  } catch(e) {
+    toast('Error: ' + e.message, 'error');
+  }
+}
+
+function renderFoundUser() {
+  const u = foundUser;
+  document.getElementById('found-email').textContent = u.email || 'No email';
+
+  // Badges
+  document.getElementById('found-badges').innerHTML = planBadge(u);
+
+  // Meta
+  const expiry = effectiveExpiry(u);
+  const meta = [
+    u.referral_code ? `<span>Code: <code style="color:var(--accent2)">${u.referral_code}</code></span>` : '',
+    `<span>Joined: ${fmtDate(u.created_at)}</span>`,
+    expiry !== '—' ? `<span>Expires: ${expiry}</span>` : '',
+    u.custom_plan_label ? `<span>Label: <span class="tag">${u.custom_plan_label}</span></span>` : '',
+    u.admin_granted_by ? `<span>Last admin: ${u.admin_granted_by}</span>` : '',
+    u.admin_note ? `<span>Note: ${u.admin_note}</span>` : '',
+  ].filter(Boolean);
+  document.getElementById('found-meta').innerHTML = meta.join('<span class="dot-sep"></span>');
+}
+
+async function loadUserAudit(userId, email) {
+  const el = document.getElementById('user-audit-log');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    const logs = await sbGet('admin_audit_log', `?target_email=eq.${encodeURIComponent(email)}&order=created_at.desc&limit=10`);
+    if (!logs.length) { el.innerHTML = '<div class="empty"><p>No admin actions for this user.</p></div>'; return; }
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Time</th><th>Action</th><th>Reason</th><th>Admin</th><th>Set Expiry</th></tr></thead>
+      <tbody>${logs.map(l => `<tr>
+        <td style="white-space:nowrap">${fmtDate(l.created_at)}</td>
+        <td><span class="audit-action ${actionClass(l.action)}">${l.action}</span></td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l.reason || '—'}</td>
+        <td>${l.admin_email}</td>
+        <td style="white-space:nowrap">${l.expires_at ? fmtDate(l.expires_at) : '—'}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
+  } catch(e) { el.innerHTML = `<span style="color:var(--red)">Error: ${e.message}</span>`; }
+}
+
+// ─────────────────────────────────────────────────
+// ACTION CARDS → open modals
+// ─────────────────────────────────────────────────
+document.getElementById('action-grant').addEventListener('click', () => {
+  grantDays = null;
+  document.querySelectorAll('.pill').forEach(p => p.classList.remove('selected'));
+  document.getElementById('grant-custom-date').style.display = 'none';
+  document.getElementById('grant-reason').value = '';
+  document.getElementById('modal-grant-sub').textContent = `Granting access to: ${foundUser?.email}`;
+  openModal('modal-grant');
+});
+
+document.getElementById('action-revoke').addEventListener('click', () => {
+  document.getElementById('revoke-reason').value = '';
+  document.getElementById('modal-revoke-sub').textContent = `This will reset ${foundUser?.email} to Free plan.`;
+  openModal('modal-revoke');
+});
+
+document.getElementById('action-add-days').addEventListener('click', () => {
+  document.querySelectorAll('.days-pill').forEach(p => p.classList.remove('selected'));
+  document.getElementById('add-days-input').value = '';
+  document.getElementById('add-days-reason').value = '';
+  document.getElementById('modal-days-sub').textContent = `Adding days for: ${foundUser?.email}`;
+  openModal('modal-add-days');
+});
+
+document.getElementById('action-custom-plan').addEventListener('click', () => {
+  cpDays = null;
+  document.getElementById('custom-plan-label').value = foundUser?.custom_plan_label || '';
+  document.getElementById('custom-plan-price').value = foundUser?.custom_price || '';
+  document.getElementById('custom-plan-reason').value = '';
+  document.querySelectorAll('.cp-pill').forEach(p => p.classList.remove('selected'));
+  document.getElementById('cp-custom-date').style.display = 'none';
+  openModal('modal-custom-plan');
+});
+
+document.getElementById('action-extend').addEventListener('click', () => {
+  extDate = null;
+  document.querySelectorAll('.ext-pill').forEach(p => p.classList.remove('selected'));
+  document.getElementById('extend-date').value = '';
+  document.getElementById('extend-reason').value = '';
+  // Pre-fill with current expiry
+  const cur = effectiveExpiryDate(foundUser);
+  if (cur) document.getElementById('extend-date').value = cur.toISOString().slice(0, 10);
+  document.getElementById('modal-extend-sub').textContent = `Current expiry: ${effectiveExpiry(foundUser)}`;
+  openModal('modal-extend');
+});
+
+document.getElementById('action-edit-note').addEventListener('click', () => {
+  document.getElementById('note-input').value = foundUser?.admin_note || '';
+  openModal('modal-note');
+});
+
+// ─────────────────────────────────────────────────
+// DURATION PILLS
+// ─────────────────────────────────────────────────
+document.querySelectorAll('.pill[data-days]').forEach(p => {
+  p.addEventListener('click', () => {
+    p.closest('.duration-pills').querySelectorAll('.pill').forEach(x => x.classList.remove('selected'));
+    p.classList.add('selected');
+    const d = p.dataset.days;
+    grantDays = d === 'custom' ? 'custom' : parseInt(d);
+    document.getElementById('grant-custom-date').style.display = d === 'custom' ? 'block' : 'none';
+  });
+});
+
+document.querySelectorAll('.cp-pill').forEach(p => {
+  p.addEventListener('click', () => {
+    document.querySelectorAll('.cp-pill').forEach(x => x.classList.remove('selected'));
+    p.classList.add('selected');
+    const d = p.dataset.days;
+    cpDays = d === 'custom' ? 'custom' : parseInt(d);
+    document.getElementById('cp-custom-date').style.display = d === 'custom' ? 'block' : 'none';
+  });
+});
+
+document.querySelectorAll('.days-pill').forEach(p => {
+  p.addEventListener('click', () => {
+    document.querySelectorAll('.days-pill').forEach(x => x.classList.remove('selected'));
+    p.classList.add('selected');
+    document.getElementById('add-days-input').value = p.dataset.d;
+  });
+});
+
+document.querySelectorAll('.ext-pill').forEach(p => {
+  p.addEventListener('click', () => {
+    document.querySelectorAll('.ext-pill').forEach(x => x.classList.remove('selected'));
+    p.classList.add('selected');
+    const cur = effectiveExpiryDate(foundUser) || new Date();
+    const newDate = new Date(cur);
+    newDate.setDate(newDate.getDate() + parseInt(p.dataset.d));
+    document.getElementById('extend-date').value = newDate.toISOString().slice(0, 10);
+  });
+});
+
+// ─────────────────────────────────────────────────
+// GRANT ACCESS
+// ─────────────────────────────────────────────────
+document.getElementById('btn-grant-confirm').addEventListener('click', async () => {
+  const reason = document.getElementById('grant-reason').value.trim();
+  if (!reason) { toast('Please enter a reason.', 'error'); return; }
+  if (grantDays === null) { toast('Please select a duration.', 'error'); return; }
+
+  let expiresAt = null;
+  if (grantDays === 'custom') {
+    const d = document.getElementById('grant-custom-date').value;
+    if (!d) { toast('Please pick a custom date.', 'error'); return; }
+    expiresAt = new Date(d + 'T23:59:59Z').toISOString();
+  } else if (grantDays > 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + grantDays);
+    expiresAt = d.toISOString();
+  }
+  // grantDays === 0 → permanent (expiresAt stays null)
+
+  const prevState = { plan: foundUser.plan, bonus_expires_at: foundUser.bonus_expires_at, override_expires_at: foundUser.override_expires_at };
+
+  try {
+    await sbPatch('referral_users', `?id=eq.${foundUser.id}`, {
+      plan: 'unlimited',
+      bonus_expires_at: expiresAt,
+      override_type: grantDays === 0 ? 'permanent' : 'manual_grant',
+      override_expires_at: expiresAt,
+      admin_note: reason,
+      admin_granted_by: adminEmail,
+      admin_granted_at: new Date().toISOString(),
+    });
+    await sbPost('admin_audit_log', {
+      target_email: foundUser.email,
+      target_user_id: foundUser.id,
+      action: grantDays === 0 ? 'grant_permanent' : 'grant_access',
+      previous_state: prevState,
+      new_state: { plan: 'unlimited', bonus_expires_at: expiresAt },
+      expires_at: expiresAt,
+      reason,
+      admin_email: adminEmail,
+    });
+    closeAllModals();
+    toast('Access granted successfully!', 'success');
+    await refreshFoundUser();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+document.getElementById('btn-grant-cancel').addEventListener('click', closeAllModals);
+
+// ─────────────────────────────────────────────────
+// REVOKE ACCESS
+// ─────────────────────────────────────────────────
+document.getElementById('btn-revoke-confirm').addEventListener('click', async () => {
+  const reason = document.getElementById('revoke-reason').value.trim();
+  if (!reason) { toast('Please enter a reason.', 'error'); return; }
+
+  const prevState = { plan: foundUser.plan, bonus_expires_at: foundUser.bonus_expires_at };
+
+  try {
+    await sbPatch('referral_users', `?id=eq.${foundUser.id}`, {
+      plan: 'free',
+      bonus_expires_at: null,
+      override_type: null,
+      override_expires_at: null,
+      subscription_status: foundUser.subscription_status === 'active' ? 'canceled' : foundUser.subscription_status,
+      admin_note: reason,
+      admin_granted_by: adminEmail,
+      admin_granted_at: new Date().toISOString(),
+    });
+    await sbPost('admin_audit_log', {
+      target_email: foundUser.email,
+      target_user_id: foundUser.id,
+      action: 'revoke_access',
+      previous_state: prevState,
+      new_state: { plan: 'free' },
+      reason,
+      admin_email: adminEmail,
+    });
+    closeAllModals();
+    toast('Access revoked.', 'success');
+    await refreshFoundUser();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+document.getElementById('btn-revoke-cancel').addEventListener('click', closeAllModals);
+
+// ─────────────────────────────────────────────────
+// ADD REFERRAL DAYS
+// ─────────────────────────────────────────────────
+document.getElementById('btn-days-confirm').addEventListener('click', async () => {
+  const days = parseInt(document.getElementById('add-days-input').value);
+  const reason = document.getElementById('add-days-reason').value.trim();
+  if (!days || days < 1) { toast('Enter a valid number of days.', 'error'); return; }
+  if (!reason) { toast('Please enter a reason.', 'error'); return; }
+
+  // Stack on top of existing bonus_expires_at
+  const base = foundUser.bonus_expires_at ? new Date(foundUser.bonus_expires_at) : new Date();
+  if (base < new Date()) base.setTime(new Date().getTime()); // if expired, start from now
+  base.setDate(base.getDate() + days);
+  const newExpiry = base.toISOString();
+
+  try {
+    await sbPatch('referral_users', `?id=eq.${foundUser.id}`, {
+      plan: 'unlimited',
+      bonus_expires_at: newExpiry,
+      override_type: 'referral_reward',
+      override_expires_at: newExpiry,
+      admin_note: reason,
+      admin_granted_by: adminEmail,
+      admin_granted_at: new Date().toISOString(),
+    });
+    await sbPost('admin_audit_log', {
+      target_email: foundUser.email,
+      target_user_id: foundUser.id,
+      action: 'add_referral_days',
+      previous_state: { bonus_expires_at: foundUser.bonus_expires_at },
+      new_state: { bonus_expires_at: newExpiry, days_added: days },
+      expires_at: newExpiry,
+      reason,
+      admin_email: adminEmail,
+    });
+    closeAllModals();
+    toast(`+${days} days added!`, 'success');
+    await refreshFoundUser();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+document.getElementById('btn-days-cancel').addEventListener('click', closeAllModals);
+
+// ─────────────────────────────────────────────────
+// CUSTOM PLAN
+// ─────────────────────────────────────────────────
+document.getElementById('btn-cp-confirm').addEventListener('click', async () => {
+  const label  = document.getElementById('custom-plan-label').value.trim();
+  const price  = document.getElementById('custom-plan-price').value.trim();
+  const reason = document.getElementById('custom-plan-reason').value.trim();
+  if (!label) { toast('Enter a plan label.', 'error'); return; }
+  if (cpDays === null) { toast('Select an access duration.', 'error'); return; }
+
+  let expiresAt = null;
+  if (cpDays === 'custom') {
+    const d = document.getElementById('cp-custom-date').value;
+    if (!d) { toast('Pick a date.', 'error'); return; }
+    expiresAt = new Date(d + 'T23:59:59Z').toISOString();
+  } else if (cpDays > 0) {
+    const d = new Date(); d.setDate(d.getDate() + cpDays);
+    expiresAt = d.toISOString();
+  }
+
+  try {
+    await sbPatch('referral_users', `?id=eq.${foundUser.id}`, {
+      plan: 'unlimited',
+      bonus_expires_at: expiresAt,
+      custom_plan_label: label,
+      custom_price: price || null,
+      override_type: 'custom_plan',
+      override_expires_at: expiresAt,
+      admin_note: reason || `Custom plan: ${label}`,
+      admin_granted_by: adminEmail,
+      admin_granted_at: new Date().toISOString(),
+    });
+    await sbPost('admin_audit_log', {
+      target_email: foundUser.email,
+      target_user_id: foundUser.id,
+      action: 'set_custom_plan',
+      new_state: { plan: 'unlimited', custom_plan_label: label, custom_price: price, expires_at: expiresAt },
+      expires_at: expiresAt,
+      reason: reason || `Custom plan: ${label}`,
+      admin_email: adminEmail,
+    });
+    closeAllModals();
+    toast('Custom plan saved!', 'success');
+    await refreshFoundUser();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+document.getElementById('btn-cp-cancel').addEventListener('click', closeAllModals);
+
+// ─────────────────────────────────────────────────
+// EXTEND SUBSCRIPTION
+// ─────────────────────────────────────────────────
+document.getElementById('btn-extend-confirm').addEventListener('click', async () => {
+  const dateStr = document.getElementById('extend-date').value;
+  const reason  = document.getElementById('extend-reason').value.trim();
+  if (!dateStr) { toast('Pick a new expiry date.', 'error'); return; }
+  if (!reason) { toast('Enter a reason.', 'error'); return; }
+
+  const newExpiry = new Date(dateStr + 'T23:59:59Z').toISOString();
+  const prevExpiry = effectiveExpiryDate(foundUser)?.toISOString() || null;
+
+  const patch = {
+    admin_note: reason,
+    admin_granted_by: adminEmail,
+    admin_granted_at: new Date().toISOString(),
+  };
+
+  // Extend whichever field is relevant
+  if (foundUser.plan === 'unlimited_paid') {
+    patch.subscription_ends_at = newExpiry;
+  } else {
+    patch.bonus_expires_at = newExpiry;
+    patch.override_expires_at = newExpiry;
+    if (foundUser.plan === 'free') patch.plan = 'unlimited';
+  }
+
+  try {
+    await sbPatch('referral_users', `?id=eq.${foundUser.id}`, patch);
+    await sbPost('admin_audit_log', {
+      target_email: foundUser.email,
+      target_user_id: foundUser.id,
+      action: 'extend_subscription',
+      previous_state: { expires_at: prevExpiry },
+      new_state: { expires_at: newExpiry },
+      expires_at: newExpiry,
+      reason,
+      admin_email: adminEmail,
+    });
+    closeAllModals();
+    toast('Subscription extended!', 'success');
+    await refreshFoundUser();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+document.getElementById('btn-extend-cancel').addEventListener('click', closeAllModals);
+
+// ─────────────────────────────────────────────────
+// EDIT NOTE
+// ─────────────────────────────────────────────────
+document.getElementById('btn-note-confirm').addEventListener('click', async () => {
+  const note = document.getElementById('note-input').value.trim();
+  try {
+    await sbPatch('referral_users', `?id=eq.${foundUser.id}`, {
+      admin_note: note,
+      admin_granted_by: adminEmail,
+    });
+    closeAllModals();
+    toast('Note saved.', 'success');
+    await refreshFoundUser();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+document.getElementById('btn-note-cancel').addEventListener('click', closeAllModals);
+
+// ─────────────────────────────────────────────────
+// REFRESH FOUND USER
+// ─────────────────────────────────────────────────
+async function refreshFoundUser() {
+  if (!foundUser) return;
+  const users = await sbGet('referral_users', `?id=eq.${foundUser.id}&select=*`);
+  if (users.length) { foundUser = users[0]; renderFoundUser(); }
+  loadUserAudit(foundUser.id, foundUser.email);
+}
+
+// ─────────────────────────────────────────────────
+// CMS
+// ─────────────────────────────────────────────────
+async function loadCMS() {
+  const el = document.getElementById('cms-list');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div> Loading…</div>';
+  try {
+    cmsData = await sbGet('cms_content', '?select=*&order=category.asc,label.asc');
+    renderCMS();
+  } catch(e) { el.innerHTML = `<span style="color:var(--red)">Error: ${e.message}</span>`; }
+}
+
+function renderCMS() {
+  const filtered = cmsCategory ? cmsData.filter(c => c.category === cmsCategory) : cmsData;
+  const el = document.getElementById('cms-list');
+  if (!filtered.length) { el.innerHTML = '<div class="empty"><p>No content keys found.</p></div>'; return; }
+  el.innerHTML = filtered.map(item => `
+    <div class="cms-item" id="cms-${item.key.replace(/\./g,'-')}">
+      <div class="cms-item-header">
+        <div>
+          <div class="cms-item-label">${item.label}</div>
+          ${item.description ? `<div class="cms-item-desc">${item.description}</div>` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="cms-item-key">${item.key}</span>
+          <span class="badge badge-${item.category === 'pricing' ? 'paid' : item.category === 'referral' ? 'bonus' : 'free'}" style="font-size:10px">${item.category}</span>
+        </div>
+      </div>
+      <textarea class="input cms-item-value" data-key="${item.key}" rows="2">${item.value}</textarea>
+      <div class="cms-item-footer">
+        <span class="cms-item-updated">${item.updated_by ? `Last edited by ${item.updated_by}` : 'Never edited'} ${item.updated_at ? '· ' + fmtDate(item.updated_at) : ''}</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-ghost btn-sm" onclick="resetCmsItem('${item.key}')">Reset</button>
+          <button class="btn btn-accent btn-sm" onclick="saveCmsItem('${item.key}')">Save</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+document.querySelectorAll('.cms-filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.cms-filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    cmsCategory = btn.dataset.cat;
+    renderCMS();
+  });
+});
+
+async function saveCmsItem(key) {
+  const ta = document.querySelector(`[data-key="${key}"]`);
+  if (!ta) return;
+  const value = ta.value;
+  try {
+    await sbPatch('cms_content', `?key=eq.${encodeURIComponent(key)}`, {
+      value,
+      updated_by: adminEmail,
+      updated_at: new Date().toISOString(),
+    });
+    // Update local cache
+    const idx = cmsData.findIndex(c => c.key === key);
+    if (idx >= 0) { cmsData[idx].value = value; cmsData[idx].updated_by = adminEmail; cmsData[idx].updated_at = new Date().toISOString(); }
+    // Log it
+    await sbPost('admin_audit_log', {
+      target_email: '—',
+      action: 'cms_update',
+      new_state: { key, value },
+      reason: `CMS key updated: ${key}`,
+      admin_email: adminEmail,
+    });
+    toast(`Saved: ${key}`, 'success');
+    renderCMS();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+}
+
+function resetCmsItem(key) {
+  const original = cmsData.find(c => c.key === key);
+  if (!original) return;
+  const ta = document.querySelector(`[data-key="${key}"]`);
+  if (ta) ta.value = original.value;
+}
+
+// New CMS Key
+document.getElementById('btn-cms-new').addEventListener('click', () => openModal('modal-cms-new'));
+document.getElementById('btn-cms-new-cancel').addEventListener('click', closeAllModals);
+document.getElementById('btn-cms-new-confirm').addEventListener('click', async () => {
+  const key   = document.getElementById('new-cms-key').value.trim();
+  const label = document.getElementById('new-cms-label').value.trim();
+  const cat   = document.getElementById('new-cms-cat').value;
+  const value = document.getElementById('new-cms-value').value.trim();
+  const desc  = document.getElementById('new-cms-desc').value.trim();
+  if (!key || !label || !value) { toast('Key, label and value are required.', 'error'); return; }
+  try {
+    await sbPost('cms_content', { key, label, category: cat, value, description: desc || null, updated_by: adminEmail });
+    closeAllModals();
+    toast('CMS key added!', 'success');
+    await loadCMS();
+  } catch(e) { toast('Error: ' + e.message, 'error'); }
+});
+
+// ─────────────────────────────────────────────────
+// AUDIT LOG
+// ─────────────────────────────────────────────────
+async function loadAuditLog() {
+  const tbody = document.getElementById('audit-tbody');
+  tbody.innerHTML = '<tr><td colspan="6"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>';
+  try {
+    const logs = await sbGet('admin_audit_log', '?order=created_at.desc&limit=100&select=*');
+    if (!logs.length) { tbody.innerHTML = '<tr><td colspan="6"><div class="empty"><p>No audit log entries yet.</p></div></td></tr>'; return; }
+    tbody.innerHTML = logs.map(l => `<tr>
+      <td style="white-space:nowrap;color:var(--text3)">${fmtDate(l.created_at)}</td>
+      <td><span class="audit-action ${actionClass(l.action)}">${l.action}</span></td>
+      <td style="color:var(--text)">${l.target_email}</td>
+      <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l.reason || '—'}</td>
+      <td style="color:var(--text3)">${l.admin_email}</td>
+      <td style="white-space:nowrap">${l.expires_at ? fmtDate(l.expires_at) : '—'}</td>
+    </tr>`).join('');
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red)">Error: ${e.message}</td></tr>`;
+  }
+}
+
+document.getElementById('btn-audit-refresh').addEventListener('click', loadAuditLog);
+
+// ─────────────────────────────────────────────────
+// MODAL HELPERS
+// ─────────────────────────────────────────────────
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeAllModals() {
+  document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('open'));
+}
+// Close on overlay click
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => { if (e.target === overlay) closeAllModals(); });
+});
+
+// ─────────────────────────────────────────────────
+// TOAST
+// ─────────────────────────────────────────────────
+function toast(msg, type = 'success') {
+  const wrap = document.getElementById('toast-wrap');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<div class="toast-dot"></div>${msg}`;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// ─────────────────────────────────────────────────
+// FORMATTING HELPERS
+// ─────────────────────────────────────────────────
+function fmtDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function effectiveExpiryDate(u) {
+  if (!u) return null;
+  if (u.override_expires_at) return new Date(u.override_expires_at);
+  if (u.bonus_expires_at)    return new Date(u.bonus_expires_at);
+  if (u.subscription_ends_at) return new Date(u.subscription_ends_at);
+  return null;
+}
+
+function effectiveExpiry(u) {
+  if (!u) return '—';
+  if (u.override_type === 'permanent') return '∞ Permanent';
+  const d = effectiveExpiryDate(u);
+  if (!d) return '—';
+  const now = new Date();
+  if (d < now) return `<span style="color:var(--red)">Expired ${fmtDate(d.toISOString())}</span>`;
+  const days = Math.ceil((d - now) / 86400000);
+  return `${fmtDate(d.toISOString())} <span style="color:var(--text3)">(${days}d left)</span>`;
+}
+
+function planBadge(u) {
+  if (!u) return '';
+  if (u.override_type === 'permanent') return '<span class="badge badge-perm">∞ Permanent</span>';
+  if (u.custom_plan_label) return `<span class="badge badge-custom">${u.custom_plan_label}</span>`;
+  if (u.plan === 'unlimited_paid') return '<span class="badge badge-paid">Stripe Paid</span>';
+  if (u.plan === 'unlimited') {
+    const exp = u.bonus_expires_at ? new Date(u.bonus_expires_at) : null;
+    if (exp && exp > new Date()) return '<span class="badge badge-bonus">Unlimited (Bonus)</span>';
+    return '<span class="badge badge-expired">Expired Bonus</span>';
+  }
+  return '<span class="badge badge-free">Free</span>';
+}
+
+function actionClass(action) {
+  if (!action) return '';
+  if (action.includes('grant') || action === 'add_referral_days') return 'action-grant';
+  if (action.includes('revoke')) return 'action-revoke';
+  if (action.includes('extend')) return 'action-extend';
+  if (action.includes('referral')) return 'action-referral';
+  if (action.includes('custom')) return 'action-custom';
+  if (action.includes('cms')) return 'action-cms';
+  return '';
+}
+</script>
+</body>
+</html>

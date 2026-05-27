@@ -1,0 +1,334 @@
+name: Lead Excavator
+version: 1.0.0
+
+models:
+  - name: Qwen2.5-coder 14B
+    provider: ollama
+    model: qwen2.5-coder:14b
+
+rules:
+  - name: Project Context — Lead Excavator Chrome Extension
+    rule: |
+      ## Ce este proiectul
+
+      Lead Excavator este o extensie Chrome (Manifest V3) care extrage emailuri, numere de telefon
+      și link-uri sociale de pe orice website și din Google Maps. Include un sistem de scriere
+      outreach AI, verificare email (ZeroBounce), export CSV + Google Sheets, deduplicare
+      cross-session, sistem de referral, și monetizare prin Stripe.
+
+      Website public: https://leadexcavator.com
+      Supabase project: https://uqvhnpebdxpyujwzrybi.supabase.co
+
+      ---
+
+      ## Stack tehnic
+
+      - **Runtime**: Vanilla JavaScript ES2020, fără framework, fără bundler
+      - **Extension**: Chrome Manifest V3 — Service Worker + Side Panel + Content Scripts
+      - **Backend**: Supabase (PostgreSQL + Edge Functions Deno/TypeScript)
+      - **Payments**: Stripe (via Supabase Edge Functions — niciodată direct din extensie)
+      - **Email verification**: ZeroBounce (via Edge Function `verify-email`)
+      - **OCR**: Tesseract.js (bundled local în `libs/tesseract/`)
+      - **OAuth**: Google Identity (Sheets + Drive + userinfo.email)
+      - **Landing page / Admin**: Netlify static + Netlify Functions (Node.js)
+      - **Storage**: `chrome.storage.local` primar, `localStorage` fallback pentru pagini web
+
+      ---
+
+      ## Arhitectura extensiei
+
+      ```
+      manifest.json
+      ├── background/background.js       → Service Worker (ES module)
+      ├── popup/popup.html + popup.js    → Side Panel principal (UI)
+      ├── content/content.js             → Injectat în orice pagină
+      ├── content/gmaps-content.js       → Injectat specific pe Google Maps
+      ├── pages/
+      │   ├── dashboard.html/js/css      → Pagina de dashboard
+      │   ├── history.html/js/css        → Istoricul scanurilor
+      │   └── settings.html/js/css       → Setări utilizator
+      ├── utils/
+      │   ├── config.js                  → Singura sursă de adevăr pentru config
+      │   ├── extractor.js               → Motor de extragere emailuri/telefoane
+      │   ├── exporter.js                → CSV + Google Sheets API v4
+      │   ├── verifier.js                → Verificare email via ZeroBounce
+      │   ├── subscription.js            → Gestionarea planurilor (Free/Unlimited)
+      │   ├── referral.js                → Sistem referral (installId, bonus days)
+      │   ├── deduplicator.js            → Deduplicare cross-session
+      │   ├── storage.js                 → Wrapper Promise pentru chrome.storage.local
+      │   ├── cms.js                     → Texte UI dinamice din Supabase
+      │   ├── detectors/                 → Detectoare probleme website
+      │   │   ├── detectorEngine.js      → Orchestrator detectoare
+      │   │   ├── seo/                   → missingMetaDetector
+      │   │   ├── ux/                    → mobileResponsiveDetector
+      │   │   ├── conversion/            → ctaDetector
+      │   │   ├── trust/                 → httpsDetector
+      │   │   ├── performance/           → heavyPageDetector
+      │   │   ├── social/                → socialPresenceDetector
+      │   │   └── technical/             → schemaMarkupDetector
+      │   └── outreach/
+      │       ├── config/                → issueCategories, issueDefinitions, outreachConfig, issueContextTemplates, issueMergeGroups
+      │       ├── generators/            → templateEngine, randomizer, randomizerEngine, imperfectionEngine, anticlicheScorer
+      │       ├── scoring/               → opportunityScorer
+      │       ├── builders/              → outreachBuilder, contextualMessageBuilder
+      │       ├── compliments/           → complimentSignals, complimentMappings, complimentCompatibility, complimentBuilder
+      │       ├── templates/             → intros, compliments, observations, problems, transitions, ctas
+      │       └── tones/toneConfig.js    → Configurații personas (blunt, casual, founder etc.)
+      ├── netlify/functions/save.js      → Admin: salvare conținut în Supabase
+      ├── supabase/schema.sql            → Schema DB completă
+      └── libs/tesseract/                → Tesseract.js bundled (OCR)
+      ```
+
+      ---
+
+      ## Module principale — ce face fiecare
+
+      ### `background/background.js` (Service Worker)
+      - Deschide Side Panel la click pe icon extensie
+      - Detectează navigarea tab-ului → trimite `PAGE_CHANGED` la popup
+      - Notificări Chrome când bulk CSV finalizează
+      - Salvare/restaurare progres bulk întrerupt în `chrome.storage`
+      - Atribuire referral la prima instalare (capturează `?ref=CODE` din tab-urile leadexcavator.com)
+
+      ### `popup/popup.js` (Side Panel — UI principal)
+      - Navigare între ecrane (`showScreen(id)`)
+      - Mod de extragere: Scan Page (website curent) + Bulk CSV (upload URL list)
+      - Verificare email cu feedback loop ZeroBounce
+      - Listener pentru `PAGE_CHANGED` → actualizează hostname curent
+      - Deschide History, Settings, Dashboard în tab nou
+
+      ### `content/content.js`
+      - Răspunde la `EXTRACT_PAGE` → returnează `{ html, text, pageTitle, pageUrl }`
+      - Răspunde la `PING` → verificare că scriptul e injectat
+      - Injectat pe toate URL-urile la `document_idle`
+
+      ### `utils/config.js` — `window.Config` (frozen object)
+      - `SUPABASE_URL` / `SUPABASE_ANON_KEY` — credențiale proiect Supabase
+      - `WEBSITE_URL` — URL landing page (folosit pentru linkuri referral)
+      - `FREE_MONTHLY_LIMIT`, `FREE_BULK_MONTH_LIMIT` — limite plan Free
+      - `REFERRAL_BONUS_DAYS` (14), `REFERRAL_MAX_REWARDS` (10)
+      - Computed getters: `UPGRADE_URL`, `SUCCESS_URL`, `REFERRAL_FUNCTION_URL`,
+        `CHECKOUT_FUNCTION_URL`, `VERIFY_SESSION_URL`, `CANCEL_SUBSCRIPTION_URL`,
+        `VERIFY_EMAIL_URL`, `TOPUP_SESSION_URL`, `EXPORT_VERIFICATIONS_URL`
+      - Planuri: `PLAN_PRICE` ($9.99/mo), `EMAIL_VERIF_FREE_LIMIT` (50),
+        `EMAIL_VERIF_PAID_LIMIT` (250), `EMAIL_VERIF_TOPUP_CREDITS` (500)
+      - **Regulă**: niciodată nu edita alte fișiere ca să schimbi o valoare de config.
+        Totul se face exclusiv din `config.js`.
+
+      ### `utils/extractor.js` — `window.LeadExtractor` (sau similar)
+      - Extrage emailuri, telefoane, link-uri sociale din HTML/text
+      - Normalizare telefoane la E.164
+      - Clasificare emailuri: `generic`, `role-based`, `personal`
+      - Blacklist domenii (noreply, spam, example.com etc.)
+      - Scraping multi-pagină: `/contact`, `/about`, `/team`, `/location` etc.
+      - Bulk CSV mode: rate limiting, rotație User-Agent (pool de UA-uri),
+        detecție 403/429, resume-on-crash, blacklist domenii
+      - Detectare automată pagini relevante din footer links
+
+      ### `utils/exporter.js` — `window.Exporter`
+      - `exportCsv(emailContacts, phoneContacts, filename?)` — download CSV
+      - `exportPartialCsv(...)` — export parțial cu contor
+      - `exportSheets(...)` — push direct în Google Sheets via API v4 (OAuth)
+      - CSV headers: Extracted, Business, URL, Email/s, Phone/s, + coloane sociale
+        (LinkedIn, Twitter/X, Instagram, Facebook, YouTube, TikTok) + Other Social,
+        Verification Status, Email Type, Feedback, Tags, Notes
+      - Naming automat fișier: `leadexcavator_[domeniu]_[data].csv`
+
+      ### `utils/verifier.js` — `window.Verifier`
+      - `verifyAll(emails, callbacks)` — batch verify cu progress
+      - `checkUsage()` → `{ used, limit, topup_credits }`
+      - `startTopup()` — deschide Stripe Checkout pentru +500 credite
+      - `exportCSV()` — descarcă istoricul verificărilor
+      - Limite: Free = 50/30 zile, Unlimited = 250/30 zile + topup
+
+      ### `utils/subscription.js` — `window.Subscription`
+      - Determină dacă utilizatorul are acces Premium
+      - Storage keys: `le_plan`, `le_plan_expires`, `le_subscription_status`, `le_subscription_ends_at`
+      - Planuri: `'free'` | `'unlimited'` (bonus referral) | `'unlimited_paid'` (Stripe activ)
+      - Logică fallback: Stripe expirat → referral bonus → Free
+      - Stacking referral: fiecare reward adaugă 14 zile pe `bonus_expires_at`
+
+      ### `utils/referral.js` — `window.Referral`
+      - Fiecare instalare primește un `installId` UUID persistent
+      - La prima deschidere popup: înregistrare → primire `referral_code` (8 chars)
+      - Link referral: `https://leadexcavator.com/?ref=<code>`
+      - Referral rewards: 14 zile gratuite per conversie plătită
+      - Abuz prevention: server-side — un singur event per pereche, no self-referral
+      - Retry exponențial pentru toate apelurile API (max `MAX_RETRIES`)
+
+      ### `utils/deduplicator.js` — `window.DuplicateDetector`
+      - `annotateSessions(sessions)` — marchează duplicate cross-session
+      - `annotateBulkContacts(contacts, existingSessions)` — în timpul bulk scan
+      - `checkContact(contact, currentSessionId)` → `null | { matchType, sessionId, ... }`
+      - Index partajat în memorie: email → meta, phone → meta
+
+      ### `utils/storage.js` — `window.Storage`
+      - `get(keys)`, `set(obj)`, `remove(keys)` — toate returnează Promise
+      - Fallback la `localStorage` când `chrome.storage` nu e disponibil (e.g. pagini web)
+
+      ### `utils/cms.js` — `window.CMS`
+      - `CMS.load()` — fetch texte din Supabase `cms_content`, cache 1 oră în storage
+      - `CMS.get('pricing.monthly_price')` — texte UI editabile fără deploy
+      - Fallback la constante hardcodate dacă fetch eșuează
+
+      ### `utils/detectors/detectorEngine.js` — `window.DetectorEngine`
+      - `DetectorEngine.run(document, { url, rawHtml, socialLinks })` → `Array<Issue>`
+      - Fiecare issue: `{ type, category, severity, confidence, message, metadata }`
+      - Categories: `SEO | UX | Conversion | Trust | Performance | Social | Technical`
+      - Severities: `high | medium | low | info`
+      - Detectoare înregistrate automat din `window.Detectors` namespace
+      - Excepție în un detector nu oprește celelalte
+
+      ### `utils/outreach/scoring/opportunityScorer.js` — `window.Outreach.OpportunityScorer`
+      - `score(detectorResults)` → `{ totalScore (0-100), opportunityLevel, opportunities, reasoning }`
+      - Levels: `very_high (≥70) | high (≥45) | medium (≥25) | low (≥10) | minimal`
+      - Weights per category aplicați la fiecare issue
+
+      ### `utils/outreach/generators/templateEngine.js`
+      - Asamblează mesaje outreach din phrase parts + persona + variabile interpolate
+      - Placeholder-uri: `{{name}}`, `{{site}}`, `{{business}}`, `{{sender}}`
+      - Anti-cliché scorer: regenerează cel mai slab slot dacă score ≥ 2 (max `MAX_CLICHE_RETRIES`)
+      - Imperfection engine: micro-imperfecțiuni umane pentru personele casual
+
+      ---
+
+      ## Supabase — Schema DB
+
+      ### Tabele principale
+      - **`referral_users`**: un rând per instalare extensie
+        - `install_id` (UUID, UNIQUE), `email` (Google OAuth, opțional), `referral_code` (CHAR 8, UNIQUE)
+        - `referred_by`, `plan` (free/unlimited/unlimited_paid), `bonus_expires_at`
+        - `stripe_customer_id`, `subscription_id`, `subscription_status`, `subscription_ends_at`
+      - **`referral_events`**: un rând per pereche (referrer, referred)
+        - `referrer_code`, `referred_install_id`, `event_type` (install/paid), `reward_granted`
+        - UNIQUE constraint pe (referrer_code, referred_install_id)
+      - **`cms_content`**: conținut editat din admin panel, servit în extensie via CMS.load()
+      - **`landing_content`**: conținut HTML al landing page (editat via admin.html)
+
+      ### Edge Functions (Supabase Deno)
+      - `referral` — înregistrare install, track referral, grant reward
+      - `create-checkout` — creare sesiune Stripe Checkout
+      - `verify-session` — verificare sesiune plată Stripe
+      - `cancel-subscription` — anulare abonament Stripe
+      - `verify-email` — verificare email via ZeroBounce API
+      - `create-topup-session` — Stripe Checkout pentru +500 credite email
+      - `export-verifications` — export CSV istoricul verificărilor
+
+      ### Securitate DB
+      - Row Level Security activ pe toate tabelele
+      - Anon key (din extensie) nu are acces direct la tabele — doar prin Edge Functions
+      - Edge Functions folosesc `service_role` key (bypass RLS)
+
+      ---
+
+      ## Servicii externe integrate
+
+      | Serviciu | Scop | Cum e accesat |
+      |----------|------|---------------|
+      | Supabase | DB + Edge Functions + Auth | Direct din extensie via anon key (RLS) și din Edge Functions via service_role |
+      | Stripe | Plăți abonamente + topup | Exclusiv prin Edge Functions Supabase (niciodată direct din extensie) |
+      | ZeroBounce | Verificare emailuri | Prin Edge Function `verify-email` |
+      | Google OAuth | Sheets + Drive + email user | `chrome.identity.getAuthToken()` cu scopes din manifest |
+      | Google Sheets API v4 | Export leads în spreadsheet | Direct din `exporter.js` cu OAuth token |
+      | Netlify | Hosting landing + admin + Netlify Functions | Static deploy; `netlify/functions/save.js` pentru admin |
+      | Tesseract.js | OCR pe imagini (emailuri în poze) | Bundled local în `libs/tesseract/` — nu CDN |
+
+      ---
+
+      ## Convenții de cod — obligatorii
+
+      1. **`'use strict'`** la începutul fiecărui fișier
+      2. **`window.ModuleName = ...`** pentru toate modulele utilitare — nu ES module exports
+         (content scripts și popup nu suportă ES modules; doar `background.js` le suportă)
+      3. **Prefix `le_`** pentru toate cheile `chrome.storage.local` (ex: `le_plan`, `le_install_id`)
+      4. **Pattern IIFE + window assignment** pentru module utilitare:
+         ```js
+         window.MyModule = (() => {
+           // private
+           function _privateHelper() {}
+           // public
+           return { publicMethod };
+         })();
+         ```
+         sau varianta simplă:
+         ```js
+         window.MyModule = Object.freeze({ ... });
+         ```
+      5. **Header comments** cu stilul `═══` pentru fișierele principale
+      6. **Funcții pure** preferate pentru logică; I/O async izolat în funcții separate
+      7. **Chrome storage** întotdeauna wrappat prin `window.Storage` (nu direct `chrome.storage.local`)
+      8. **Config** întotdeauna citit din `window.Config` — niciodată valori hardcodate în alte fișiere
+      9. **Variabile private** în module prefixate cu `_` (ex: `_sharedEmail`, `_registry`)
+      10. **Detectoare** înregistrate pe `window.Detectors.NuameDetector` cu metodă `detect(document, context)`
+
+      ---
+
+      ## Planuri și limite
+
+      | Limită | Free | Unlimited |
+      |--------|------|-----------|
+      | Scanuri/lună | Nelimitat | Nelimitat |
+      | Bulk CSV URLs/lună | 50 | Nelimitat |
+      | Verificări email/30 zile | 50 | 250 + topup |
+      | Topup credite email | N/A | 500 ($5.99) |
+      | History | 7 zile | 90 zile |
+      | Preț | Gratuit | $9.99/mo |
+
+      ---
+
+      ## Fluxuri critice de înțeles
+
+      ### Flux extragere Scan Page
+      1. `popup.js` trimite `EXTRACT_PAGE` la `content.js`
+      2. `content.js` returnează `{ html, text, pageTitle, pageUrl }`
+      3. `extractor.js` procesează HTML → extrage emailuri + telefoane + social links
+      4. Rezultatele se afișează în popup și se salvează în History (`chrome.storage`)
+
+      ### Flux extragere Google Maps (3 faze)
+      1. **Phase 1**: scroll prin listinguri Maps → colectează business names + website URLs
+      2. **Phase 2**: filtrare listinguri cu website → pregătire batch
+      3. **Phase 3**: vizitare fiecare website → extragere contacte (8s timeout per site, retry x2)
+      - Abort oricând → salvează progresul parțial + oferă export imediat
+
+      ### Flux Bulk CSV
+      1. User uploadează CSV cu URLs
+      2. Extensia vizitează fiecare URL în background cu rate limiting
+      3. Progresul se salvează la fiecare step (crash recovery via `chrome.storage`)
+      4. La finalizare → notificare Chrome + rezultate disponibile în popup
+
+      ### Flux plată
+      1. Extensie → `create-checkout` Edge Function → Stripe Checkout URL
+      2. User plătește pe Stripe
+      3. Stripe webhook → Edge Function → update `referral_users.plan = 'unlimited_paid'`
+      4. Extensie → `verify-session` → confirmă plata → actualizează storage local
+
+      ### Flux referral
+      1. Utilizator A → `referral` Edge Function → primește `referral_code` (8 chars)
+      2. Trimite link `https://leadexcavator.com/?ref=<code>`
+      3. Utilizator B instalează extensia → `background.js` capturează `ref=` din URL
+      4. La prima deschidere popup → `trackInstall` cu `referred_by`
+      5. B plătește → Stripe webhook → Edge Function marchează `event_type='paid'` + `reward_granted=true` → A primește 14 zile
+
+      ---
+
+      ## Fișiere de nu atinge fără motiv bun
+
+      - `libs/tesseract/` — librărie OCR bundled, nu modifica
+      - `manifest.json` — schimbările de permissions necesită re-review Chrome Web Store
+      - `supabase/schema.sql` — schimbările de schema necesită migrare manuală pe Supabase
+
+      ---
+
+      ## Structura de foldere proiect complet
+
+      ```
+      /Desktop/Lead Excavator/          ← Extensia Chrome (sursa principală)
+      /Documents/Claude/Projects/Lead Excavator/
+        ├── bonus-delivery-system/      ← Netlify: livrare bonus după plată
+        │   └── netlify/functions/      ← verify-payment.js, track-download.js
+        └── stripe-email-automation/    ← Python/Render: automatizare email Stripe
+            ├── main.py                 ← FastAPI/Flask webhook handler
+            ├── email_service.py        ← Trimitere emailuri (Resend/SMTP)
+            ├── email_template.py       ← Template-uri emailuri
+            └── db.py                   ← Conexiune DB
+      ```

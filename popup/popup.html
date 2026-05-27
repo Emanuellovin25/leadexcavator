@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lead Extractor</title>
+  <!-- Paint the correct background immediately — before CSS or JS runs -->
+  <style>
+    html, body { background: #0D0D0D; }
+    [data-theme="light"] html,
+    [data-theme="light"] body { background: #F2F2F7; }
+  </style>
+  <!-- Apply saved theme instantly before paint to avoid flash -->
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: MAIN MENU - SPACIOUS MODERN DESIGN
+═══════════════════════════════════════════════════════════ -->
+<div class="screen active" id="screen-main">
+
+  <!-- Resume interrupted bulk banner -->
+  <div class="resume-banner" id="resume-banner">
+    <div class="resume-icon">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    </div>
+    <div class="resume-text">
+      <p class="resume-title">Unfinished extraction</p>
+      <p class="resume-sub"></p>
+    </div>
+    <button class="btn-resume-continue" id="btn-resume-continue">Continue</button>
+    <button class="btn-icon resume-dismiss" id="btn-resume-dismiss" aria-label="Dismiss">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <!-- Hero Title -->
+  <div class="hero-section">
+    <div class="hero-title-row">
+      <h1 class="hero-gradient-title">Lead Excavator</h1>
+      <span class="header-badge" id="header-badge" style="display:none">Unlimited</span>
+    </div>
+  </div>
+
+  <!-- Main action cards -->
+  <div class="hero-actions">
+    <button class="hero-action-btn action-scan" id="btn-manual">
+      <div class="hero-action-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          <circle cx="11" cy="11" r="3"/>
+        </svg>
+      </div>
+      <div class="hero-action-text">
+        <span class="hero-action-title">Scan Page</span>
+        <span class="hero-action-desc">Crawl full site — emails, phones &amp; socials</span>
+      </div>
+      <svg class="hero-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="hero-action-btn action-csv" id="btn-csv" data-nav="screen-csv">
+      <div class="hero-action-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <div class="hero-action-text">
+        <span class="hero-action-title">Upload CSV</span>
+        <span class="hero-action-desc">Scan multiple websites at once</span>
+      </div>
+      <svg class="hero-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="hero-action-btn action-maps" id="btn-maps">
+      <div class="hero-action-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+          <circle cx="12" cy="10" r="3"/>
+        </svg>
+      </div>
+      <div class="hero-action-text">
+        <span class="hero-action-title">Google Maps</span>
+        <span class="hero-action-desc">Scrape all results + emails from Maps search</span>
+      </div>
+      <svg class="hero-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="hero-action-btn action-outreach" id="btn-outreach">
+      <div class="hero-action-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+      </div>
+      <div class="hero-action-text">
+        <span class="hero-action-title">Outreach Builder</span>
+        <span class="hero-action-desc">Generate cold outreach from scan results</span>
+      </div>
+      <svg class="hero-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="hero-action-btn action-graphify" id="btn-graphify">
+      <div class="hero-action-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="19" r="2"/>
+          <line x1="7" y1="5" x2="17" y2="5"/><line x1="5" y1="7" x2="11" y2="17"/><line x1="19" y1="7" x2="13" y2="17"/>
+        </svg>
+      </div>
+      <div class="hero-action-text">
+        <span class="hero-action-title">Lead Graph</span>
+        <span class="hero-action-desc">Vizualizează lead-urile ca knowledge graph</span>
+      </div>
+      <svg class="hero-action-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+  </div>
+
+  <!-- ─── Quick Stats Strip ─── -->
+  <div class="qs-strip" id="qs-strip" style="display:none">
+    <div class="qs-stat">
+      <span class="qs-value" id="qs-today">0</span>
+      <span class="qs-label">Scans Today</span>
+    </div>
+    <div class="qs-divider"></div>
+    <div class="qs-stat">
+      <span class="qs-value" id="qs-emails">0</span>
+      <span class="qs-label">Emails Found</span>
+    </div>
+    <div class="qs-divider"></div>
+    <div class="qs-stat">
+      <span class="qs-value" id="qs-phones">0</span>
+      <span class="qs-label">Numbers Found</span>
+    </div>
+  </div>
+
+  <!-- ─── Recent Activity ─── -->
+  <div class="recent-activity" id="recent-activity" style="display:none">
+    <div class="recent-activity-header">
+      <span class="recent-activity-title">Recent Scans</span>
+      <span class="recent-activity-count" id="recent-total-leads"></span>
+    </div>
+    <div class="recent-list" id="recent-list"></div>
+  </div>
+
+</div><!-- /screen-main -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: SCAN + RESULTS (merged)
+     Replaces old screen-manual + screen-results
+═══════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-scan">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn-icon" id="btn-scan-back" aria-label="Back to main menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="topbar-title" id="scan-topbar-title">Manual Scan</span>
+    </div>
+    <button class="btn-icon" id="btn-scan-refresh" aria-label="Rescan page">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Progress area — fills full content space, centered -->
+  <div class="prog-area" id="prog-area">
+
+    <!-- Running state: big % + status + bar -->
+    <div id="prog-running">
+      <div class="prog-big-pct" id="prog-pct-num">0%</div>
+      <div class="prog-status" id="prog-status">Scanning…</div>
+      <div class="prog-track">
+        <div class="prog-bar" id="prog-bar"></div>
+      </div>
+    </div>
+
+    <!-- Done state: large checkmark + title + sub -->
+    <div id="prog-done" style="display:none">
+      <svg class="ck-svg" width="80" height="80" viewBox="0 0 80 80">
+        <circle cx="40" cy="40" r="32" fill="none" stroke="var(--surface2)" stroke-width="3"/>
+        <circle class="ck-ring" id="ck-ring"
+          cx="40" cy="40" r="32" fill="none"
+          stroke="#6366f1" stroke-width="3"
+          stroke-dasharray="201" stroke-dashoffset="201"
+          stroke-linecap="round"/>
+        <polyline class="ck-mark" id="ck-mark"
+          points="25,41 35,52 56,29" fill="none"
+          stroke="#6366f1" stroke-width="3.5"
+          stroke-linecap="round" stroke-linejoin="round"
+          stroke-dasharray="50" stroke-dashoffset="50"/>
+      </svg>
+      <div class="done-title">Scan complete</div>
+      <div class="done-text" id="done-text"></div>
+    </div>
+
+  </div>
+
+  <!-- Session stats bar — shown after first scan completes -->
+  <div class="session-stats-bar" id="session-stats-bar" style="display:none">
+    <span class="ss-item"><span class="ss-num" id="ss-sites-num">0</span> sites</span>
+    <span class="ss-sep">·</span>
+    <span class="ss-item"><span class="ss-num" id="ss-emails-num">0</span> emails</span>
+    <span class="ss-sep">·</span>
+    <span class="ss-item"><span class="ss-num" id="ss-phones-num">0</span> phones</span>
+    <span class="ss-sep">·</span>
+    <span class="ss-item">avg <span class="ss-num" id="ss-score-num">—</span></span>
+  </div>
+
+  <!-- Cards list — hidden until after done animation -->
+  <div class="cards-wrap" id="cards-wrap" style="display:none"></div>
+
+  <!-- Verify progress (hidden until running) -->
+  <div class="verify-row" id="verify-progress-row">
+    <div class="spinner-sm"></div>
+    <span id="verify-progress-text">Verifying… 0 / 0</span>
+  </div>
+
+  <!-- No plan / limit notice -->
+  <div class="verify-nokey-row" id="verify-nokey-row">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span id="verify-nokey-msg">Email verification is available on the <button class="btn-inline-link" id="btn-go-upgrade">Unlimited plan</button></span>
+  </div>
+
+  <!-- Bottom action bar -->
+  <div class="scan-bottom">
+    <!-- Select / Delete row -->
+    <div class="sel-row">
+      <button class="sel-all-btn" id="btn-select-all">Select all</button>
+      <span class="sel-count-label" id="sel-count-label"></span>
+      <button class="btn-delete-sel" id="btn-delete-selected" aria-label="Delete selected">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        Delete
+      </button>
+    </div>
+    <!-- Action buttons -->
+    <div class="bot-actions">
+      <button class="btn-new-scan" id="btn-new-scan">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New Scan
+      </button>
+      <button class="btn-primary-action" id="btn-download">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </button>
+      <button class="btn-outline-action" id="btn-verify">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        Verify
+      </button>
+    </div>
+  </div>
+
+</div><!-- /screen-scan -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: UPLOAD CSV
+═══════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-csv">
+
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn-icon" data-back aria-label="Go back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="topbar-title">Upload CSV</span>
+    </div>
+    <span class="csv-plan-chip" id="csv-plan-chip"></span>
+  </div>
+
+  <!-- CSV Quota Bar — Free Plan only -->
+  <div class="csv-quota-bar" id="csv-quota-bar" style="display:none">
+    <div class="csv-quota-info">
+      <span class="csv-quota-label">Bulk URLs this month</span>
+      <span class="csv-quota-count"><span id="csv-quota-used">0</span>&thinsp;/&thinsp;<span id="csv-quota-total">50</span> used</span>
+    </div>
+    <div class="csv-quota-track">
+      <div class="csv-quota-fill" id="csv-quota-fill"></div>
+    </div>
+  </div>
+
+  <!-- Unlimited badge — Unlimited Plan only -->
+  <div class="csv-unlimited-badge" id="csv-unlimited-badge" style="display:none">
+    <div class="csv-unlimited-icon">&#8734;</div>
+    <div class="csv-unlimited-text">
+      <span class="csv-unlimited-title">Unlimited uploads &amp; rows</span>
+      <span class="csv-unlimited-sub">No monthly caps on your plan</span>
+    </div>
+  </div>
+
+  <div class="dropzone" id="dropzone">
+    <input type="file" id="csv-file-input" accept=".csv" hidden>
+    <div class="dropzone-icon">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+    </div>
+    <p class="dropzone-title">Drop your CSV here</p>
+    <p class="dropzone-desc">or <span class="dropzone-link">click to browse</span></p>
+    <p class="dropzone-hint" id="dropzone-hint">One URL per row · Max 10 rows</p>
+  </div>
+
+  <!-- Upgrade nudge — Free Plan only -->
+  <div class="csv-upgrade-row" id="csv-upgrade-row" style="display:none">
+    <span class="csv-upgrade-txt">Upgrade for unlimited uploads &amp; rows</span>
+    <button class="csv-upgrade-btn" id="btn-csv-upgrade">Upgrade &rarr;</button>
+  </div>
+
+  <div class="csv-file-bar" id="csv-file-bar">
+    <div class="csv-file-left">
+      <div class="csv-file-icon">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+        </svg>
+      </div>
+      <div>
+        <p class="csv-filename"></p>
+        <p class="csv-rowcount"></p>
+      </div>
+    </div>
+    <button class="btn-icon" id="btn-csv-clear" aria-label="Remove file">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <div class="bulk-progress-wrap" id="bulk-progress-wrap" style="display:none">
+    <div class="bulk-progress-row">
+      <span class="bulk-counter"></span>
+      <span class="bulk-eta"></span>
+    </div>
+    <div class="bulk-bar-track">
+      <div class="bulk-bar-fill" style="width: 0%"></div>
+    </div>
+  </div>
+
+  <div class="url-list" id="url-list"></div>
+
+  <div class="partial-export-wrap" id="partial-export-wrap" style="display:none">
+    <button class="btn-partial-export" id="btn-partial-export">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Export progress so far
+    </button>
+  </div>
+
+  <!-- CSV Results as expandable cards (shown after extraction completes) -->
+  <div class="cards-wrap" id="csv-cards-wrap" style="display:none"></div>
+
+  <!-- CSV Bottom action bar -->
+  <div class="scan-bottom" id="csv-scan-bottom" style="display:none">
+    <div class="sel-row">
+      <button class="sel-all-btn" id="btn-csv-select-all">Select all</button>
+      <span class="sel-count-label" id="csv-sel-count-label"></span>
+      <button class="btn-delete-sel" id="btn-csv-delete-selected" aria-label="Delete selected">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        Delete
+      </button>
+    </div>
+    <div class="bot-actions">
+      <button class="btn-primary-action" id="btn-csv-download">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </button>
+    </div>
+  </div>
+
+</div><!-- /screen-csv -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: HISTORY
+═══════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-history">
+
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn-icon" data-back aria-label="Go back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="topbar-title">History</span>
+    </div>
+  </div>
+
+  <!-- History Search Bar -->
+  <div class="hist-search-wrap" id="hist-search-wrap">
+    <span class="hist-search-icon">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    </span>
+    <input
+      type="text"
+      id="hist-search"
+      class="hist-search-input"
+      placeholder="Search name, email, phone, date…"
+      autocomplete="off"
+      spellcheck="false"
+    >
+    <button class="hist-search-clear" id="hist-search-clear" aria-label="Clear" style="display:none">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <div class="hist-list" id="hist-list"></div>
+
+  <div class="hist-empty" id="hist-empty">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <p class="hist-empty-title">No history yet</p>
+    <p class="hist-empty-sub">Sites you scan will appear here</p>
+  </div>
+
+  <!-- History bottom bar -->
+  <div class="scan-bottom" id="hist-bottom">
+    <!-- Normal sel row -->
+    <div class="sel-row" id="hist-sel-row">
+      <button class="sel-all-btn" id="btn-hist-select-all">Select all</button>
+      <span class="sel-count-label" id="hist-sel-count-label"></span>
+      <button class="btn-delete-sel" id="btn-hist-delete" aria-label="Delete selected">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        Delete
+      </button>
+    </div>
+    <!-- Inline confirm row (shown instead of sel-row when delete is tapped) -->
+    <div class="hist-confirm-row" id="hist-confirm-row" style="display:none">
+      <span class="hist-confirm-text" id="hist-confirm-text">Delete 0 sites?</span>
+      <div style="flex:1"></div>
+      <button class="sel-all-btn" id="btn-hist-confirm-cancel">Cancel</button>
+      <button class="btn-delete-sel vis" id="btn-hist-confirm-yes">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        Yes, delete
+      </button>
+    </div>
+    <!-- Action buttons -->
+    <div class="bot-actions">
+      <button class="btn-primary-action" id="btn-hist-download" disabled>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </button>
+    </div>
+  </div>
+
+</div><!-- /screen-history -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: GOOGLE MAPS SCRAPER
+═══════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-gmaps">
+
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn-icon" id="btn-gmaps-back" aria-label="Go back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="topbar-title">Google Maps</span>
+    </div>
+    <button class="btn-icon" id="btn-gmaps-abort" aria-label="Stop extraction" style="display:none" title="Stop">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+    </button>
+  </div>
+
+  <!-- Search input (shown when not already on Google Maps) -->
+  <div id="gmaps-search-wrap" style="display:none">
+    <p class="gmaps-search-hint">Search businesses or paste a Google Maps URL</p>
+    <div class="gmaps-search-row">
+      <input type="text" id="gmaps-search-input" class="gmaps-search-input" placeholder='e.g. "dentists in Bucharest"' />
+      <button class="btn-primary-action gmaps-search-btn" id="btn-gmaps-open-extract">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        Extract
+      </button>
+    </div>
+  </div>
+
+  <!-- Progress area -->
+  <div class="bulk-progress-wrap" id="gmaps-progress-wrap" style="display:none">
+    <div class="bulk-progress-row">
+      <span class="bulk-counter" id="gmaps-counter">0 / 0 extracted</span>
+      <span class="bulk-eta" id="gmaps-phase">Initialising…</span>
+    </div>
+    <div class="bulk-bar-track">
+      <div class="bulk-bar-fill" id="gmaps-bar-fill" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Real-time business list (while extracting) -->
+  <div class="url-list" id="gmaps-url-list"></div>
+
+  <!-- Results cards (after extraction) -->
+  <div class="cards-wrap" id="gmaps-cards-wrap" style="display:none"></div>
+
+  <!-- Empty / error state -->
+  <div class="hist-empty" id="gmaps-empty" style="display:none">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+    <p class="hist-empty-title" id="gmaps-empty-title">Not on Google Maps</p>
+    <p class="hist-empty-sub" id="gmaps-empty-sub">Open Google Maps, search for businesses, then come back and click this button.</p>
+  </div>
+
+  <!-- Email extraction sub-progress -->
+  <div class="verify-row" id="gmaps-email-row" style="display:none">
+    <div class="spinner-sm"></div>
+    <span id="gmaps-email-text">Extracting emails from websites…</span>
+  </div>
+
+  <!-- Crawl progress bar (shown during website crawl phase) -->
+  <div id="gmaps-crawl-wrap" style="display:none; padding:0 16px 10px; flex-shrink:0;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+      <span id="gmaps-crawl-label" style="font-size:11px; color:var(--text-muted);">Crawling websites…</span>
+      <span id="gmaps-crawl-pct" style="font-size:11px; color:var(--text-muted); font-variant-numeric:tabular-nums;">0%</span>
+    </div>
+    <div style="height:3px; background:var(--surface2); border-radius:2px; overflow:hidden;">
+      <div id="gmaps-crawl-fill" style="height:100%; width:0%; background:linear-gradient(90deg,var(--accent),#818cf8); border-radius:2px; transition:width 0.3s ease;"></div>
+    </div>
+  </div>
+
+  <!-- Bottom bar -->
+  <div class="scan-bottom" id="gmaps-scan-bottom" style="display:none">
+    <div class="sel-row">
+      <button class="sel-all-btn" id="btn-gmaps-select-all">Select all</button>
+      <span class="sel-count-label" id="gmaps-sel-count-label"></span>
+      <button class="btn-delete-sel" id="btn-gmaps-delete-selected" aria-label="Delete selected">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        Delete
+      </button>
+    </div>
+    <div class="bot-actions">
+      <button class="btn-primary-action" id="btn-gmaps-download">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </button>
+    </div>
+  </div>
+
+</div><!-- /screen-gmaps -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: STATS
+═══════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-stats">
+
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn-icon" data-back aria-label="Go back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="topbar-title">Stats</span>
+    </div>
+    <!-- Period selector -->
+    <div class="stats-period-tabs" id="stats-period-tabs">
+      <button class="stats-period-tab active" data-period="7">7d</button>
+      <button class="stats-period-tab" data-period="30">30d</button>
+      <button class="stats-period-tab" data-period="all">All</button>
+    </div>
+  </div>
+
+  <!-- ── Loading state ──────────────────────────────────── -->
+  <div class="stats-loading" id="stats-loading">
+    <div class="stats-loading-inner">
+      <div class="spinner-sm"></div>
+      <span class="stats-loading-text">Loading stats…</span>
+    </div>
+  </div>
+
+  <!-- ── Error state ────────────────────────────────────── -->
+  <div class="stats-error" id="stats-error" style="display:none">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <p class="stats-error-title">Could not load stats</p>
+    <p class="stats-error-sub" id="stats-error-msg">Something went wrong. Please try again.</p>
+    <button class="stats-retry-btn" id="btn-stats-retry">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+      Retry
+    </button>
+  </div>
+
+  <!-- ── Main content (shown when data is ready) ────────── -->
+  <div class="stats-content" id="stats-content" style="display:none">
+
+    <!-- ── KPI row ── -->
+    <div class="stats-kpi-row">
+      <div class="stats-kpi-card">
+        <span class="stats-kpi-icon stats-kpi-icon--purple">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </span>
+        <span class="stats-kpi-num" id="stat-total-scans">—</span>
+        <span class="stats-kpi-label">Scans</span>
+        <span class="stats-kpi-delta hidden" id="stat-total-scans-delta"></span>
+      </div>
+      <div class="stats-kpi-card">
+        <span class="stats-kpi-icon stats-kpi-icon--blue">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        </span>
+        <span class="stats-kpi-num" id="stat-emails">—</span>
+        <span class="stats-kpi-label">Emails</span>
+        <span class="stats-kpi-delta hidden" id="stat-emails-delta"></span>
+      </div>
+      <div class="stats-kpi-card">
+        <span class="stats-kpi-icon stats-kpi-icon--green">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.45 2 2 0 0 1 3.58 1.27h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6 6l1.06-1.06a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </span>
+        <span class="stats-kpi-num" id="stat-phones">—</span>
+        <span class="stats-kpi-label">Phones</span>
+        <span class="stats-kpi-delta hidden" id="stat-phones-delta"></span>
+      </div>
+      <div class="stats-kpi-card">
+        <span class="stats-kpi-icon stats-kpi-icon--orange">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        </span>
+        <span class="stats-kpi-num" id="stat-maps">—</span>
+        <span class="stats-kpi-label">Maps leads</span>
+        <span class="stats-kpi-delta hidden" id="stat-maps-delta"></span>
+      </div>
+    </div>
+
+    <!-- ── Activity chart placeholder ── -->
+    <div class="stats-section">
+      <div class="stats-section-header">
+        <span class="stats-section-title">Activity</span>
+        <span class="stats-section-meta" id="stats-activity-meta"></span>
+      </div>
+      <div class="stats-chart-wrap" id="stats-chart-wrap">
+        <!-- Loading skeleton bars -->
+        <div class="stats-chart-skeleton" id="stats-chart-skeleton">
+          <div class="stats-chart-bar-wrap" style="--h:60%"><div class="stats-chart-bar-ghost"></div></div>
+          <div class="stats-chart-bar-wrap" style="--h:90%"><div class="stats-chart-bar-ghost"></div></div>
+          <div class="stats-chart-bar-wrap" style="--h:40%"><div class="stats-chart-bar-ghost"></div></div>
+          <div class="stats-chart-bar-wrap" style="--h:75%"><div class="stats-chart-bar-ghost"></div></div>
+          <div class="stats-chart-bar-wrap" style="--h:55%"><div class="stats-chart-bar-ghost"></div></div>
+          <div class="stats-chart-bar-wrap" style="--h:100%"><div class="stats-chart-bar-ghost"></div></div>
+          <div class="stats-chart-bar-wrap" style="--h:30%"><div class="stats-chart-bar-ghost"></div></div>
+        </div>
+        <!-- Real bars (populated by JS) -->
+        <div class="stats-chart-bars" id="stats-chart-bars" style="display:none"></div>
+        <!-- Empty chart state -->
+        <div class="stats-chart-empty" id="stats-chart-empty" style="display:none">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>No activity this period</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Breakdown section ── -->
+    <div class="stats-section">
+      <div class="stats-section-header">
+        <span class="stats-section-title">Breakdown</span>
+      </div>
+      <div class="stats-breakdown-list" id="stats-breakdown-list">
+        <!-- Skeleton rows -->
+        <div class="stats-breakdown-row stats-breakdown-skel">
+          <div class="stats-skel-pill"></div>
+          <div class="stats-skel-bar"></div>
+          <div class="stats-skel-num"></div>
+        </div>
+        <div class="stats-breakdown-row stats-breakdown-skel">
+          <div class="stats-skel-pill" style="width:48px"></div>
+          <div class="stats-skel-bar" style="width:55%"></div>
+          <div class="stats-skel-num"></div>
+        </div>
+        <div class="stats-breakdown-row stats-breakdown-skel">
+          <div class="stats-skel-pill" style="width:56px"></div>
+          <div class="stats-skel-bar" style="width:35%"></div>
+          <div class="stats-skel-num"></div>
+        </div>
+      </div>
+      <!-- empty breakdown state (shown when no source data) -->
+      <div class="stats-breakdown-empty" id="stats-breakdown-empty" style="display:none">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>No data for this period</span>
+      </div>
+    </div>
+
+    <!-- ── Top sites section ── -->
+    <div class="stats-section stats-section--last">
+      <div class="stats-section-header">
+        <span class="stats-section-title">Top Sites</span>
+        <span class="stats-section-meta" id="stats-topsites-meta"></span>
+      </div>
+      <div class="stats-topsites-list" id="stats-topsites-list">
+        <!-- Skeleton rows -->
+        <div class="stats-topsite-row stats-topsite-skel">
+          <div class="stats-skel-favicon"></div>
+          <div class="stats-skel-domain"></div>
+          <div class="stats-skel-num stats-skel-num--sm"></div>
+        </div>
+        <div class="stats-topsite-row stats-topsite-skel">
+          <div class="stats-skel-favicon"></div>
+          <div class="stats-skel-domain" style="width:55%"></div>
+          <div class="stats-skel-num stats-skel-num--sm"></div>
+        </div>
+        <div class="stats-topsite-row stats-topsite-skel">
+          <div class="stats-skel-favicon"></div>
+          <div class="stats-skel-domain" style="width:40%"></div>
+          <div class="stats-skel-num stats-skel-num--sm"></div>
+        </div>
+      </div>
+      <!-- empty top-sites state -->
+      <div class="stats-topsites-empty" id="stats-topsites-empty" style="display:none">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>No sites scanned yet</span>
+      </div>
+    </div>
+
+  </div><!-- /stats-content -->
+
+  <!-- ── Zero-data empty state (no scans at all) ──────── -->
+  <div class="stats-empty" id="stats-empty" style="display:none">
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <p class="stats-empty-title">No data yet</p>
+    <p class="stats-empty-sub">Start scanning websites to see your stats here.</p>
+    <button class="stats-empty-cta" data-back>Start scanning →</button>
+  </div>
+
+</div><!-- /screen-stats -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     SCREEN: OUTREACH BUILDER
+═══════════════════════════════════════════════════════════ -->
+<div class="screen" id="screen-outreach">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="btn-icon" data-back aria-label="Back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="topbar-title">Outreach Builder</span>
+    </div>
+    <button class="btn-icon" id="btn-outreach-regenerate" aria-label="Regenerate message" title="Regenerate">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Scrollable body -->
+  <div class="outreach-scroll-body">
+
+  <!-- Controls -->
+  <div class="outreach-controls">
+
+    <!-- Row 1: Persona -->
+    <div class="outreach-ctrl-card">
+      <div class="outreach-ctrl-header-row">
+        <label class="outreach-ctrl-label">Persona</label>
+        <button class="outreach-suggest-btn" id="btn-suggest-persona" title="Auto-select persona based on detected niche">✦ Suggest</button>
+      </div>
+      <div class="persona-grid" id="persona-grid">
+        <button class="persona-chip" data-persona="blunt"          data-formality="4" data-energy="7" title="Formality 4/10 · Energy 7/10">Blunt</button>
+        <button class="persona-chip active" data-persona="founder" data-formality="2" data-energy="5" title="Formality 2/10 · Energy 5/10">Founder</button>
+        <button class="persona-chip" data-persona="consultant-lite" data-formality="7" data-energy="5" title="Formality 7/10 · Energy 5/10">Consultant</button>
+        <button class="persona-chip" data-persona="conversational" data-formality="2" data-energy="4" title="Formality 2/10 · Energy 4/10">Conversational</button>
+        <button class="persona-chip" data-persona="minimal"        data-formality="3" data-energy="6" title="Formality 3/10 · Energy 6/10">Minimal</button>
+        <button class="persona-chip" data-persona="operator"       data-formality="5" data-energy="6" title="Formality 5/10 · Energy 6/10">Operator</button>
+        <button class="persona-chip" data-persona="sdr"            data-formality="4" data-energy="8" title="Formality 4/10 · Energy 8/10">SDR</button>
+        <button class="persona-chip" data-persona="freelancer"     data-formality="2" data-energy="5" title="Formality 2/10 · Energy 5/10">Freelancer</button>
+        <button class="persona-chip" data-persona="curious"        data-formality="3" data-energy="4" title="Formality 3/10 · Energy 4/10">Curious</button>
+        <button class="persona-chip" data-persona="low-pressure"   data-formality="2" data-energy="2" title="Formality 2/10 · Energy 2/10">Low-pressure</button>
+      </div>
+      <div class="persona-desc" id="persona-desc">Busy founder noticing something. Natural, human, low-pressure.</div>
+    </div>
+
+    <!-- Row 2: Length + Names -->
+    <div class="outreach-row2">
+      <div class="outreach-ctrl-card outreach-length-card">
+        <label class="outreach-ctrl-label">Length</label>
+        <div class="outreach-chip-group" id="outreach-length-chips">
+          <button class="outreach-chip" data-length="short">Short</button>
+          <button class="outreach-chip active" data-length="medium">Medium</button>
+          <button class="outreach-chip" data-length="long">Long</button>
+        </div>
+      </div>
+      <!-- Row 3: Optional fields -->
+      <div class="outreach-fields">
+        <input class="outreach-input" id="outreach-recipient" type="text" placeholder="Recipient name" maxlength="60" autocomplete="off" spellcheck="false">
+        <input class="outreach-input" id="outreach-sender" type="text" placeholder="Your name" maxlength="60" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Issue / Opportunity Selectors -->
+  <div class="outreach-issues" id="outreach-issues">
+    <!-- Rendered dynamically by _initIssueSelectors() in popup.js -->
+  </div>
+
+  <!-- Message output -->
+  <div class="outreach-output-wrap">
+
+    <!-- #1 Subject line (visible after first generation) -->
+    <div class="outreach-subject-wrap" id="outreach-subject-wrap" style="display:none">
+      <span class="outreach-subject-label">Subject</span>
+      <input class="outreach-subject-input" id="outreach-subject" type="text" spellcheck="false" placeholder="Subject line…">
+      <button class="outreach-subject-copy-btn" id="btn-copy-subject" title="Copy subject">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+    </div>
+
+    <!-- #2 Body — editable (readonly removed) -->
+    <textarea class="outreach-output" id="outreach-output" spellcheck="false" placeholder="Click Generate to create your outreach message…"></textarea>
+
+    <!-- Meta row: problem badge + personalization score + word count -->
+    <div class="outreach-meta-row">
+      <div class="outreach-problem-badge" id="outreach-problem-badge" style="display:none"></div>
+      <div class="outreach-persona-score" id="outreach-persona-score" style="display:none"></div>
+      <div class="outreach-word-count" id="outreach-word-count" style="display:none"></div>
+    </div>
+
+  </div>
+
+  </div><!-- /outreach-scroll-body -->
+
+  <!-- Bottom bar -->
+  <div class="outreach-bottom">
+
+    <!-- #4 Generate — hidden after first use -->
+    <button class="btn-outline-action" id="btn-outreach-generate">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      Generate
+    </button>
+
+    <!-- Regenerate — appears after first generation, distinct style -->
+    <button class="outreach-regen-btn" id="btn-outreach-regen-bottom" style="display:none">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+      Regenerate
+    </button>
+
+    <!-- #9 Undo — appears after first regeneration -->
+    <button class="btn-icon outreach-undo-btn" id="btn-outreach-undo" style="display:none" title="Undo last regeneration">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3"/></svg>
+    </button>
+
+    <!-- #10 Copy — split button with dropdown -->
+    <div class="outreach-copy-group">
+      <button class="btn-primary-action outreach-copy-main" id="btn-outreach-copy" disabled>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Copy
+      </button>
+      <button class="outreach-copy-chevron" id="btn-outreach-copy-more" disabled title="More copy options">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="outreach-copy-menu" id="outreach-copy-menu">
+        <button class="outreach-copy-menu-item" id="btn-copy-body-only">Copy body</button>
+        <button class="outreach-copy-menu-item" id="btn-copy-full-email">Copy subject + body</button>
+      </div>
+    </div>
+
+  </div>
+
+</div><!-- /screen-outreach -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     MODAL: DOWNLOAD / EXPORT (slide-up sheet)
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-download">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 class="modal-title">Export contacts</h3>
+      <button class="btn-icon modal-close" id="modal-close" aria-label="Close">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="modal-sub">Choose how you want to save your contacts</p>
+
+    <button class="modal-opt" id="btn-dl-csv">
+      <div class="modal-opt-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+      </div>
+      <div class="modal-opt-text">
+        <span class="modal-opt-title">Download CSV</span>
+        <span class="modal-opt-desc">Save a file to your computer</span>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="modal-opt" id="btn-dl-sheets">
+      <div class="modal-opt-icon sheets-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+      </div>
+      <div class="modal-opt-text">
+        <span class="modal-opt-title">Export to Google Sheets</span>
+        <span class="modal-opt-desc">Append to existing or create new</span>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <button class="modal-opt" id="btn-dl-hubspot">
+      <div class="modal-opt-icon hubspot-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6M12 9v6"/></svg>
+      </div>
+      <div class="modal-opt-text">
+        <span class="modal-opt-title">HubSpot CRM CSV</span>
+        <span class="modal-opt-desc">Columns match HubSpot import format</span>
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+
+    <p class="modal-count-note" id="modal-count-note">0 contacts ready to export</p>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     ONBOARDING OVERLAY (3-step tooltip walkthrough)
+═══════════════════════════════════════════════════════════ -->
+
+<!-- ═══════════════════════════════════════════════════════════
+     EMAIL CAPTURE — mandatory first-launch screen
+═══════════════════════════════════════════════════════════ -->
+<div class="email-capture-overlay" id="email-capture-overlay">
+  <div class="email-capture-backdrop"></div>
+  <div class="email-capture-card">
+    <div class="email-capture-logo">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    </div>
+    <h2 class="email-capture-title">Welcome to Lead Excavator</h2>
+    <p class="email-capture-sub">Enter your email to sync your plan, history and referral rewards across devices.</p>
+    <button class="email-capture-google" id="btn-email-google">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
+      Continue with Google
+    </button>
+    <div class="email-capture-divider"><span>or enter manually</span></div>
+    <input class="email-capture-input" id="email-capture-input" type="email" placeholder="your@email.com" autocomplete="email">
+    <p class="email-capture-error" id="email-capture-error"></p>
+    <button class="email-capture-submit" id="btn-email-submit">Continue →</button>
+    <p class="email-capture-privacy">We never share your email. Used only to sync your plan.</p>
+  </div>
+</div>
+
+<div class="onboarding-overlay" id="onboarding-overlay">
+  <div class="onboarding-backdrop"></div>
+  <button class="onboarding-skip" id="onboarding-skip">Skip</button>
+
+  <div class="tip-bubble" id="tip-1" style="top: 220px; left: 16px; right: 16px;">
+    <div class="tip-step">1 / 3</div>
+    <p class="tip-title">Scan any website instantly</p>
+    <p class="tip-desc">Find all emails and phone numbers on the page you are looking at right now.</p>
+    <div class="tip-footer">
+      <div class="tip-dots"><span class="tip-dot active"></span><span class="tip-dot"></span><span class="tip-dot"></span></div>
+      <button class="tip-next" data-to="2">Next →</button>
+    </div>
+    <div class="tip-arrow tip-arrow-up" style="left: 50px;"></div>
+  </div>
+
+  <div class="tip-bubble" id="tip-2" style="top: 300px; left: 16px; right: 16px; display:none">
+    <div class="tip-step">2 / 3</div>
+    <p class="tip-title">Have a list of websites?</p>
+    <p class="tip-desc">Upload a CSV file and we will extract contacts from all of them automatically.</p>
+    <div class="tip-footer">
+      <div class="tip-dots"><span class="tip-dot"></span><span class="tip-dot active"></span><span class="tip-dot"></span></div>
+      <button class="tip-next" data-to="3">Next →</button>
+    </div>
+    <div class="tip-arrow tip-arrow-up" style="left: 50px;"></div>
+  </div>
+
+  <div class="tip-bubble" id="tip-3" style="bottom: 90px; left: 16px; right: 16px; display:none">
+    <div class="tip-step">3 / 3</div>
+    <p class="tip-title">Your contacts are always saved</p>
+    <p class="tip-desc">Open History any time to find, filter, and export contacts from past scans.</p>
+    <div class="tip-footer">
+      <div class="tip-dots"><span class="tip-dot"></span><span class="tip-dot"></span><span class="tip-dot active"></span></div>
+      <button class="tip-next tip-done" data-to="done">Got it ✓</button>
+    </div>
+    <div class="tip-arrow tip-arrow-down" style="left: 50px;"></div>
+  </div>
+
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     TOAST
+═══════════════════════════════════════════════════════════ -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     PANEL: LEAD TAGS & NOTES (popup)
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="popup-lead-meta-panel">
+  <div class="modal-card lead-meta-card">
+    <div class="lm-top">
+      <div class="lm-contact-info">
+        <div class="lm-email" id="plm-email"></div>
+        <div class="lm-meta-sub" id="plm-sub"></div>
+      </div>
+      <button class="btn-icon" id="plm-close" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="lm-section">
+      <div class="lm-section-label">Tags</div>
+      <div class="lm-preset-wrap" id="plm-presets"></div>
+      <div class="lm-active-wrap" id="plm-active-tags"></div>
+      <div class="lm-custom-wrap">
+        <input type="text" id="plm-custom-input" class="lm-custom-input" placeholder="Add custom tag…" maxlength="28" autocomplete="off" spellcheck="false">
+        <button class="lm-add-btn" id="plm-add-btn">Add</button>
+      </div>
+    </div>
+    <div class="lm-section">
+      <div class="lm-section-label">Notes</div>
+      <textarea id="plm-notes" class="lm-notes-ta" placeholder="Notes about this lead…" maxlength="1000"></textarea>
+    </div>
+    <button class="lm-save-btn" id="plm-save-btn">Save</button>
+  </div>
+</div>
+
+
+<div class="toast" id="toast">
+  <svg class="toast-icon-ok" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+  <svg class="toast-icon-err" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:none"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+  <span id="toast-msg">Copied!</span>
+</div>
+
+<script src="../utils/config.js"></script>
+<script src="../utils/storage.js"></script>
+<script src="../utils/extractor.js"></script>
+<script src="../utils/verifier.js"></script>
+<script src="../utils/exporter.js"></script>
+<script src="../utils/deduplicator.js"></script>
+<script src="../utils/subscription.js"></script>
+<script src="../utils/referral.js"></script>
+
+<!-- ── Website Detectors (load before engine) ────────────────── -->
+<script src="../utils/detectors/seo/missingMetaDetector.js"></script>
+<script src="../utils/detectors/ux/mobileResponsiveDetector.js"></script>
+<script src="../utils/detectors/conversion/ctaDetector.js"></script>
+<script src="../utils/detectors/trust/httpsDetector.js"></script>
+<script src="../utils/detectors/performance/heavyPageDetector.js"></script>
+<script src="../utils/detectors/social/socialPresenceDetector.js"></script>
+<script src="../utils/detectors/technical/schemaMarkupDetector.js"></script>
+<script src="../utils/detectors/technical/techStackDetector.js"></script>
+<script src="../utils/detectors/detectorEngine.js"></script>
+
+<!-- ── Outreach Opportunity Scorer ───────────────────────────── -->
+<script src="../utils/outreach/scoring/opportunityScorer.js"></script>
+
+<!-- ── Outreach Template Engine (load before popup.js) ────────── -->
+<script src="../utils/outreach/config/outreachConfig.js"></script>
+<script src="../utils/outreach/config/issueCategories.js"></script>
+<script src="../utils/outreach/config/issueDefinitions.js"></script>
+<script src="../utils/outreach/config/issueContextTemplates.js"></script>
+<script src="../utils/outreach/config/issueMergeGroups.js"></script>
+<script src="../utils/outreach/tones/toneConfig.js"></script>
+<script src="../utils/outreach/templates/intros.js"></script>
+<script src="../utils/outreach/templates/compliments.js"></script>
+<script src="../utils/outreach/templates/observations.js"></script>
+<script src="../utils/outreach/templates/problems.js"></script>
+<script src="../utils/outreach/templates/transitions.js"></script>
+<script src="../utils/outreach/templates/ctas.js"></script>
+<script src="../utils/outreach/generators/randomizer.js"></script>
+<script src="../utils/outreach/generators/randomizerEngine.js"></script>
+<script src="../utils/outreach/generators/imperfectionEngine.js"></script>
+<script src="../utils/outreach/generators/anticlicheScorer.js"></script>
+<script src="../utils/outreach/generators/subjectLineEngine.js"></script>
+<script src="../utils/outreach/compliments/complimentSignals.js"></script>
+<script src="../utils/outreach/compliments/complimentMappings.js"></script>
+<script src="../utils/outreach/compliments/complimentCompatibility.js"></script>
+<script src="../utils/outreach/compliments/complimentBuilder.js"></script>
+<script src="../utils/outreach/generators/templateEngine.js"></script>
+<script src="../utils/outreach/builders/contextualMessageBuilder.js"></script>
+<script src="../utils/outreach/builders/outreachBuilder.js"></script>
+
+<!-- ─── Recent Scan Detail Modal ─── -->
+<div class="modal-overlay" id="recent-detail-modal">
+  <div class="modal-card recent-detail-card">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="rdm-name"></h3>
+        <a class="rdm-website-link" id="rdm-url" href="#" target="_blank" rel="noopener" style="display:none">Click here to see website!</a>
+      </div>
+      <button class="btn-icon" id="rdm-close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="rdm-body" id="rdm-body"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     STAR RATING STRIP
+═══════════════════════════════════════════════════════════ -->
+<div class="rating-strip" id="rating-strip">
+  <span class="rating-label">Please rate Lead Excavator</span>
+  <a class="rating-stars" href="#" id="rating-link" title="Rate us on the Chrome Web Store" target="_blank" rel="noopener">
+    <span class="star" data-i="1">★</span>
+    <span class="star" data-i="2">★</span>
+    <span class="star" data-i="3">★</span>
+    <span class="star" data-i="4">★</span>
+    <span class="star" data-i="5">★</span>
+  </a>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     GLOBAL BOTTOM NAV BAR
+═══════════════════════════════════════════════════════════ -->
+<nav class="bottom-nav" id="bottom-nav">
+  <button class="bottom-nav-btn active" id="nav-home">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Home</span>
+  </button>
+  <button class="bottom-nav-btn" id="btn-history">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <span>History</span>
+  </button>
+  <button class="bottom-nav-btn" id="btn-stats">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Stats</span>
+  </button>
+  <button class="bottom-nav-btn" id="btn-settings">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    <span>Account</span>
+  </button>
+</nav>
+
+<script src="popup.js"></script>
+</body>
+</html>

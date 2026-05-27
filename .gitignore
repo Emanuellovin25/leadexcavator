@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Generated / local files
+graphify-out/
+
+# Editor
+.vscode/
+.idea/
+
+# Env files (safety net)
+.env
+.env.*
+
+# Logs
+*.log
+npm-debug.log*

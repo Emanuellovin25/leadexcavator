@@ -1,0 +1,2463 @@
+/**
+ * Lead Excavator — Extraction Engine
+ * /utils/extractor.js
+ *
+ * Covers every known method of email / phone presence on a website.
+ * Normalises phones to E.164. Tags emails by type. Deduplicates.
+ * Handles bulk CSV mode with rate-limiting, user-agent rotation,
+ * 403/429 detection, resume-on-crash, and domain blacklisting.
+ */
+
+'use strict';
+
+// ─────────────────────────────────────────────────────────────
+// CONSTANTS
+// ─────────────────────────────────────────────────────────────
+
+const DEFAULT_BLACKLIST_DOMAINS = [
+  'noreply', 'donotreply', 'no-reply', 'do-not-reply',
+  'privacy', 'gdpr', 'cookie', 'cookies',
+  'abuse', 'spam', 'mailer-daemon', 'bounce', 'bounces',
+  'postmaster', 'webmaster', 'hostmaster',
+  'example.com', 'test.com', 'mailinator.com', 'tempmail.com',
+  'guerrillamail.com', 'throwam.com', 'sharklasers.com',
+  'domain.com', 'yourdomain.com', 'your-domain.com', 'mydomain.com',
+  'website.com', 'company.com', 'email.com', 'siteurl.com',
+  'doe.com', 'sample.com', 'placeholder.com', 'fake.com', 'nomail.com'
+];
+
+// Prefixes that make an email "generic"
+const GENERIC_PREFIXES = new Set([
+  'info', 'contact', 'office', 'hello', 'support', 'admin', 'mail',
+  'enquiries', 'enquiry', 'inquiry', 'general', 'team', 'webmaster',
+  'postmaster', 'hostmaster', 'no-reply', 'noreply', 'reply',
+  'help', 'helpdesk', 'service', 'customer', 'clientsupport',
+  'feedback', 'questions', 'ask', 'connect', 'getintouch'
+]);
+
+// Prefixes that make an email "role-based"
+const ROLE_PREFIXES = new Set([
+  'sales', 'hr', 'humanresources', 'ceo', 'cto', 'cfo', 'coo', 'cmo',
+  'marketing', 'pr', 'press', 'media', 'finance', 'legal', 'compliance',
+  'billing', 'accounts', 'invoice', 'invoices', 'accounting',
+  'jobs', 'careers', 'recruit', 'recruiting', 'recruitment', 'hiring',
+  'partnerships', 'partners', 'partner', 'business', 'procurement',
+  'security', 'privacy', 'dataprotection', 'gdpr',
+  'it', 'tech', 'developer', 'devops', 'api', 'technical',
+  'manager', 'director', 'vp', 'president', 'founder', 'owner',
+  'operations', 'ops', 'logistics', 'purchasing', 'orders',
+  'events', 'newsletter', 'membership', 'affiliate', 'affiliates'
+]);
+
+// Paths considered "relevant" for multi-page scraping
+const RELEVANT_PATHS = [
+  '/contact', '/contacts', '/contact-us', '/contactus', '/contact_us',
+  '/about', '/about-us', '/aboutus', '/about_us',
+  '/despre', '/echipa',
+  '/team', '/our-team', '/meet-the-team', '/the-team', '/staff',
+  '/reach-us', '/reach', '/get-in-touch', '/getintouch',
+  '/connect', '/talk-to-us', '/speak-to-us', '/say-hello',
+  // Clinics / medical / local business
+  '/location', '/locations', '/our-location', '/office', '/offices',
+  '/find-us', '/findus', '/where-we-are', '/directions', '/map',
+  '/clinic', '/our-clinic', '/practice', '/our-practice',
+  '/our-doctors', '/the-doctors', '/the-team', '/meet-our-team',
+  '/dr', '/doctors', '/providers', '/practitioners',
+  // Appointments / booking pages often list phone prominently
+  '/appointment', '/appointments', '/book-now', '/book-online',
+  '/schedule', '/reserve',
+  // General
+  '/social', '/follow-us', '/links',
+];
+
+// Footer-link keywords that hint at relevant pages
+const RELEVANT_LINK_KEYWORDS = [
+  'contact', 'about', 'team', 'reach', 'touch', 'connect',
+  'despre', 'echipa', 'staff', 'people', 'hello',
+  'location', 'office', 'find', 'directions', 'clinic',
+  'practice', 'doctor', 'book', 'appointment', 'schedule',
+];
+
+// NOTE: User-Agent rotation was previously attempted here, but the `User-Agent`
+// header is forbidden by the Fetch spec in browsers — Chrome silently drops it.
+// The array and getRandomUserAgent() have been removed to avoid dead code.
+
+// Core email regex (used everywhere)
+// Lookahead (?=[^a-zA-Z]|$) prevents matching "info@domain.comlong" — TLD must end at a
+// non-letter or end-of-string (space, digit, quote, tag, etc.).
+const EMAIL_RE = /[a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{1,255}\.[a-zA-Z]{2,18}(?=[^a-zA-Z]|$)/g;
+
+// Bulk progress storage key
+const BULK_PROGRESS_KEY = 'le_bulk_progress';
+
+// Maps ISO-3166 country codes → E.164 calling-code prefix.
+// Used to canonicalise local numbers for deduplication when page locale is detected.
+const LOCALE_CC_MAP = {
+  fr: '+33', de: '+49', gb: '+44', it: '+39', es: '+34',
+  nl: '+31', be: '+32', ch: '+41', at: '+43', pl: '+48',
+  pt: '+351', se: '+46', no: '+47', dk: '+45', fi: '+358',
+  hu: '+36', cz: '+420', sk: '+421', bg: '+359', gr: '+30',
+  hr: '+385', rs: '+381', ua: '+380', tr: '+90',
+  au: '+61', nz: '+64', in: '+91', jp: '+81',
+  br: '+55', mx: '+52', za: '+27',
+};
+
+// Valid 2-char TLDs (ISO 3166-1 ccTLDs) — rejects fabricated 2-letter TLDs like ".we"
+const VALID_CC_TLDS = new Set('ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo bq br bs bt bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st su sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw'.split(' '));
+
+// Valid gTLDs with 4+ characters — rejects fabricated long TLDs like ".vanessa"
+const VALID_LONG_TLDS = new Set('info name mobi asia jobs aero coop post club site shop blog tech link life live work news plus page host zone vote wiki chat city fail fish fund gift gold golf guru help land land love menu navy pics pink show surf taxi team tips town toys tube wine yoga beer best buzz camp care cars casa cash cool deal farm film game haus immo limo loan luxe meet moda open play prod rent rich sale rest date wang email world today media group space store cloud dance earth games glass green guide house legal money movie ninja parts party photo pizza place press rocks salon shoes solar sport style tools tours trade video watch works build cheap click coach codes deals dream drive event faith gives homes horse hotel lease loans poker promo rehab rodeo rugby tokyo vegas online studio design agency expert center global church social market health dental casino coffee degree direct doctor energy estate family garden gratis insure lawyer london luxury museum nature photos repair report review school search soccer stream supply tattoo tennis travel vision voyage webcam dating kaufen academy auction bargain capital careers catering charity cleaning clothing college community company computer condos consulting contractors cooking country coupons cruises delivery democrat dentist diamonds digital directory discount domains download education engineer engineering enterprises equipment exchange express fashion finance financial fishing fitness flights florist flowers football forsale foundation furniture gallery graphics guitars healthcare heating holdings holiday hospital hosting industries insurance international investments jewelry kitchen lawyers leather lending limited management marketing memorial monster mortgage network organic partners pharmacy photography pictures plumbing productions properties property protection realestate recipes rentals repairs republican restaurant reviews science security services singles software solutions storage supplies support surgery systems technology theater theatre tickets training university vacations ventures viajes villas watches weather website wedding'.split(' '));
+
+
+// ─────────────────────────────────────────────────────────────
+// LeadExtractor — single-page extraction
+// ─────────────────────────────────────────────────────────────
+
+class LeadExtractor {
+
+  /**
+   * @param {object} options
+   * @param {string[]} options.blacklist      - domains/prefixes to skip
+   * @param {string}   options.phoneFormat    - 'international' | 'local'
+   * @param {string}   options.sourceUrl      - URL being scanned
+   */
+  constructor(options = {}) {
+    this.blacklist    = options.blacklist   || [...DEFAULT_BLACKLIST_DOMAINS];
+    this.phoneFormat  = options.phoneFormat || 'international';
+    this.sourceUrl    = options.sourceUrl   || (typeof window !== 'undefined' ? window.location.href : '');
+
+    // Dedup maps – keyed by normalised value
+    this._emails = new Map();       // email → contact object
+    this._phones = new Map();       // phone canonical key → contact object
+    this._socialLinks = new Map();  // platform key → { platform, url }
+
+    // Business name extracted from the page
+    this._businessName = '';
+
+    // Physical address extracted from Schema.org LocalBusiness markup
+    this._address = '';
+
+    // Person context — populated by _scanSchemaOrg, _scanVcard, _scanPersonContext
+    this._personsByEmail = new Map(); // email → { name, title }
+
+    // Detected page locale (ISO-3166 country code, lowercase)
+    this._countryCode = '';
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 1. PLAIN TEXT — TreeWalker over all text nodes
+  // Skips script/style/noscript/template/code/pre and hidden elements
+  // to avoid extracting false-positive numbers from JS, CSS, trackers, etc.
+  // ───────────────────────────────────────────────────────────
+  _scanPlainText(root) {
+    // Only skip code/script/style tags — NOT hidden/aria-hidden/display:none.
+    // Collapsed accordions, mobile menus, hidden tabs all contain real contact data.
+    const EXCLUDED_TAGS = new Set(['script', 'style', 'noscript', 'template', 'code', 'pre']);
+
+    // IMPORTANT: use root.ownerDocument (not the global `document`) so this works
+    // correctly on DOMParser-created documents fetched in the background.
+    const ownerDoc = root.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!ownerDoc) return;
+
+    try {
+      const walker = ownerDoc.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let node;
+      while ((node = walker.nextNode())) {
+        let el = node.parentElement;
+        let skip = false;
+        while (el && el !== root) {
+          if (EXCLUDED_TAGS.has(el.tagName.toLowerCase())) { skip = true; break; }
+          el = el.parentElement;
+        }
+        if (skip) continue;
+        const t = node.textContent;
+        this._ingestText(t, 'text');
+      }
+    } catch (_) {
+      // Fallback: if TreeWalker fails (e.g. detached document edge case),
+      // extract text from innerHTML directly via regex — slower but reliable.
+      try {
+        const clone = root.cloneNode(true);
+        clone.querySelectorAll('script, style, noscript, template, code, pre').forEach(el => el.remove());
+        this._ingestText(clone.textContent || '', 'text-fallback');
+      } catch (_2) {}
+    }
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 2. MAILTO LINKS — <a href="mailto:…">
+  // ───────────────────────────────────────────────────────────
+  _scanMailtoLinks(doc) {
+    doc.querySelectorAll('a[href^="mailto:"], a[href^="MAILTO:"]').forEach(el => {
+      const raw = el.getAttribute('href').replace(/^mailto:/i, '').split('?')[0].trim();
+      if (raw) this._addEmail(raw, 'mailto');
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 3 + 4. OBFUSCATED TEXT (spaces / words)
+  //   "ion @ company . ro"  →  plain regex with whitespace stripped
+  //   "ion [at] company [dot] ro"  →  decode then regex
+  // ───────────────────────────────────────────────────────────
+  _decodeObfuscatedText(text) {
+    if (!text) return text;
+    return text
+      // [at] / (at) / " at " variants
+      .replace(/\[\s*at\s*\]/gi, '@')
+      .replace(/\(\s*at\s*\)/gi, '@')
+      .replace(/\s+at\s+/gi, '@')
+      // [dot] / (dot) / " dot " variants
+      .replace(/\[\s*dot\s*\]/gi, '.')
+      .replace(/\(\s*dot\s*\)/gi, '.')
+      .replace(/\s+dot\s+/gi, '.')
+      // [ @ ] or ( @ )
+      .replace(/\[\s*@\s*\]/g, '@')
+      .replace(/\(\s*@\s*\)/g, '@')
+      // Remove spaces around @ and .  e.g. "ion @ company . ro"
+      .replace(/\s*@\s*/g, '@')
+      .replace(/(\w)\s+\.\s+(\w)/g, '$1.$2');
+  }
+
+  _scanObfuscated(text, source) {
+    if (!text) return;
+    const decoded = this._decodeObfuscatedText(text);
+    if (decoded !== text) {
+      const matches = decoded.match(EMAIL_RE) || [];
+      matches.forEach(e => this._addEmail(e, source || 'obfuscated'));
+    }
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 5. HTML ATTRIBUTES — data-email, data-contact, aria-label, etc.
+  // ───────────────────────────────────────────────────────────
+  _scanAttributes(doc) {
+    // Microdata structured phone — highest confidence signal
+    doc.querySelectorAll('[itemprop="telephone"]').forEach(el => {
+      const val = (el.getAttribute('content') || el.textContent || '').trim();
+      if (val) this._addPhone(val);
+    });
+
+    // data-phone / data-tel / data-telephone / data-phone-number HTML attributes
+    doc.querySelectorAll('[data-phone], [data-tel], [data-telephone], [data-phone-number], [data-phonenumber]').forEach(el => {
+      const val = (
+        el.getAttribute('data-phone') ||
+        el.getAttribute('data-tel') ||
+        el.getAttribute('data-telephone') ||
+        el.getAttribute('data-phone-number') ||
+        el.getAttribute('data-phonenumber') || ''
+      ).trim();
+      if (val) this._addPhone(val);
+    });
+
+    // itemprop="telephone" on any element type (already covers content + text)
+    // Also scan itemprop="faxNumber" for completeness
+    doc.querySelectorAll('[itemprop="faxNumber"]').forEach(el => {
+      const val = (el.getAttribute('content') || el.textContent || '').trim();
+      if (val) this._addPhone(val);
+    });
+    // Attributes processed as plain text (email + phone extraction)
+    const TEXT_ATTR_LIST = [
+      'data-email', 'data-mail', 'data-contact', 'data-address',
+      'data-mailto',
+      'aria-label', 'title', 'alt', 'placeholder', 'value',
+      'data-content', 'data-value', 'data-info'
+    ];
+    // Cloudflare-encoded attributes — handled by _scanCloudflare, NOT via
+    // _ingestText (the raw hex value must never be scanned as text because
+    // it produces massive amounts of garbage phone numbers and fake emails).
+    const CF_ATTR_LIST = ['data-cfemail', 'data-encoded-email'];
+
+    doc.querySelectorAll('*').forEach(el => {
+      // Plain-text attributes
+      TEXT_ATTR_LIST.forEach(attr => {
+        const val = el.getAttribute(attr);
+        if (val) {
+          this._ingestText(val, 'html-attribute');
+          this._scanObfuscated(val, 'html-attribute');
+        }
+      });
+
+      // Cloudflare encoded attributes — decode only, no text scan
+      CF_ATTR_LIST.forEach(attr => {
+        const val = el.getAttribute(attr);
+        if (val) {
+          const decoded = this._decodeCfEmail(val);
+          if (decoded) this._addEmail(decoded, 'cloudflare');
+        }
+      });
+
+      // tel: links — always run through _normalizePhone to reject truncated numbers like +400754
+      const href = el.getAttribute('href');
+      if (href && /^tel:/i.test(href)) {
+        const raw = href.replace(/^tel:/i, '').replace(/\s/g, '');
+        const norm = this._normalizePhone(raw);
+        if (norm) this._addPhone(norm);
+      }
+
+      // WhatsApp click-to-chat links — extract the actual phone number
+      if (href && /wa\.me|api\.whatsapp\.com\/send|whatsapp\.com\/send/i.test(href)) {
+        const waM = href.match(/wa\.me\/(\+?[\d]{6,15})/) ||
+                    href.match(/[?&]phone=(\+?[\d]{6,15})/);
+        if (waM) { const wn = this._normalizePhone(waM[1]); if (wn) this._addPhone(wn); }
+      }
+
+      // Scan ALL data-* attributes generically
+      for (const attr of el.attributes) {
+        if (attr.name.startsWith('data-') && !TEXT_ATTR_LIST.includes(attr.name) && !CF_ATTR_LIST.includes(attr.name)) {
+          const v = attr.value;
+          if (!v) continue;
+          if (v.includes('@')) this._ingestText(v, 'data-attribute');
+          // Also scan phone-hinting data attributes
+          const n = attr.name.toLowerCase();
+          if (n.includes('phone') || n.includes('tel') || n.includes('mobile') || n.includes('call') || n.includes('whatsapp')) {
+            this._addPhone(v);
+          }
+        }
+      }
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 6. HTML COMMENTS
+  // ───────────────────────────────────────────────────────────
+  _scanComments(doc) {
+    const root = doc.documentElement || doc;
+    // Use the parsed doc's own createNodeIterator to avoid cross-document issues
+    const createIter = (typeof doc.createNodeIterator === 'function')
+      ? doc.createNodeIterator.bind(doc)
+      : document.createNodeIterator.bind(document);
+    const iter = createIter(root, NodeFilter.SHOW_COMMENT, null);
+    let node;
+    while ((node = iter.nextNode())) {
+      this._ingestText(node.textContent, 'html-comment');
+    }
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 7. JAVASCRIPT RENDERED CONTENT
+  //    All scanners run on the live document object (after DOMContentLoaded
+  //    + document_idle), so JS-rendered content is already in the DOM.
+  //    Additionally we scan inline <script> tag text for emails embedded
+  //    as string literals.
+  // ───────────────────────────────────────────────────────────
+  _scanInlineScripts(doc) {
+    doc.querySelectorAll('script:not([src])').forEach(s => {
+      const src = s.textContent;
+      if (!src) return;
+
+      // ── Emails ──────────────────────────────────────────
+      const m = src.match(EMAIL_RE) || [];
+      m.forEach(e => this._addEmail(e, 'javascript'));
+      this._scanObfuscated(src, 'javascript');
+
+      // ── base64 atob() decoded strings (email obfuscation) ─
+      const atobRe = /atob\s*\(\s*['"]([A-Za-z0-9+/]{8,}={0,2})['"]\s*\)/g;
+      let am;
+      while ((am = atobRe.exec(src)) !== null) {
+        try {
+          const decoded = atob(am[1]);
+          if (decoded.includes('@')) this._ingestText(decoded, 'javascript-base64');
+        } catch (_) {}
+      }
+
+      // ── E.164 phone numbers in JSON string literals ──────
+      // Very strict — only full international format to avoid false positives
+      const e164Re = /"(\+1[2-9]\d{9})"|"(\+[2-9]\d{8,14})"|'(\+1[2-9]\d{9})'|'(\+[2-9]\d{8,14})'/g;
+      let pm;
+      while ((pm = e164Re.exec(src)) !== null) {
+        const ph = (pm[1] || pm[2] || pm[3] || pm[4]);
+        if (ph) this._addPhone(ph);
+      }
+
+      // ── wa.me phone numbers embedded in JS ───────────────
+      const waRe = /wa\.me\/(\+?[\d]{6,15})/g;
+      let wm;
+      while ((wm = waRe.exec(src)) !== null) this._addPhone(wm[1]);
+
+      // ── ROT13 email decoding ─────────────────────────────
+      // Some obfuscators rotate chars by 13 and decode at runtime
+      const rot13Re = /rot13\s*\(\s*['"]([a-zA-Z0-9._%+\-@]+)['"]\s*\)/g;
+      let rm;
+      while ((rm = rot13Re.exec(src)) !== null) {
+        const decoded = rm[1].replace(/[a-zA-Z]/g, c =>
+          String.fromCharCode(c.charCodeAt(0) + (c.toLowerCase() < 'n' ? 13 : -13)));
+        if (decoded.includes('@')) this._ingestText(decoded, 'javascript-rot13');
+      }
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 8. CLOUDFLARE EMAIL PROTECTION
+  //    Hex-encoded XOR: first byte = key, rest = key ^ charCode
+  // ───────────────────────────────────────────────────────────
+  _decodeCfEmail(encoded) {
+    if (!encoded || !/^[a-fA-F0-9]+$/.test(encoded.trim()) || encoded.length < 4) return null;
+    try {
+      const hex = encoded.trim();
+      const key = parseInt(hex.substring(0, 2), 16);
+      let email = '';
+      for (let i = 2; i < hex.length; i += 2) {
+        email += String.fromCharCode(parseInt(hex.substring(i, i + 2), 16) ^ key);
+      }
+      return email.includes('@') ? email : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  _scanCloudflare(doc) {
+    // Pattern 1: data-cfemail attribute
+    doc.querySelectorAll('[data-cfemail]').forEach(el => {
+      const e = this._decodeCfEmail(el.getAttribute('data-cfemail'));
+      if (e) this._addEmail(e, 'cloudflare');
+    });
+
+    // Pattern 2: /cdn-cgi/l/email-protection#HEXHEX in href
+    doc.querySelectorAll('a[href*="email-protection"]').forEach(el => {
+      const m = (el.getAttribute('href') || '').match(/#([a-fA-F0-9]{4,})/);
+      if (m) {
+        const e = this._decodeCfEmail(m[1]);
+        if (e) this._addEmail(e, 'cloudflare');
+      }
+    });
+
+    // Pattern 3: __cf_email__ class
+    doc.querySelectorAll('[class*="__cf_email"]').forEach(el => {
+      const encoded = el.getAttribute('data-cfemail') || el.textContent.trim();
+      const e = this._decodeCfEmail(encoded);
+      if (e) this._addEmail(e, 'cloudflare');
+    });
+
+    // Pattern 4: data-encoded-email attribute (alternative CF encoding attribute name)
+    doc.querySelectorAll('[data-encoded-email]').forEach(el => {
+      const val = el.getAttribute('data-encoded-email');
+      if (val) {
+        const e = this._decodeCfEmail(val);
+        if (e) this._addEmail(e, 'cloudflare');
+      }
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 9. CSS OBFUSCATION — direction:rtl reversed text,
+  //    elements where class/id hint at email
+  // ───────────────────────────────────────────────────────────
+  _scanCssObfuscation(doc) {
+    // RTL / bidi-override elements may display text reversed visually
+    doc.querySelectorAll('[style*="direction"], [style*="unicode-bidi"]').forEach(el => {
+      const s = (el.getAttribute('style') || '').toLowerCase();
+      if (s.includes('rtl') || s.includes('bidi')) {
+        const t = el.textContent.trim();
+        // Try both original and reversed
+        this._ingestText(t, 'css-obfuscated');
+        this._ingestText(t.split('').reverse().join(''), 'css-obfuscated');
+      }
+    });
+
+    // Elements whose class or id suggest they contain an email
+    doc.querySelectorAll(
+      '[class*="email"],[class*="mail"],[id*="email"],[id*="mail"],' +
+      '[class*="contact"],[id*="contact"]'
+    ).forEach(el => {
+      const t = el.textContent;
+      this._ingestText(t, 'css-obfuscated');
+      this._scanObfuscated(t, 'css-obfuscated');
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 10. SVG TEXT ELEMENTS
+  // ───────────────────────────────────────────────────────────
+  _scanSvg(doc) {
+    doc.querySelectorAll('svg text, svg tspan, svg textPath, svg title, svg desc').forEach(el => {
+      const t = el.textContent;
+      this._ingestText(t, 'svg');
+      this._scanObfuscated(t, 'svg');
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 11. EMBEDDED PDF — fetch binary and regex raw text stream
+  // ───────────────────────────────────────────────────────────
+  async _scanPdfs(doc) {
+    const pdfUrls = new Set();
+
+    doc.querySelectorAll('embed[src], object[data], iframe[src], a[href]').forEach(el => {
+      const url =
+        el.getAttribute('src') ||
+        el.getAttribute('data') ||
+        el.getAttribute('href') || '';
+      if (/\.pdf(\?|#|$)/i.test(url)) {
+        try { pdfUrls.add(new URL(url, this.sourceUrl).href); } catch (_) {}
+      }
+    });
+
+    for (const url of pdfUrls) {
+      try {
+        const resp = await fetch(url, { credentials: 'omit' });
+        if (!resp.ok) continue;
+        const buf = await resp.arrayBuffer();
+
+        const _extractFromText = text => {
+          const emails = text.match(EMAIL_RE) || [];
+          emails.filter(e => this._isValidEmail(e)).forEach(e => this._addEmail(e, 'pdf'));
+          this._extractPhonesFromText(text);
+        };
+
+        // Pass 1: raw latin1 (works for uncompressed / old PDFs)
+        const latin1 = new TextDecoder('latin1').decode(buf);
+        _extractFromText(latin1);
+
+        // Pass 2: try to decompress FlateDecode streams (modern compressed PDFs)
+        // Uses the built-in DecompressionStream API available in Chrome MV3 extensions.
+        if (typeof DecompressionStream !== 'undefined') {
+          // Each PDF stream object sits between "stream\r\n" and "\r\nendstream"
+          const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+          let m;
+          while ((m = streamRe.exec(latin1)) !== null) {
+            try {
+              // Re-encode chunk back to binary bytes via latin1 charCodes
+              const raw = m[1];
+              const bytes = new Uint8Array(raw.length);
+              for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i) & 0xff;
+
+              // Try deflate-raw (zlib without header) then deflate (with zlib header)
+              for (const fmt of ['deflate-raw', 'deflate']) {
+                try {
+                  const ds     = new DecompressionStream(fmt);
+                  const writer = ds.writable.getWriter();
+                  const reader = ds.readable.getReader();
+                  writer.write(bytes);
+                  writer.close();
+                  const chunks = [];
+                  while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    chunks.push(value);
+                  }
+                  const total = chunks.reduce((n, c) => n + c.length, 0);
+                  const merged = new Uint8Array(total);
+                  let off = 0;
+                  chunks.forEach(c => { merged.set(c, off); off += c.length; });
+                  _extractFromText(new TextDecoder('latin1').decode(merged));
+                  break; // success — no need to try the other format
+                } catch (_) {}
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {
+        // Cross-origin or network failure — skip
+      }
+    }
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 12. IMAGE OCR — Tesseract.js (loaded locally from extension)
+  // ───────────────────────────────────────────────────────────
+  async _scanImagesOcr(doc, onProgress) {
+    // Dynamically load Tesseract.js from extension resources
+    if (typeof Tesseract === 'undefined') {
+      const tesseractScript = document.createElement('script');
+      tesseractScript.src = chrome.runtime.getURL('libs/tesseract/dist/tesseract.min.js');
+      document.head.appendChild(tesseractScript);
+      await new Promise((resolve) => { tesseractScript.onload = resolve; });
+    }
+
+    if (typeof Tesseract === 'undefined') {
+      console.warn('[LeadExtractor] Tesseract.js failed to load');
+      return;
+    }
+
+    // Collect image URLs — resolve relative src against sourceUrl so this works
+    // on DOMParser-created docs (no base URL / naturalWidth available there).
+    const imgUrls = new Set();
+
+    doc.querySelectorAll('img[src]').forEach(img => {
+      const rawSrc = img.getAttribute('src') || '';
+      if (!rawSrc || rawSrc.startsWith('data:')) return; // skip data URIs
+      try {
+        const resolved = new URL(rawSrc, this.sourceUrl).href;
+        // Size filter: use HTML attrs if naturalWidth not available (DOMParser docs)
+        const w = img.naturalWidth  || parseInt(img.getAttribute('width')  || '0', 10);
+        const h = img.naturalHeight || parseInt(img.getAttribute('height') || '0', 10);
+        // If no size info at all, include — better to over-scan than miss
+        if (w === 0 && h === 0) { imgUrls.add(resolved); return; }
+        if (w >= 80 && h >= 20) imgUrls.add(resolved);
+      } catch (_) {}
+    });
+
+    // Also collect background-image URLs from inline styles
+    doc.querySelectorAll('[style*="background"]').forEach(el => {
+      const style = el.getAttribute('style') || '';
+      const m = style.match(/background(?:-image)?\s*:[^;]*url\(\s*['"]?([^'")\s]+)['"]?\s*\)/i);
+      if (m && m[1] && !m[1].startsWith('data:')) {
+        try { imgUrls.add(new URL(m[1], this.sourceUrl).href); } catch (_) {}
+      }
+    });
+
+    if (!imgUrls.size) return;
+
+    const urlList = Array.from(imgUrls);
+    const worker  = await Tesseract.createWorker('eng', 1, {
+      workerPath: chrome.runtime.getURL('libs/tesseract/dist/worker.min.js'),
+      corePath:   chrome.runtime.getURL('libs/tesseract/core/tesseract-core.wasm.js'),
+      langPath:   chrome.runtime.getURL('libs/tesseract/lang'),
+    });
+
+    try {
+      for (let i = 0; i < urlList.length; i++) {
+        if (onProgress) onProgress(i + 1, urlList.length);
+        try {
+          const { data: { text } } = await worker.recognize(urlList[i]);
+          this._ingestText(text, 'image-ocr');
+          this._scanObfuscated(text, 'image-ocr');
+          this._extractPhonesFromText(text);
+        } catch (err) {
+          console.warn(`[LeadExtractor] OCR failed for ${urlList[i]}:`, err.message);
+        }
+      }
+    } finally {
+      await worker.terminate();
+    }
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 13. SOCIAL LINKS — scan <a href> for known platform profile URLs
+  // ───────────────────────────────────────────────────────────
+  _scanSocialLinks(doc) {
+    // ── Platform definitions ──────────────────────────────────
+    // Each entry: { key, label, re }
+    // re is tested against the absolute URL string.
+    // First match per key wins; order matters for disambiguation.
+    // ── Guard: URL must end (or continue) with [/?#] or string-end after the matched portion.
+    // Used below as a suffix to prevent false-positives inside longer strings.
+    // NOTE: regexes are tested against the raw absolute URL — no anchoring assumed.
+
+    const PLATFORMS = [
+      // ── Professional ─────────────────────────────────────────
+      // linkedin.com/(company|in|school|pub|showcase)/slug  OR bare linkedin.com
+      { key: 'linkedin',      label: 'LinkedIn',
+        re: /linkedin\.com(?:\/(?:company|in|school|pub|showcase|profile\/view|learning)(?:\/[^?#]*)?)?(?=[/?#]|$)/i },
+
+      // ── Microblogging ────────────────────────────────────────
+      // twitter.com / x.com — exclude utility paths
+      { key: 'twitter',       label: 'Twitter/X',
+        re: /(?:twitter|x)\.com(?!\/(?:intent|share|home|search|hashtag|i|compose|login|signup|oauth)(?:\/|$))(?:\/([a-zA-Z0-9_]{1,50}))?(?=[/?#]|$)/i },
+      { key: 'threads',       label: 'Threads',
+        re: /threads\.net(?:\/@?[a-zA-Z0-9_.]+)?(?=[/?#]|$)/i },
+      { key: 'bluesky',       label: 'Bluesky',
+        re: /bsky\.app\/profile\/[a-zA-Z0-9_.]+/i },
+      { key: 'mastodon',      label: 'Mastodon',
+        re: /mastodon\.[a-z]+\/@[a-zA-Z0-9_]+/i },
+
+      // ── Photo / video ────────────────────────────────────────
+      // Instagram: profile slug, bare domain, any variation — exclude post/reel/explore/stories
+      { key: 'instagram',     label: 'Instagram',
+        re: /(?:www\.|m\.)?instagram\.com(?:\/(?!p\/|reel\/|explore\/|stories\/|tv\/|igtv\/|direct\/|accounts\/|legal\/)([a-zA-Z0-9_.]{0,30}))?(?=[/?#]|$)/i },
+
+      // YouTube: channel, user, @handle, bare domain
+      { key: 'youtube',       label: 'YouTube',
+        re: /(?:www\.|m\.)?youtube\.com(?:\/(?:channel\/|user\/|c\/|@)[^/?#]*|\/[a-zA-Z0-9_\-]{2,})?(?=[/?#]|$)/i },
+
+      // TikTok: @handle or bare domain (some sites omit @)
+      { key: 'tiktok',        label: 'TikTok',
+        re: /tiktok\.com(?:\/@?[a-zA-Z0-9_.]{1,50})?(?=[/?#]|$)/i },
+
+      { key: 'vimeo',         label: 'Vimeo',
+        re: /vimeo\.com(?:\/(?!video\/|channels\/|groups\/|album\/)([a-zA-Z0-9_]+))?(?=[/?#]|$)/i },
+      { key: 'twitch',        label: 'Twitch',
+        re: /twitch\.tv\/([a-zA-Z0-9_]+)\b/i },
+      { key: 'snapchat',      label: 'Snapchat',
+        re: /snapchat\.com(?:\/add\/[a-zA-Z0-9_.]+|\/[a-zA-Z0-9_.]+)?(?=[/?#]|$)/i },
+
+      // ── Messaging ────────────────────────────────────────────
+      // WhatsApp: wa.me/NUMBER, api link, click-to-chat, or bare whatsapp.com
+      { key: 'whatsapp',      label: 'WhatsApp',
+        re: /(?:wa\.me\/[0-9+]|api\.whatsapp\.com\/send|whatsapp\.com\/send|whatsapp:\/\/|(?:www\.)?whatsapp\.com(?=[/?#]|$))/i },
+      { key: 'telegram',      label: 'Telegram',
+        re: /(?:t\.me|telegram\.me)(?:\/(?!share\/|joinchat\/)([a-zA-Z0-9_]+))?(?=[/?#]|$)/i },
+      { key: 'viber',         label: 'Viber',
+        re: /viber:\/\/|(?:www\.)?viber\.com(?:\/[a-zA-Z0-9_]+)?(?=[/?#]|$)/i },
+
+      // ── Social / community ───────────────────────────────────
+      // Facebook: page slug, profile.php?id=..., bare fb.com / facebook.com
+      // Exclude: sharer, share/, dialog/, plugins/, photo, story.php, video/, watch/,
+      //          groups/, events/, pages/create, ads/, business/, marketplace/
+      { key: 'facebook',      label: 'Facebook',
+        // Hard-exclude utility paths BEFORE the optional-path group so bare-domain
+        // fallback can't accidentally fire on sharer / share / dialog links.
+        re: /(?:www\.|m\.|web\.)?(?:facebook|fb)\.com(?!\/(?:sharer(?:\/|\.php)|share\/|dialog\/|plugins\/|login|oauth))(?:\/(?!photo(?:\/|$)|story\.php|video\/|watch\/|groups\/create|events\/create|pages\/create|ads\/|business\/create|marketplace\/)([a-zA-Z0-9._%+\-]*))?(?=[/?#]|$)/i },
+
+      { key: 'reddit',        label: 'Reddit',
+        re: /reddit\.com\/(?:r|u|user)\/[a-zA-Z0-9_]+/i },
+      { key: 'discord',       label: 'Discord',
+        re: /discord\.(?:gg|com\/invite)\/[a-zA-Z0-9]+/i },
+      { key: 'pinterest',     label: 'Pinterest',
+        re: /(?:www\.)?pinterest\.[a-z.]+\/(?!pin\/|search\/|ideas\/|explore\/|settings\/|business\/|about\/|_\/)[a-zA-Z0-9_]+(?=[/?#]|$)/i },
+      { key: 'tumblr',        label: 'Tumblr',
+        re: /[a-zA-Z0-9\-]+\.tumblr\.com/i },
+      { key: 'clubhouse',     label: 'Clubhouse',
+        re: /clubhouse\.com\/@[a-zA-Z0-9_]+/i },
+
+      // ── Creative / portfolio ─────────────────────────────────
+      { key: 'behance',       label: 'Behance',
+        re: /behance\.net\/[a-zA-Z0-9_]+/i },
+      { key: 'dribbble',      label: 'Dribbble',
+        re: /dribbble\.com\/[a-zA-Z0-9_]+/i },
+      { key: 'deviantart',    label: 'DeviantArt',
+        re: /deviantart\.com\/[a-zA-Z0-9_]+/i },
+
+      // ── Dev / tech ───────────────────────────────────────────
+      { key: 'github',        label: 'GitHub',
+        re: /github\.com\/[a-zA-Z0-9\-]+(?=[/?#]|$)/i },
+      { key: 'gitlab',        label: 'GitLab',
+        re: /gitlab\.com\/[a-zA-Z0-9\-_.]+(?=[/?#]|$)/i },
+      { key: 'stackoverflow', label: 'Stack Overflow',
+        re: /stackoverflow\.com\/users\/[0-9]+/i },
+      { key: 'producthunt',   label: 'Product Hunt',
+        re: /producthunt\.com\/@[a-zA-Z0-9_]+/i },
+
+      // ── Music / audio ────────────────────────────────────────
+      { key: 'spotify',       label: 'Spotify',
+        re: /open\.spotify\.com\/(?:artist|user)\/[a-zA-Z0-9]+/i },
+      { key: 'soundcloud',    label: 'SoundCloud',
+        re: /soundcloud\.com\/[a-zA-Z0-9_\-]+/i },
+      { key: 'bandcamp',      label: 'Bandcamp',
+        re: /[a-zA-Z0-9\-]+\.bandcamp\.com/i },
+      { key: 'apple_music',   label: 'Apple Music',
+        re: /music\.apple\.com\/[a-z]+\/artist\//i },
+
+      // ── Writing / blogging ───────────────────────────────────
+      { key: 'medium',        label: 'Medium',
+        re: /medium\.com\/(?:@[a-zA-Z0-9_.]+|[a-zA-Z0-9_.]+)\b/i },
+      { key: 'substack',      label: 'Substack',
+        re: /[a-zA-Z0-9\-]+\.substack\.com/i },
+
+      // ── Review / local business ──────────────────────────────
+      { key: 'yelp',          label: 'Yelp',
+        re: /yelp\.com\/biz\/[a-zA-Z0-9\-_]+/i },
+      { key: 'tripadvisor',   label: 'TripAdvisor',
+        re: /tripadvisor\.[a-z.]+\/(?:Restaurant|Hotel|Attraction|ShowUserReviews|Tourism|Profile)[\-_]/i },
+      { key: 'googlebiz',     label: 'Google Business',
+        re: /(?:business\.google\.com|g\.page\/|maps\.google\.com\/maps\?cid=)/i },
+
+      // ── Creator monetisation ─────────────────────────────────
+      { key: 'patreon',       label: 'Patreon',
+        re: /patreon\.com\/[a-zA-Z0-9_]+/i },
+      { key: 'buymeacoffee',  label: 'Buy Me a Coffee',
+        re: /buymeacoffee\.com\/[a-zA-Z0-9_]+/i },
+      { key: 'ko_fi',         label: 'Ko-fi',
+        re: /ko-fi\.com\/[a-zA-Z0-9_]+/i },
+
+      // ── Link-in-bio ──────────────────────────────────────────
+      { key: 'linktree',      label: 'Linktree',
+        re: /linktr\.ee\/[a-zA-Z0-9_]+/i },
+      { key: 'bio_link',      label: 'Bio.link',
+        re: /bio\.link\/[a-zA-Z0-9_]+/i },
+    ];
+
+    // ── Helper: resolve & clean a URL ────────────────────────
+    const _cleanUrl = (href) => {
+      let abs;
+      try { abs = new URL(href, this.sourceUrl).href; } catch (_) { return null; }
+      try {
+        const u = new URL(abs);
+        return u.origin + u.pathname.replace(/\/$/, '');
+      } catch (_) { return abs; }
+    };
+
+    const _tryAdd = (url) => {
+      if (!url) return;
+      for (const { key, label, re } of PLATFORMS) {
+        if (!re.test(url)) continue;
+        if (this._socialLinks.has(key)) return; // first match per platform wins
+        this._socialLinks.set(key, { platform: label, url: _cleanUrl(url) || url });
+        return;
+      }
+    };
+
+    // ── Source 1: <a href> links ──────────────────────────────
+    doc.querySelectorAll('a[href]').forEach(el => {
+      const href = el.getAttribute('href') || '';
+      let abs;
+      try { abs = new URL(href, this.sourceUrl).href; } catch (_) { return; }
+      _tryAdd(abs);
+    });
+
+    // ── Source 2: JSON-LD sameAs (most reliable signal) ──────
+    doc.querySelectorAll('script[type="application/ld+json"]').forEach(s => {
+      try {
+        const data = JSON.parse(s.textContent);
+        const nodes = Array.isArray(data) ? data : [data];
+        nodes.forEach(node => {
+          // Walk @graph if present
+          const items = node['@graph'] ? [...nodes, ...node['@graph']] : nodes;
+          items.forEach(item => {
+            const sameAs = item && item.sameAs;
+            if (!sameAs) return;
+            (Array.isArray(sameAs) ? sameAs : [sameAs]).forEach(u => {
+              if (typeof u === 'string') _tryAdd(u);
+            });
+          });
+        });
+      } catch (_) {}
+    });
+
+    // ── Source 3: meta tags (twitter:site / twitter:creator) ─
+    const twitterMetas = ['twitter:site', 'twitter:creator'];
+    twitterMetas.forEach(name => {
+      const meta = doc.querySelector(`meta[name="${name}"]`);
+      const content = (meta?.getAttribute('content') || '').trim();
+      if (!content) return;
+      const handle = content.startsWith('@') ? content.slice(1) : content;
+      if (/^[a-zA-Z0-9_]{1,50}$/.test(handle) && !this._socialLinks.has('twitter')) {
+        this._socialLinks.set('twitter', { platform: 'Twitter/X', url: `https://x.com/${handle}` });
+      }
+    });
+
+    // ── Source 4: <link rel="me"> (IndieWeb canonical profile) ─
+    doc.querySelectorAll('link[rel~="me"][href]').forEach(el => {
+      _tryAdd(el.getAttribute('href') || '');
+    });
+
+    // ── Source 5: data-href / data-url / data-link attributes ─
+    // Many social icon plugins (Elementor, WPBakery, Divi, custom widgets)
+    // store the social URL in a data attribute rather than <a href>.
+    const DATA_ATTRS = ['data-href', 'data-url', 'data-link', 'data-social-url',
+                        'data-social', 'data-follow-url', 'data-profile-url'];
+    DATA_ATTRS.forEach(attr => {
+      doc.querySelectorAll(`[${attr}]`).forEach(el => {
+        const val = (el.getAttribute(attr) || '').trim();
+        if (val.startsWith('http') || val.startsWith('//')) _tryAdd(val);
+      });
+    });
+
+    // ── Source 6: <a> with social-keyword class/aria-label but no href scan yet ─
+    // Some builders render <a href="#" data-cta-url="..."> or onclick links.
+    // Scan onclick and href="#" elements whose visible text / aria-label / title
+    // contains a known social platform name.
+    const SOCIAL_DOMAIN_HINTS = /instagram|facebook|linkedin|twitter|tiktok|youtube|whatsapp|telegram/i;
+    doc.querySelectorAll('a[href], [role="link"]').forEach(el => {
+      const href = el.getAttribute('href') || '';
+      // Already handled by Source 1 if href is a full URL — skip those
+      if (href.startsWith('http') || href.startsWith('//')) return;
+      // For non-URL hrefs (#, javascript:, etc.) check aria-label / title / text
+      const hint = [
+        el.getAttribute('aria-label') || '',
+        el.getAttribute('title')      || '',
+        el.textContent                || '',
+      ].join(' ');
+      if (!SOCIAL_DOMAIN_HINTS.test(hint)) return;
+      // Try data attributes on this element
+      DATA_ATTRS.forEach(attr => {
+        const val = (el.getAttribute(attr) || '').trim();
+        if (val.startsWith('http') || val.startsWith('//')) _tryAdd(val);
+      });
+    });
+
+    // ── Source 7: inline style background-image URLs (rare but used by some themes) ─
+    // e.g. <a style="background-image:url('https://facebook.com/page')">
+    // Skip — too noisy and not a real pattern in practice.
+
+    // ── Source 8: og:see_also / og:url cross-referenced with known social domains ─
+    doc.querySelectorAll('meta[property]').forEach(meta => {
+      const prop    = (meta.getAttribute('property') || '').toLowerCase();
+      const content = (meta.getAttribute('content')  || '').trim();
+      if (!content.startsWith('http')) return;
+      // og:see_also is an array of profile URLs; also catch any og: meta pointing at a social domain
+      if (prop === 'og:see_also' || prop === 'al:web:url') _tryAdd(content);
+    });
+
+    // ── Source 9: onclick attributes containing full social URLs ─────────────
+    // Handles patterns like: onclick="window.open('https://facebook.com/page')"
+    // or onclick="location.href='https://twitter.com/handle'"
+    doc.querySelectorAll('[onclick]').forEach(el => {
+      const onclick = el.getAttribute('onclick') || '';
+      const matches = onclick.match(/https?:\/\/[a-zA-Z0-9._\-/?=&#%+:@~]+/g) || [];
+      matches.forEach(u => {
+        // Strip trailing JS artifacts: quotes, parens, semicolons, brackets
+        _tryAdd(u.replace(/['")\];,]+$/, ''));
+      });
+    });
+
+    // ── Source 10: <img> alt/title inside <a> hints at platform when href missing ─
+    // e.g. <a href="#"><img alt="Follow us on Facebook" /></a>
+    // Extract platform name from the img, then check nearest ancestor <a> data attrs
+    doc.querySelectorAll('img[alt], img[title]').forEach(img => {
+      const hint = (img.getAttribute('alt') || '') + ' ' + (img.getAttribute('title') || '');
+      if (!SOCIAL_DOMAIN_HINTS.test(hint)) return;
+      // Walk up to find nearest <a> with a data attribute URL
+      let el = img.parentElement;
+      for (let d = 0; d < 3 && el; d++, el = el.parentElement) {
+        if (el.tagName === 'A') {
+          // Check data attrs on this <a>
+          DATA_ATTRS.forEach(attr => {
+            const val = (el.getAttribute(attr) || '').trim();
+            if (val.startsWith('http') || val.startsWith('//')) _tryAdd(val);
+          });
+          // Also check href if non-standard (e.g. href="https://fb.com/..." but not caught earlier)
+          const href = el.getAttribute('href') || '';
+          if (href.startsWith('http') || href.startsWith('//')) {
+            try { _tryAdd(new URL(href, this.sourceUrl).href); } catch (_) {}
+          }
+          break;
+        }
+      }
+    });
+
+    // ── Source 11: any element with a 'href' or 'src' attribute containing a social domain ─
+    // Catches non-<a> elements like <link>, <area>, custom web components
+    doc.querySelectorAll('[href]:not(a):not(link[rel]), area[href]').forEach(el => {
+      const href = (el.getAttribute('href') || '').trim();
+      if (href.startsWith('http') || href.startsWith('//')) {
+        try { _tryAdd(new URL(href, this.sourceUrl).href); } catch (_) {}
+      }
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 14. IFRAMES — same-origin only (cross-origin throws, caught silently)
+  // ───────────────────────────────────────────────────────────
+  _scanIframes(doc) {
+    doc.querySelectorAll('iframe').forEach(fr => {
+      try {
+        const fd = fr.contentDocument || (fr.contentWindow && fr.contentWindow.document);
+        if (!fd) return;
+        this._runSyncScanners(fd);
+      } catch (_) {
+        // Cross-origin — browser blocks access, silently skip
+      }
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 14. STRUCTURAL SECTIONS — footer, header, address, contact divs
+  // ───────────────────────────────────────────────────────────
+  _scanStructuredSections(doc) {
+    const SECTION_SELECTORS = [
+      // Structural
+      'footer', 'header', 'address', 'aside', 'main', 'section', 'article',
+      '#footer', '#header', '#contact', '#about', '#main',
+      // Class/id patterns — contact, about, team, location
+      '[class*="footer"]',   '[class*="header"]',
+      '[class*="contact"]',  '[id*="contact"]',
+      '[class*="about"]',    '[id*="about"]',
+      '[class*="sidebar"]',  '[id*="sidebar"]',
+      '[class*="address"]',  '[id*="address"]',
+      '[class*="location"]', '[id*="location"]',
+      '[class*="team"]',     '[id*="team"]',
+      // Accordion / collapse / tab / modal — hidden but contain real contact data
+      '[class*="accordion"]', '[class*="collapse"]', '[class*="dropdown"]',
+      '[class*="tab-pane"]',  '[class*="tab-content"]',
+      '[class*="panel"]',     '[class*="drawer"]',
+      '[class*="offcanvas"]', '[class*="modal"]',
+      '[aria-expanded]',      '[data-toggle]',       '[data-bs-toggle]',
+      '[hidden]',             '[style*="display:none"]',
+      // Structured data
+      '[itemtype*="ContactPoint"]',
+      '[itemtype*="Organization"]',
+      '[itemtype*="Person"]',
+      '[itemtype*="LocalBusiness"]',
+      '[itemtype*="MedicalOrganization"]',
+    ];
+
+    const visited = new WeakSet();
+    SECTION_SELECTORS.forEach(sel => {
+      try {
+        doc.querySelectorAll(sel).forEach(el => {
+          if (visited.has(el)) return;
+          visited.add(el);
+          // Clone and strip script/style — keep hidden elements (they contain real data)
+          const clone = el.cloneNode(true);
+          clone.querySelectorAll('script, style, noscript, template').forEach(s => s.remove());
+          const t = clone.textContent;
+          this._ingestText(t, 'page-section');
+          this._scanObfuscated(t, 'page-section');
+          // Also scan tel:/mailto: links inside (catches hidden accordion links)
+          clone.querySelectorAll('a[href^="tel:"], a[href^="TEL:"]').forEach(a => {
+            const raw = a.getAttribute('href').replace(/^tel:/i, '').replace(/\s/g, '');
+            if (raw) this._addPhone(raw);
+          });
+          clone.querySelectorAll('a[href^="mailto:"], a[href^="MAILTO:"]').forEach(a => {
+            const raw = a.getAttribute('href').replace(/^mailto:/i, '').split('?')[0].trim();
+            if (raw) this._addEmail(raw, 'mailto-section');
+          });
+        });
+      } catch (_) {}
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // PHONE EXTRACTION
+  // ───────────────────────────────────────────────────────────
+
+  /**
+   * Regex patterns ordered from most-specific (E.164/international) to
+   * least-specific (local national). Each produces strings that
+   * _normalizePhone() will clean into E.164 or structured local form.
+   */
+  _extractPhonesFromText(text) {
+    if (!text) return;
+
+    const patterns = [
+      // + international, e.g. +40 721 000 000  /  +1 (555) 123-4567  /  +44 7911 123456
+      /\+\d{1,3}[\s\-./()]?(?:\(0\))?[\s\-./()]?\d{1,4}[\s\-./()]?\d{1,4}[\s\-./()]?\d{1,6}/g,
+      // 00 country code, e.g. 0040721000000  /  0044 7911 123456
+      /00\d{2,3}[\s\-./()]?\d{1,4}[\s\-./()]?\d{1,4}[\s\-./()]?\d{1,9}/g,
+      // Local 07xx / 08xx / 09xx mobile (RO, UK, etc.) — 10-11 digits
+      /\b0[789]\d{1,2}[\s\-./]?\d{2,4}[\s\-./]?\d{2,4}[\s\-./]?\d{0,4}\b/g,
+      // Local 0[1-6]xx landline — 9-11 digits (RO 031/021, DE 030, FR 01, IT 06, ES 91, NL 020)
+      /\b0[1-6]\d{1,2}[\s\-./]?\d{2,4}[\s\-./]?\d{2,4}[\s\-./]?\d{0,4}\b/g,
+      // European 2-digit grouped: 06 12 34 56 78 / 01 23 45 67 89 (FR, BE, CH — 10 digits)
+      /\b0\d(?:[\s\-./]\d{2}){4}\b/g,
+      // US/CA: (NXX) NXX-XXXX or NXX-NXX-XXXX (must have separator)
+      /\(?\b[2-9]\d{2}\)?[\s\-.][2-9]\d{2}[\s\-.]\d{4}\b/g,
+      // Australian: 04XX XXX XXX (mobile) or (0X) XXXX XXXX (landline)
+      /\b04\d{2}[\s\-./]?\d{3}[\s\-./]?\d{3}\b/g,
+      // Generic 8-digit local numbers with separator (avoids bare digit false-positives)
+      /\b\d{3,5}[\s\-.]\d{3,5}[\s\-.]\d{3,5}\b/g,
+    ];
+
+    const rawMatches = new Set();
+    patterns.forEach(p => {
+      let m;
+      const re = new RegExp(p.source, p.flags);
+      while ((m = re.exec(text)) !== null) rawMatches.add(m[0].trim());
+    });
+
+    rawMatches.forEach(raw => {
+      const normalised = this._normalizePhone(raw);
+      if (normalised) this._addPhone(normalised);
+    });
+  }
+
+  _normalizePhone(raw) {
+    if (!raw) return null;
+
+    // URL-decode first so %20-encoded phones (scraped from tel: hrefs) are handled correctly
+    let decoded = raw;
+    try { decoded = decodeURIComponent(raw); } catch (_) {}
+
+    // Strip everything except digits and leading +
+    let digits = decoded.replace(/[^\d+]/g, '');
+
+    // Too short or too long
+    const digitCount = digits.replace('+', '').length;
+    if (digitCount < 8 || digitCount > 15) return null;
+
+    // 00 → + prefix
+    if (digits.startsWith('00')) digits = '+' + digits.slice(2);
+
+    if (digits.startsWith('+')) {
+      const dc = digits.slice(1).length;
+      // Reject obviously wrong country codes (000, 0000)
+      if (digits.startsWith('+000')) return null;
+      if (dc >= 8 && dc <= 15) return digits; // E.164 — min 8 digits after + avoids false positives
+      return null;
+    }
+
+    // Local number starting with 0 — must be 9–12 digits
+    if (digits.startsWith('0')) {
+      if (digits.length < 9 || digits.length > 12) return null;
+      if (digits.startsWith('000')) return null; // implausible prefix
+      return digits;
+    }
+
+    // US/CA: 10-digit number starting with valid area-code digit (2–9)
+    // e.g. (212) 335-1846 → digits = "2123351846" → "+12123351846"
+    if (/^[2-9]\d{9}$/.test(digits)) {
+      return '+1' + digits;
+    }
+
+    // Reject bare digit strings with no 0 or + prefix — they are almost
+    // certainly IDs, coordinates, or other non-phone numbers.
+    return null;
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // EMAIL TYPE DETECTION
+  // ───────────────────────────────────────────────────────────
+  static detectEmailType(email) {
+    if (!email) return 'personal';
+    const prefix = email.split('@')[0].toLowerCase()
+      .replace(/[.\-_+\d]/g, ''); // strip punctuation + numbers
+
+    if (GENERIC_PREFIXES.has(prefix)) return 'generic';
+    // Partial-match generic (e.g. "info2", "support_team")
+    for (const g of GENERIC_PREFIXES) {
+      if (prefix.startsWith(g) || prefix.endsWith(g)) return 'generic';
+    }
+
+    if (ROLE_PREFIXES.has(prefix)) return 'role-based';
+    for (const r of ROLE_PREFIXES) {
+      if (prefix.startsWith(r) || prefix.endsWith(r)) return 'role-based';
+    }
+
+    return 'personal';
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // MULTI-PAGE DETECTION
+  // ───────────────────────────────────────────────────────────
+  static detectRelevantPages(doc, originUrl) {
+    const origin = (() => {
+      try { return new URL(originUrl).origin; } catch (_) { return ''; }
+    })();
+    if (!origin) return [];
+
+    const currentHref = originUrl;
+
+    // ── 1. Dynamic links first (nav + footer + whole page) ──
+    // These are real URLs that actually exist on the site — highest priority.
+    const dynamic = new Set();
+    const selectors = 'footer a, [class*="footer"] a, [id*="footer"] a, nav a, [role="navigation"] a, [class*="nav"] a, a[href]';
+    try {
+      doc.querySelectorAll(selectors).forEach(link => {
+        const href = link.getAttribute('href');
+        const text = (link.textContent || '').toLowerCase().trim();
+        if (!href) return;
+
+        const hasKw = RELEVANT_LINK_KEYWORDS.some(kw =>
+          text.includes(kw) || href.toLowerCase().includes(kw)
+        );
+        if (!hasKw) return;
+
+        try {
+          const abs = new URL(href, origin).href;
+          if (abs.startsWith(origin) && abs !== currentHref) dynamic.add(abs);
+        } catch (_) {}
+      });
+    } catch (_) {}
+
+    // ── 2. Hardcoded paths as fallback — only add if not already covered ──
+    // Avoids wasting scan slots on guessed URLs when the real link was found above.
+    const hardcoded = new Set();
+    RELEVANT_PATHS.forEach(path => {
+      const url = origin + path;
+      if (!dynamic.has(url)) hardcoded.add(url);
+    });
+
+    // Merge: dynamic (real) first, hardcoded guesses after
+    const merged = [...dynamic, ...hardcoded];
+
+    // Remove current page
+    return merged.filter(u => u !== currentHref);
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // FULL SITE DISCOVERY
+  // Discovers ALL internal pages via:
+  //   1. sitemap.xml (or sitemap index → sub-sitemaps)
+  //   2. robots.txt → Sitemap: directive
+  //   3. Full <a href> extraction from origin page (fallback)
+  // Returns URLs sorted: contact/about/team first, capped at maxPages.
+  // ───────────────────────────────────────────────────────────
+  static async discoverAllPages(originUrl, fetchFn, maxPages = 150) {
+    let origin;
+    try { origin = new URL(originUrl).origin; } catch (_) { return []; }
+
+    const found  = new Set();
+    const parser = new DOMParser();
+
+    const ASSET_RE = /\.(pdf|jpg|jpeg|png|gif|svg|webp|ico|bmp|tiff|css|js|xml|gz|tar|zip|mp4|mp3|wav|ogg|flac|avi|mov|wmv|mkv|woff|woff2|ttf|eot|otf|doc|docx|xls|xlsx|ppt|pptx|feed|rss|atom)(\?|#|$)/i;
+
+    const addUrl = (href, base) => {
+      if (!href || typeof href !== 'string') return;
+      try {
+        const abs   = new URL(href.trim(), base).href;
+        const clean = abs.split('#')[0].replace(/\/$/, ''); // strip fragment + trailing slash
+        const orig  = originUrl.replace(/\/$/, '');
+        if (!clean.startsWith(origin)) return;
+        if (ASSET_RE.test(clean))      return;
+        if (clean === orig || clean === origin) return;
+        found.add(clean);
+      } catch (_) {}
+    };
+
+    // ── 1. sitemap.xml — try both common locations ──────────
+    const sitemapUrls = [origin + '/sitemap.xml', origin + '/sitemap_index.xml', origin + '/sitemap-index.xml'];
+    for (const sitemapUrl of sitemapUrls) {
+      try {
+        const sitemapResp = await fetchFn(sitemapUrl);
+        if (!sitemapResp?.html || !sitemapResp.html.includes('<')) continue;
+        const xmlDoc  = parser.parseFromString(sitemapResp.html, 'text/xml');
+        const subLocs = xmlDoc.querySelectorAll('sitemap loc');
+        if (subLocs.length > 0) {
+          // Sitemap index — fetch sub-sitemaps in parallel (up to 10)
+          const subUrls = Array.from(subLocs).slice(0, 10).map(el => el.textContent?.trim()).filter(Boolean);
+          await Promise.allSettled(subUrls.map(async subUrl => {
+            try {
+              const subResp = await fetchFn(subUrl);
+              if (subResp?.html) {
+                const subDoc = parser.parseFromString(subResp.html, 'text/xml');
+                subDoc.querySelectorAll('url loc').forEach(loc => addUrl(loc.textContent, origin));
+              }
+            } catch (_) {}
+          }));
+        } else {
+          xmlDoc.querySelectorAll('url loc').forEach(loc => addUrl(loc.textContent, origin));
+        }
+        if (found.size > 0) break; // got results from this sitemap
+      } catch (_) {}
+    }
+
+    // ── 2. robots.txt → Sitemap: directive ─────────────────
+    try {
+      const robotsResp = await fetchFn(origin + '/robots.txt');
+      if (robotsResp?.html) {
+        const matches = [...robotsResp.html.matchAll(/^Sitemap:\s*(.+)$/gim)];
+        await Promise.allSettled(matches.slice(0, 5).map(async m => {
+          const altUrl = m[1].trim();
+          if (!altUrl) return;
+          try {
+            const altResp = await fetchFn(altUrl);
+            if (altResp?.html) {
+              const xmlDoc = parser.parseFromString(altResp.html, 'text/xml');
+              xmlDoc.querySelectorAll('url loc').forEach(loc => addUrl(loc.textContent, origin));
+            }
+          } catch (_) {}
+        }));
+      }
+    } catch (_) {}
+
+    // ── 3. Link extraction from homepage — ALWAYS runs ─────
+    // (not a fallback — contact pages may not be in sitemaps)
+    try {
+      const homeResp = await fetchFn(originUrl);
+      if (homeResp?.html) {
+        const doc = parser.parseFromString(homeResp.html, 'text/html');
+        doc.querySelectorAll('a[href]').forEach(a => addUrl(a.getAttribute('href'), originUrl));
+      }
+    } catch (_) {}
+
+    // ── 4. Probe high-value contact/about paths directly ───
+    // Many sites don't include contact pages in sitemaps but use predictable URLs.
+    const PROBE_PATHS = [
+      '/contact', '/contact-us', '/contactus', '/contact_us',
+      '/about', '/about-us', '/aboutus',
+      '/team', '/our-team', '/staff', '/people',
+      '/location', '/locations', '/find-us',
+      '/reach-us', '/get-in-touch',
+      '/departments', '/department',
+      '/services', '/our-services',
+      '/privacy', '/legal',
+    ];
+    const probeTargets = PROBE_PATHS
+      .map(p => origin + p)
+      .filter(u => !found.has(u));
+
+    await Promise.allSettled(probeTargets.map(async probeUrl => {
+      try {
+        const resp = await fetchFn(probeUrl);
+        // If server returned HTML (not 404), add and crawl its links too
+        if (resp?.html && resp.status !== 404 && resp.html.length > 500) {
+          found.add(probeUrl);
+          const doc = parser.parseFromString(resp.html, 'text/html');
+          // Also add links found on this high-value page (shallow BFS level 2)
+          doc.querySelectorAll('a[href]').forEach(a => addUrl(a.getAttribute('href'), probeUrl));
+        }
+      } catch (_) {}
+    }));
+
+    // ── Sort: multi-level relevance scoring ─────────────────
+    const SCORE_MAP = [
+      { kw: ['contact', 'reach', 'touch', 'get-in-touch'], score: 10 },
+      { kw: ['about', 'team', 'staff', 'people'],          score: 8  },
+      { kw: ['location', 'office', 'find', 'direction'],   score: 6  },
+      { kw: ['department', 'service', 'clinic', 'doctor'], score: 4  },
+    ];
+    const scoreUrl = u => {
+      const lower = u.toLowerCase();
+      let s = 0;
+      for (const { kw, score } of SCORE_MAP) {
+        if (kw.some(k => lower.includes(k))) { s = Math.max(s, score); }
+      }
+      return s;
+    };
+
+    const arr = Array.from(found);
+    arr.sort((a, b) => scoreUrl(b) - scoreUrl(a));
+
+    return arr.slice(0, maxPages);
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // DOMAIN BLACKLIST
+  // ───────────────────────────────────────────────────────────
+  _isBlacklisted(email) {
+    const lower = email.toLowerCase();
+    const [local, domain] = lower.split('@');
+    if (!domain) return false;
+
+    return this.blacklist.some(entry => {
+      const e = entry.toLowerCase();
+      if (e.includes('@')) return lower === e || lower.startsWith(e);
+      // Match full domain
+      if (domain === e || domain.endsWith('.' + e)) return true;
+      // Match local prefix (noreply, donotreply, no-reply)
+      if (local === e) return true;
+      return false;
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // VALIDATION
+  // ───────────────────────────────────────────────────────────
+  _isValidEmail(email) {
+    if (!email || typeof email !== 'string') return false;
+    const i = email.lastIndexOf('@');
+    if (i < 1) return false;
+    const local  = email.slice(0, i);
+    const domain = email.slice(i + 1);
+    if (local.length > 64 || domain.length > 255) return false;
+    if (local.startsWith('.') || local.endsWith('.')) return false;
+    if (domain.startsWith('.') || domain.endsWith('.')) return false;
+    if (!domain.includes('.')) return false;
+    const tld = domain.split('.').pop();
+    if (tld.length < 2 || tld.length > 18) return false;
+    // Must not be all-numeric tld
+    if (/^\d+$/.test(tld)) return false;
+    // Reject file-extension TLDs (e.g. asset-2@2x.png, logo@site.svg)
+    const FILE_EXT_TLDS = new Set(['png','jpg','jpeg','gif','svg','webp','ico','bmp','tiff','pdf','zip','js','css','html','htm','xml','json','php','mp4','mp3','wav','doc','docx','xls','xlsx','txt','csv','woff','woff2','ttf','otf']);
+    if (FILE_EXT_TLDS.has(tld.toLowerCase())) return false;
+    // Must contain only printable ASCII — rejects garbled Cloudflare decodes
+    // that produce control chars or high-byte Unicode sequences
+    if (!/^[\x21-\x7E]+$/.test(email)) return false;
+    // Reject local parts that look like raw hex/hash values (e.g. garbled
+    // Cloudflare tokens like "605a7baede84" — real emails never look like this)
+    if (/^[0-9a-f]{10,}$/i.test(local)) return false;
+    // Reject file-extension false positives: e.g. "image.png@domain.com"
+    if (/\.(png|jpe?g|gif|svg|webp|pdf|zip|js|css|php|woff2?)$/i.test(local)) return false;
+    // Reject local parts with embedded phone numbers (e.g. "specialist0771.493.775lavinia")
+    if (/\d{3,}\.\d{3}/.test(local)) return false;
+    // Reject local parts that START with digits + letters (phone/zip concat artifact)
+    // e.g. "9800info", "10022212-486-9800info", "2124869800info"
+    if (/^\d{3,}[-.\d]*[a-zA-Z]/.test(local)) return false;
+    // Reject local parts that are pure long digit strings (zip/phone bleeding in)
+    if (/^\d{5,}/.test(local)) return false;
+    // Reject TLDs that look like a known short TLD + extra letters glued on
+    // e.g. "comlong", "comfrequently", "netinfo", "orgteam"
+    // Real TLDs longer than 6 chars do exist (.museum, .travel) but they do NOT
+    // start with "com", "net", "org", etc. — those are always exactly 2-4 chars.
+    if (tld.length > 6 && /^(?:com|net|org|edu|gov|biz|int|mil|arpa)/.test(tld)) return false;
+    // Strict TLD validation — reject fabricated TLDs
+    const tldLow = tld.toLowerCase();
+    if (tldLow.length === 2) {
+      if (!VALID_CC_TLDS.has(tldLow)) return false;
+    } else if (tldLow.length >= 4) {
+      if (!VALID_LONG_TLDS.has(tldLow)) return false;
+    }
+    // Reject domains where any label (except TLD) contains phone-like digit runs
+    const domainLabels = domain.split('.');
+    for (let i = 0; i < domainLabels.length - 1; i++) {
+      if (/\d{3}/.test(domainLabels[i])) return false;
+    }
+    return true;
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // INTERNAL: ingest a text blob (regex + obfuscation)
+  // ───────────────────────────────────────────────────────────
+  _ingestText(text, source) {
+    if (!text) return;
+    // Plain email regex
+    const m = text.match(EMAIL_RE) || [];
+    m.forEach(e => this._addEmail(e, source));
+    // Phone extraction
+    this._extractPhonesFromText(text);
+    // Obfuscated variants
+    this._scanObfuscated(text, source);
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // INTERNAL: add an email to the deduplicated map
+  // ───────────────────────────────────────────────────────────
+  _addEmail(raw, source) {
+    if (!raw) return;
+    let clean = raw.trim().toLowerCase().replace(/^mailto:/i, '').replace(/[.,;:]+$/, '');
+    // URL-decode percent-encoded sequences (e.g. %20 from mailto hrefs or data attributes)
+    if (/%[0-9a-fA-F]{2}/.test(clean)) {
+      try { clean = decodeURIComponent(clean).trim(); } catch (_) {}
+    }
+    // Strip embedded phone numbers from local part
+    // e.g. "specialist0771.493.775lavinia.doroftei@ozono.ro" → "lavinia.doroftei@ozono.ro"
+    const _atIdx = clean.indexOf('@');
+    if (_atIdx > 0) {
+      const _local = clean.slice(0, _atIdx);
+      const _stripped = _local.replace(/^[a-zA-Z]*\d{4}[\d.]{5,}([a-zA-Z][a-zA-Z0-9._+-]*)$/, '$1');
+      if (_stripped !== _local && _stripped.length > 0) clean = _stripped + clean.slice(_atIdx);
+    }
+    if (!this._isValidEmail(clean)) return;
+    if (this._isBlacklisted(clean)) return;
+    if (this._emails.has(clean)) return; // exact duplicate
+
+    this._emails.set(clean, {
+      email:              clean,
+      type:               LeadExtractor.detectEmailType(clean),
+      source,
+      sourceUrl:          this.sourceUrl,
+      sourceType:         _mapSourceType(source),
+      verificationStatus: 'unverified',
+      feedbackStatus:     null,
+      dateExtracted:      new Date().toISOString()
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // INTERNAL: canonical phone key for deduplication
+  // Normalises +40752667733 and 0752667733 to the same key so
+  // both formats of the same Romanian number are deduped correctly.
+  // ───────────────────────────────────────────────────────────
+  _canonicalPhoneKey(phone) {
+    let digits = phone.replace(/[^\d+]/g, '');
+    if (digits.startsWith('0040')) digits = '+40' + digits.slice(4);
+    if (digits.startsWith('+')) return digits;
+    // US/CA 10-digit bare form: (212) 335-1846 → "2123351846" → "+12123351846"
+    if (/^[2-9]\d{9}$/.test(digits)) return '+1' + digits;
+    if (digits.startsWith('0')) {
+      // Romanian mobile: 07XX XXXXXX (10 digits 07x) or landline 02X/03X XXXXXXX (10 digits)
+      if (/^0[237]\d{8}$/.test(digits)) return '+40' + digits.slice(1);
+      // Locale-aware: use detected page country code for deduplication of local numbers
+      if (this._countryCode) {
+        const cc = LOCALE_CC_MAP[this._countryCode];
+        if (cc && digits.length >= 9 && digits.length <= 11) return cc + digits.slice(1);
+      }
+      return digits; // preserve as-is for unknown locales
+    }
+    return digits;
+  }
+
+  // ───────────────────────────────────────────────────────────
+  // INTERNAL: add a phone to the deduplicated map
+  // ───────────────────────────────────────────────────────────
+  _addPhone(raw) {
+    if (!raw) return;
+    let clean = raw.trim();
+    // URL-decode percent-encoded sequences (e.g. %20 from tel: hrefs or data attributes)
+    if (/%[0-9a-fA-F]{2}/.test(clean)) {
+      try { clean = decodeURIComponent(clean).trim(); } catch (_) { clean = raw.trim(); }
+    }
+    if (clean.length < 7) return;
+    // Must contain at least 7 actual digits — rejects text like "mobile-one"
+    const digitsOnly = clean.replace(/[^\d]/g, '');
+    if (digitsOnly.length < 7) return;
+    // Reject US 555 fictitious exchange (NPA-555-XXXX)
+    if (/^1?[2-9]\d{2}555\d{4}$/.test(digitsOnly)) return;
+    const key = this._canonicalPhoneKey(clean);
+    if (this._phones.has(key)) return;
+
+    this._phones.set(key, {
+      phone:         clean,
+      sourceUrl:     this.sourceUrl,
+      dateExtracted: new Date().toISOString()
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 15. EMBEDDED JSON DATA — Next.js, Gatsby, Squarespace, Wix,
+  //     WordPress REST inline, and any <script type="application/json">
+  //     Many "JS-rendered" sites embed ALL their data in script tags
+  //     as JSON. We parse every one and walk it recursively.
+  // ───────────────────────────────────────────────────────────
+  _scanEmbeddedJsonData(doc) {
+    // Keys whose values are likely phones / emails / social URLs
+    const PHONE_KEYS   = new Set(['phone','telephone','mobile','fax','phonenumber','phone_number','tel','contact_phone','phone1','phone2','phoneMain','phoneAlt','mainPhone','altPhone','workPhone','cellPhone','homePhone','mobilePhone']);
+    const EMAIL_KEYS   = new Set(['email','mail','emailAddress','email_address','contactEmail','contact_email','email1','email2','emailMain','emailAlt','mainEmail','replyTo','reply_to','from']);
+    const SOCIAL_KEYS  = new Set(['facebook','instagram','twitter','linkedin','tiktok','youtube','pinterest','snapchat','whatsapp','telegram','yelp','tripadvisor','social','socialUrl','social_url','profileUrl','profile_url']);
+    const SOCIAL_HINTS = /facebook|instagram|twitter|linkedin|tiktok|youtube|pinterest|snapchat|whatsapp|telegram|yelp|tripadvisor|bsky\.app|threads\.net/i;
+
+    const _walkJson = (val, depth) => {
+      if (depth > 12 || val === null || val === undefined) return;
+      if (typeof val === 'string') {
+        // Only ingest as email if the string is short and looks like a real email
+        // (not a long description that happens to contain an @)
+        if (val.includes('@') && val.length < 120 && !val.includes('\n')) {
+          this._ingestText(val, 'json-data');
+        }
+        if (/^tel:/i.test(val)) this._addPhone(val.replace(/^tel:/i, '').trim());
+        if (/wa\.me\/(\+?[\d]{6,15})/.test(val)) {
+          const wm = val.match(/wa\.me\/(\+?[\d]{6,15})/);
+          if (wm) this._addPhone(wm[1]);
+        }
+        if (SOCIAL_HINTS.test(val) && val.startsWith('http')) {
+          // Run through full PLATFORMS list without touching the live DOM
+          try {
+            const fake = doc.createElement('a');
+            fake.setAttribute('href', val);
+            this._scanSocialLinks({ querySelectorAll: sel => sel === 'a[href]' ? [fake] : [] });
+          } catch (_) {}
+          this._addSocialFromUrl(val);
+        }
+        return;
+      }
+      if (Array.isArray(val)) { val.forEach(v => _walkJson(v, depth + 1)); return; }
+      if (typeof val === 'object') {
+        for (const [k, v] of Object.entries(val)) {
+          const kl = k.toLowerCase().replace(/[_\-\s]/g, '');
+          if (typeof v === 'string' && v) {
+            if (PHONE_KEYS.has(kl))  { this._addPhone(v); }
+            if (EMAIL_KEYS.has(kl))  { this._ingestText(v, 'json-data'); }
+            if (SOCIAL_KEYS.has(kl)) { this._addSocialFromUrl(v); }
+          }
+          _walkJson(v, depth + 1);
+        }
+      }
+    };
+
+    // ── Collect all script tag text blocks ────────────────
+    const scripts = Array.from(doc.querySelectorAll('script'));
+    const jsonBlocks = new Set();
+
+    scripts.forEach(s => {
+      const t = (s.textContent || '').trim();
+      if (!t || t.length < 10) return;
+      const type = (s.getAttribute('type') || '').toLowerCase();
+
+      // a) Explicit JSON script tags (Next.js __NEXT_DATA__, JSON-LD, custom)
+      if (type === 'application/json' || type === 'application/ld+json') {
+        jsonBlocks.add(t);
+        return;
+      }
+
+      // b) Inline JS — extract JSON-like blobs:
+      //    var X = {...};  /  window.X = {...};  /  self.__D = {...};
+      const assignRe = /(?:var|let|const|window|self)\s*\.\s*[\w$]+\s*=\s*(\{[\s\S]{20,}?\})\s*;?\s*(?:\/\/|\/\*|$)/g;
+      let am;
+      while ((am = assignRe.exec(t)) !== null) {
+        jsonBlocks.add(am[1]);
+      }
+
+      // c) JSON arrays assigned to variables
+      const arrRe = /(?:var|let|const|window|self)\s*\.\s*[\w$]+\s*=\s*(\[[\s\S]{10,}?\])\s*;/g;
+      while ((am = arrRe.exec(t)) !== null) {
+        jsonBlocks.add(am[1]);
+      }
+
+      // d) Direct social URL strings in any script
+      const urlRe = /https?:\/\/(?:www\.|m\.)?(?:facebook|fb|instagram|twitter|x|linkedin|tiktok|youtube|pinterest|yelp|tripadvisor)\.com\/[^\s'"<>\\]{2,80}/gi;
+      let um;
+      while ((um = urlRe.exec(t)) !== null) {
+        this._addSocialFromUrl(um[0].replace(/['")\]};,]+$/, ''));
+      }
+
+      // e) Tel / email strings in script
+      const telRe = /["']tel:(\+?[\d\s\-().]{6,20})["']/g;
+      while ((am = telRe.exec(t)) !== null) this._addPhone(am[1]);
+
+      const mailRe = /["']mailto:([a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{1,255}\.[a-zA-Z]{2,18})["']/g;
+      while ((am = mailRe.exec(t)) !== null) this._addEmail(am[1], 'javascript-mailto');
+    });
+
+    // ── Parse each JSON block ─────────────────────────────
+    for (const block of jsonBlocks) {
+      try {
+        const parsed = JSON.parse(block);
+        _walkJson(parsed, 0);
+      } catch (_) {
+        // Malformed JSON — try a lighter regex pass for phones & emails
+        const m = block.match(EMAIL_RE) || [];
+        m.forEach(e => this._addEmail(e, 'json-fragment'));
+        const telM = block.match(/"(\+1[2-9]\d{9}|(?:\+[2-9]\d{8,14}))"/g) || [];
+        telM.forEach(p => this._addPhone(p.replace(/"/g, '')));
+      }
+    }
+  }
+
+  /** Add a social link from a raw URL string (called from JSON walker). */
+  _addSocialFromUrl(url) {
+    if (!url || typeof url !== 'string') return;
+    let clean;
+    try { clean = new URL(url).href; } catch (_) { return; }
+    // Reuse the PLATFORMS list from _scanSocialLinks by checking against known domains
+    const QUICK = [
+      { key: 'facebook',  label: 'Facebook',  re: /(?:facebook|fb)\.com\/(?!sharer|share\/|dialog\/|plugins\/)([a-zA-Z0-9._%+\-]+)/i },
+      { key: 'instagram', label: 'Instagram', re: /instagram\.com\/(?!p\/|reel\/|explore\/)([a-zA-Z0-9_.]{1,30})/i },
+      { key: 'twitter',   label: 'Twitter/X', re: /(?:twitter|x)\.com(?!\/(?:intent|share|home|search|hashtag|i|compose|login|signup|oauth)(?:\/|$))\/([a-zA-Z0-9_]{1,50})/i },
+      { key: 'linkedin',  label: 'LinkedIn',  re: /linkedin\.com\/(?:company|in|school)\/([a-zA-Z0-9\-_.]+)/i },
+      { key: 'tiktok',    label: 'TikTok',    re: /tiktok\.com\/@?([a-zA-Z0-9_.]{1,50})/i },
+      { key: 'youtube',   label: 'YouTube',   re: /youtube\.com\/(?:@|channel\/|user\/|c\/)([a-zA-Z0-9\-_]+)/i },
+      { key: 'pinterest', label: 'Pinterest', re: /pinterest\.[a-z.]+\/(?!pin\/|search\/|ideas\/|explore\/|settings\/|_\/)([a-zA-Z0-9_]+)/i },
+      { key: 'yelp',      label: 'Yelp',      re: /yelp\.com\/biz\/([a-zA-Z0-9\-_]+)/i },
+      { key: 'whatsapp',  label: 'WhatsApp',  re: /(?:wa\.me|whatsapp\.com)/i },
+      { key: 'telegram',  label: 'Telegram',  re: /(?:t\.me|telegram\.me)\/([a-zA-Z0-9_]+)/i },
+    ];
+    for (const { key, label, re } of QUICK) {
+      if (re.test(clean)) {
+        if (!this._socialLinks.has(key)) {
+          try {
+            const u   = new URL(clean);
+            const stripped = u.origin + u.pathname.replace(/\/$/, '');
+            this._socialLinks.set(key, { platform: label, url: stripped });
+          } catch (_) {
+            this._socialLinks.set(key, { platform: label, url: clean });
+          }
+        }
+        return;
+      }
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────
+  // 16. RAW HTML TEXT SCAN — scan the raw HTML source string for
+  //     social URLs and phones that might be invisible in the DOM
+  //     (e.g. inside style attributes, encoded HTML entities, etc.)
+  // ───────────────────────────────────────────────────────────
+  _scanRawHtml(html) {
+    if (!html || typeof html !== 'string') return;
+
+    // ── Social URLs anywhere in the raw HTML source ───────
+    const SOCIAL_RE = /https?:\/\/(?:www\.|m\.|web\.)?(?:facebook|fb|instagram|twitter|x|linkedin|tiktok|youtube|pinterest|snapchat|yelp|tripadvisor)\.com\/[^\s'"<>&?#\\]{2,80}/gi;
+    let sm;
+    while ((sm = SOCIAL_RE.exec(html)) !== null) {
+      const url = sm[0].replace(/['"<>&\\/]+$/, '').replace(/\\u002F/g, '/');
+      this._addSocialFromUrl(url);
+    }
+
+    // ── tel: links in any attribute or JSON value ─────────
+    const telRe = /["' >]tel:(\+?[\d\s\-(). ]{6,20})["'<]/gi;
+    let tm;
+    while ((tm = telRe.exec(html)) !== null) {
+      this._addPhone(tm[1].trim());
+    }
+
+    // ── mailto: links — any context (href, data-*, JSON, onclick) ─
+    const mailRe = /mailto:([a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{1,255}\.[a-zA-Z]{2,18})/gi;
+    let mm;
+    while ((mm = mailRe.exec(html)) !== null) {
+      this._addEmail(mm[1], 'raw-html-mailto');
+    }
+
+    // ── Emails in JSON/JS string literals (data props, next.js, API responses) ─
+    // Only match when email is inside quotes — avoids false positives from free text
+    const jsonMailRe = /["']([a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{2,255}\.[a-zA-Z]{2,18})["']/g;
+    let jm;
+    while ((jm = jsonMailRe.exec(html)) !== null) {
+      this._addEmail(jm[1], 'raw-html-json');
+    }
+
+    // ── Phones in JSON string literals — international + common local ─
+    // Only match when phone is inside quotes to avoid false positives
+    const jsonTelRe = /["'](\+\d{1,3}[\s\-.]?[\d\s\-.()]{6,18}\d)["']/g;
+    let jt;
+    while ((jt = jsonTelRe.exec(html)) !== null) {
+      this._addPhone(jt[1].trim());
+    }
+
+    // ── itemprop="telephone" content in raw HTML ──────────
+    const itemTelRe = /itemprop=["']telephone["'][^>]*content=["']([^"']+)["']/gi;
+    let it;
+    while ((it = itemTelRe.exec(html)) !== null) {
+      this._addPhone(it[1].trim());
+    }
+    // Also reversed attribute order
+    const itemTelRe2 = /content=["']([^"']+)["'][^>]*itemprop=["']telephone["']/gi;
+    let it2;
+    while ((it2 = itemTelRe2.exec(html)) !== null) {
+      this._addPhone(it2[1].trim());
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────
+  // 17. LOCALE DETECTION — reads html[lang], og:locale, geo.country
+  //     Returns ISO-3166 two-letter country code (lowercase) or ''.
+  // ───────────────────────────────────────────────────────────
+  _detectLocale(doc) {
+    try {
+      // geo.country meta tag (most explicit)
+      const geo = (doc.querySelector('meta[name="geo.country"]')?.getAttribute('content') || '').trim().toLowerCase().slice(0, 2);
+      if (/^[a-z]{2}$/.test(geo)) return geo;
+
+      // og:locale — format is "language_COUNTRY" e.g. "fr_FR", "en_US", "ro_RO"
+      const ogRaw = (doc.querySelector('meta[property="og:locale"]')?.getAttribute('content') || '').trim().toLowerCase();
+      if (ogRaw) {
+        const parts = ogRaw.replace('-', '_').split('_');
+        const country = parts.length >= 2 ? parts[1].slice(0, 2) : parts[0].slice(0, 2);
+        if (/^[a-z]{2}$/.test(country)) return country;
+      }
+
+      // html[lang] — use language as proxy when country part unavailable
+      const lang = (doc.documentElement?.getAttribute('lang') || '').trim().toLowerCase().slice(0, 2);
+      if (/^[a-z]{2}$/.test(lang)) return lang;
+    } catch (_) {}
+    return '';
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 18. SCHEMA.ORG DEEP EXTRACTION — JSON-LD person/org entities
+  //     Supplements _scanEmbeddedJsonData with type-aware traversal:
+  //     extracts contactPoint.telephone, employee.email, founder.email,
+  //     and stores Person {name, jobTitle} for _personsByEmail.
+  // ───────────────────────────────────────────────────────────
+  _scanSchemaOrg(doc) {
+    const _processNode = (node, depth) => {
+      if (!node || depth > 8) return;
+
+      const items = Array.isArray(node) ? node : [node];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+
+        // Recurse @graph
+        if (item['@graph']) _processNode(item['@graph'], depth + 1);
+
+        const rawType = item['@type'] || '';
+        const type = (Array.isArray(rawType) ? rawType[0] : rawType).toLowerCase().replace(/[^a-z]/g, '');
+
+        // Extract telephone from any entity
+        const tel = item.telephone || item.faxNumber;
+        if (tel) {
+          (Array.isArray(tel) ? tel : [tel]).forEach(t => {
+            if (typeof t === 'string' && t) this._addPhone(t);
+          });
+        }
+
+        // Extract email from any entity
+        const emailVal = item.email;
+        if (emailVal) {
+          (Array.isArray(emailVal) ? emailVal : [emailVal]).forEach(e => {
+            if (typeof e === 'string' && e) this._addEmail(e, 'schema-org');
+          });
+        }
+
+        // Extract physical address from business entities (first found wins)
+        const BIZ_ADDR_TYPES = new Set([
+          'localbusiness','organization','restaurant','store','hotel','cafe','bar',
+          'medicalclinic','dentist','attorney','gym','salon','bakery','school',
+          'museum','library','foodestablishment','automotivebusiness','lodgingbusiness',
+          'sportsactivitylocation','beautysalon','laundry','realestateclinic',
+        ]);
+        if (BIZ_ADDR_TYPES.has(type) && !this._address) {
+          const addr = item.address;
+          if (addr) {
+            let formatted = '';
+            if (typeof addr === 'string') {
+              formatted = addr.trim();
+            } else if (typeof addr === 'object') {
+              const parts = [
+                addr.streetAddress,
+                addr.addressLocality,
+                addr.addressRegion,
+                addr.postalCode,
+              ].filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
+              formatted = parts.join(', ');
+            }
+            if (formatted && formatted.length < 200) this._address = formatted;
+          }
+        }
+
+        // Person entity — store name + jobTitle for later association
+        if (type === 'person') {
+          const nameStr = item.name || [item.givenName, item.familyName].filter(Boolean).join(' ').trim();
+          const titleStr = typeof item.jobTitle === 'string' ? item.jobTitle.trim() : '';
+          const emailStr = typeof emailVal === 'string' ? emailVal.trim().toLowerCase() : '';
+          if (nameStr && emailStr && nameStr.length < 80 && !this._personsByEmail.has(emailStr)) {
+            this._personsByEmail.set(emailStr, { name: nameStr, title: titleStr });
+          }
+        }
+
+        // Recurse into nested contact-bearing properties
+        for (const key of ['contactPoint', 'contactPoints', 'employee', 'employees',
+                            'founder', 'member', 'members', 'department',
+                            'subOrganization', 'location', 'address', 'worksFor']) {
+          const val = item[key];
+          if (val) _processNode(val, depth + 1);
+        }
+      }
+    };
+
+    doc.querySelectorAll('script[type="application/ld+json"]').forEach(s => {
+      try { _processNode(JSON.parse(s.textContent), 0); } catch (_) {}
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 19. vCARD / hCARD MICROFORMAT — class="vcard", class="h-card"
+  //     Common in WordPress (All in One SEO, Yoast), Squarespace,
+  //     and hand-coded business sites using Microformats1/2.
+  // ───────────────────────────────────────────────────────────
+  _scanVcard(doc) {
+    const VCARD_SEL = '.vcard, .h-card, .hcard, [class*="vcard"], [class*="h-card"], [itemtype*="Person"]';
+    try {
+      doc.querySelectorAll(VCARD_SEL).forEach(card => {
+        // Phone
+        const telEl = card.querySelector('.tel, .p-tel, [class*="tel"], a[href^="tel:"]');
+        if (telEl) {
+          const v = (telEl.getAttribute('href') || telEl.textContent || '').replace(/^tel:/i, '').trim();
+          if (v) this._addPhone(v);
+        }
+
+        // Email
+        const emailEl = card.querySelector('.email, .u-email, [class*="email"], a[href^="mailto:"]');
+        let emailStr = '';
+        if (emailEl) {
+          emailStr = (emailEl.getAttribute('href') || emailEl.textContent || '').replace(/^mailto:/i, '').split('?')[0].trim().toLowerCase();
+          if (emailStr) this._addEmail(emailStr, 'vcard');
+        }
+
+        // Name + title → store in _personsByEmail
+        const nameEl  = card.querySelector('.fn, .p-name, [class*="fn"], [class*="p-name"]');
+        const titleEl = card.querySelector('.title, .role, .p-job-title, [class*="role"], [class*="position"]');
+        const name  = nameEl?.textContent?.trim();
+        const title = titleEl?.textContent?.trim();
+        if (name && emailStr && !this._personsByEmail.has(emailStr) && name.length < 80) {
+          this._personsByEmail.set(emailStr, { name, title: title || '' });
+        }
+      });
+    } catch (_) {}
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 20. PERSON CONTEXT — scan team/staff/bio card grids for
+  //     name + job-title associated with each extracted email.
+  //     Runs after sync scanners so emails are already in the map.
+  // ───────────────────────────────────────────────────────────
+  _scanPersonContext(doc) {
+    const EMAIL_RE_LOCAL = /[a-zA-Z0-9._%+\-]{1,64}@[a-zA-Z0-9.\-]{1,255}\.[a-zA-Z]{2,18}/;
+    const CARD_SELECTORS = [
+      '[class*="team-member"]', '[class*="team-item"]', '[class*="team-card"]',
+      '[class*="staff-member"]', '[class*="staff-card"]',
+      '[class*="person-card"]', '[class*="people-card"]',
+      '[class*="employee"]', '[class*="colleague"]',
+      '[class*="bio-card"]', '[class*="profile-card"]',
+      '[class*="member-card"]', '[class*="member-item"]',
+      '[itemtype*="Person"]',
+    ];
+
+    try {
+      const visited = new WeakSet();
+      CARD_SELECTORS.forEach(sel => {
+        doc.querySelectorAll(sel).forEach(card => {
+          if (visited.has(card)) return;
+          visited.add(card);
+
+          const text = card.textContent || '';
+          const emailMatch = text.match(EMAIL_RE_LOCAL);
+          if (!emailMatch) return;
+          const email = emailMatch[0].toLowerCase().trim();
+          if (!this._emails.has(email)) return; // only enrich already-extracted emails
+
+          if (this._personsByEmail.has(email)) return; // already have context
+
+          // Name: prefer heading elements, then elements with name-hinting classes
+          const nameEl = card.querySelector(
+            'h1, h2, h3, h4, h5, h6, ' +
+            '[class*="name"], [class*="title"]:not([class*="job"]):not([class*="position"]):not([class*="role"])'
+          );
+          // Title: role / position / job title elements
+          const titleEl = card.querySelector(
+            '[class*="role"], [class*="position"], [class*="job-title"], ' +
+            '[class*="jobtitle"], [class*="designation"], [class*="subtitle"], ' +
+            'p:first-of-type'
+          );
+
+          const name  = nameEl?.textContent?.trim();
+          const title = titleEl?.textContent?.trim();
+
+          if (name && name.length > 1 && name.length < 70 && name !== title) {
+            this._personsByEmail.set(email, {
+              name,
+              title: (title && title.length > 1 && title.length < 80) ? title : '',
+            });
+          }
+        });
+      });
+    } catch (_) {}
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // RUN ALL SYNCHRONOUS SCANNERS
+  // ───────────────────────────────────────────────────────────
+  _runSyncScanners(doc, rawHtml) {
+    this._scanMailtoLinks(doc);
+    this._scanAttributes(doc);
+    this._scanComments(doc);
+    this._scanCloudflare(doc);
+    this._scanCssObfuscation(doc);
+    this._scanSvg(doc);
+    this._scanInlineScripts(doc);
+    this._scanEmbeddedJsonData(doc);  // JS-rendered sites (Next.js, Squarespace, Wix, etc.)
+    this._scanSchemaOrg(doc);         // deep JSON-LD: contactPoint, employee, founder, Person
+    this._scanVcard(doc);             // Microformats1/2: vcard, h-card
+    this._scanStructuredSections(doc);
+    this._scanSocialLinks(doc);
+    this._scanIframes(doc);
+    // Full-page plain-text walk comes last — catches anything missed above
+    if (doc.body) this._scanPlainText(doc.body);
+    else if (doc.documentElement) this._scanPlainText(doc.documentElement);
+    // Raw HTML pass — catches data hidden in attributes / script / encoded / JSON
+    if (rawHtml) this._scanRawHtml(rawHtml);
+    // Stripped-text fallback — strip all HTML tags from rawHtml and run phone/email
+    // regex directly on clean text. Catches numbers that DOM scanners miss when
+    // the page uses server-rendered CMS, JS frameworks, or unusual markup.
+    if (rawHtml) this._scanStrippedText(rawHtml);
+    // Person context — must run after all email scanners so _emails map is populated
+    this._scanPersonContext(doc);
+  }
+
+  // ───────────────────────────────────────────────────────────
+  // STRIPPED-TEXT SCAN — remove HTML tags, then run _ingestText.
+  // More aggressive than DOM walking — catches everything visible
+  // in the rendered page regardless of element structure.
+  // ───────────────────────────────────────────────────────────
+  _scanStrippedText(html) {
+    if (!html || typeof html !== 'string') return;
+    // Remove script/style blocks first (avoid code false-positives)
+    const stripped = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')           // strip all remaining tags
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)))
+      .replace(/\s{2,}/g, ' ');           // collapse whitespace
+    this._ingestText(stripped, 'stripped-html');
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // PUBLIC: synchronous scan of current page
+  // @param {Document} doc
+  // @param {string}   rawHtml  — optional raw HTML string for extra passes
+  // ───────────────────────────────────────────────────────────
+  scanPage(doc = document, rawHtml = '') {
+    this._countryCode = this._detectLocale(doc);
+    this._runSyncScanners(doc, rawHtml);
+    this._businessName = LeadExtractor.extractBusinessName(doc, this.sourceUrl);
+    return this.getResults();
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // PUBLIC: full async scan (sync + PDFs + OCR)
+  // @param {Document} doc
+  // @param {string}   rawHtml      — optional raw HTML string for extra passes
+  // @param {Function} onOcrProgress — optional (current, total) callback
+  // ───────────────────────────────────────────────────────────
+  async scanPageFull(doc = document, rawHtml = '', onOcrProgress = null) {
+    this._runSyncScanners(doc, rawHtml);
+    this._businessName = LeadExtractor.extractBusinessName(doc, this.sourceUrl);
+    await this._scanPdfs(doc);
+    await this._scanImagesOcr(doc, onOcrProgress);
+    return this.getResults();
+  }
+
+  // ───────────────────────────────────────────────────────────
+  // PUBLIC: async-only enrichment — PDFs + OCR only, no sync re-run.
+  // Call this AFTER scanPage() to add OCR/PDF results without
+  // repeating the sync scanners (avoids double-counting + saves time).
+  // ───────────────────────────────────────────────────────────
+  async scanPageAsync(doc = document, onOcrProgress = null) {
+    await this._scanPdfs(doc);
+    await this._scanImagesOcr(doc, onOcrProgress);
+    return this.getResults();
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // PUBLIC: scan an additional sub-page and merge into this instance
+  // Useful for multi-page scanning (contact, about, team pages).
+  // ───────────────────────────────────────────────────────────
+  scanAdditionalPage(doc, pageUrl, rawHtml = '') {
+    const saved    = this.sourceUrl;
+    this.sourceUrl = pageUrl || saved;
+    this._runSyncScanners(doc, rawHtml);
+    this.sourceUrl = saved;
+    return this; // chainable
+  }
+
+  // ───────────────────────────────────────────────────────────
+  // PUBLIC: get structured results
+  // ───────────────────────────────────────────────────────────
+  getResults() {
+    // Post-process: remove emails whose local part is "email"/"mail" + another email's local on the same domain.
+    // e.g. if both "dentiservice@yahoo.com" and "emaildentiservice@yahoo.com" exist, drop the prefixed one.
+    for (const [key] of Array.from(this._emails)) {
+      const at    = key.indexOf('@');
+      const local = key.slice(0, at);
+      const dom   = key.slice(at + 1);
+      const m     = local.match(/^e?mail(.+)$/);
+      if (m) {
+        const stripped = m[1] + '@' + dom;
+        if (this._emails.has(stripped)) this._emails.delete(key);
+      }
+    }
+
+    const emails = Array.from(this._emails.values()).map(e => {
+      const person = this._personsByEmail.get(e.email);
+      if (!person) return e;
+      return Object.assign({}, e, {
+        personName:  person.name  || '',
+        personTitle: person.title || '',
+      });
+    });
+    const phones = Array.from(this._phones.values());
+    const generic   = emails.filter(e => e.type === 'generic').length;
+    const roleBased = emails.filter(e => e.type === 'role-based').length;
+    const personal  = emails.filter(e => e.type === 'personal').length;
+
+    return {
+      emails,
+      phones,
+      socialLinks:  Array.from(this._socialLinks.values()),
+      businessName: this._businessName || '',
+      address:      this._address      || '',
+      counts: {
+        totalEmails: emails.length,
+        totalPhones: phones.length,
+        generic,
+        roleBased,
+        personal
+      }
+    };
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // STATIC: extract a human-readable business name from a page
+  // Priority: og:site_name → header/nav brand text → title →
+  //           H1 → domain name fallback
+  // ───────────────────────────────────────────────────────────
+  static extractBusinessName(doc, sourceUrl) {
+    const BLOCKED = new Set([
+      // Navigation / UI elements
+      'home', 'menu', 'search', 'chat', 'help', 'back', 'next', 'close',
+      'open', 'login', 'register', 'sign in', 'sign up', 'log in', 'log out',
+      'start', 'demo', 'trial', 'buy', 'shop', 'cart', 'checkout', 'order',
+      'submit', 'send', 'call', 'book', 'schedule', 'apply',
+      // Third-party widgets / scripts that inject text into the DOM
+      'recaptcha', 'captcha', 'cookie', 'cookies', 'gdpr', 'privacy',
+      'powered by', 'loading', 'please wait', 'error', 'warning',
+      // Page sections that leak into brand selectors
+      'blog', 'news', 'events', 'gallery', 'services', 'products', 'team',
+      'staff', 'careers', 'jobs', 'pricing', 'plans', 'faq', 'support',
+      'contact', 'about', 'portfolio', 'clients', 'partners', 'awards',
+      // Romanian common words
+      'acasa', 'despre', 'servicii', 'contact', 'programare', 'echipa',
+      'galerie', 'noutati', 'oferta', 'tarife', 'preturi', 'cariere',
+      // Generic catch-all
+      'home', 'index', 'welcome', 'bine ai venit', 'smile with confidence',
+      'our vision your smile', 'clinica ta moderna',
+    ]);
+
+    function isValid(name) {
+      if (!name || typeof name !== 'string') return false;
+      const n = name.trim();
+      if (n.length < 3 || n.length > 80) return false;
+      const lower = n.toLowerCase().replace(/\s+/g, ' ').trim();
+      if (BLOCKED.has(lower)) return false;
+      // Single common-word UI terms (even capitalised like "Chat", "Menu")
+      if (BLOCKED.has(lower.split(' ')[0])) return false;
+      if (/^\d+$/.test(n)) return false;
+      // Reject if it looks like a sentence (too many words with no brand cues)
+      const words = n.split(/\s+/);
+      if (words.length > 7) return false;
+      return true;
+    }
+
+    function cleanText(text) {
+      return (text || '').replace(/\s+/g, ' ').trim();
+    }
+
+    // 1. og:site_name — most explicit signal
+    try {
+      const meta = doc.querySelector('meta[property="og:site_name"], meta[name="og:site_name"]');
+      const siteName = meta?.getAttribute('content');
+      if (isValid(siteName)) return siteName.trim();
+    } catch (_) {}
+
+    // 2. Header / nav brand elements (logo text, navbar brand)
+    const brandSelectors = [
+      'header .navbar-brand', 'header .brand', 'header .logo',
+      'header [class*="logo"]', 'header [class*="brand"]',
+      'nav .navbar-brand', 'nav .brand', 'nav .logo',
+      'nav [class*="logo"]', 'nav [class*="brand"]',
+      '[class*="site-title"]', '[class*="site-logo"]',
+    ];
+    for (const sel of brandSelectors) {
+      try {
+        const el = doc.querySelector(sel);
+        if (el) {
+          const text = cleanText(el.textContent).split('\n')[0].trim();
+          if (isValid(text) && text.length < 60) return text;
+        }
+      } catch (_) {}
+    }
+
+    // 3. Page <title> — first segment before separator characters
+    try {
+      const title = doc.querySelector('title')?.textContent?.trim();
+      if (title) {
+        const segment = title.split(/\s*[-|–\/·»:,]\s*/)[0]?.trim();
+        if (isValid(segment) && segment.length < 60) return segment;
+      }
+    } catch (_) {}
+
+    // 4. First <h1>
+    try {
+      const h1 = cleanText(doc.querySelector('h1')?.textContent);
+      if (isValid(h1) && h1.length < 60) return h1;
+    } catch (_) {}
+
+    // 5. Domain name fallback — e.g. "laser-dent-medical" → "Laser Dent Medical"
+    if (sourceUrl) {
+      try {
+        const hostname = new URL(sourceUrl).hostname.replace(/^www\./i, '').split('.')[0];
+        const name = hostname.split(/[-_]+/).filter(Boolean)
+          .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(' ');
+        if (isValid(name)) return name;
+      } catch (_) {}
+    }
+
+    return '';
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // STATIC HELPERS (re-used by BulkExtractor)
+  // ───────────────────────────────────────────────────────────
+
+  /** Random delay 1.5–4 s for rate limiting */
+  static randomDelay() {
+    const ms = 1500 + Math.random() * 2500;
+    return new Promise(r => setTimeout(r, ms));
+  }
+
+  static decodeCloudflareEmail(encoded) {
+    const inst = new LeadExtractor();
+    return inst._decodeCfEmail(encoded);
+  }
+}
+
+
+// ─────────────────────────────────────────────────────────────
+// BulkExtractor — CSV URL list processing
+// ─────────────────────────────────────────────────────────────
+
+class BulkExtractor {
+
+  /**
+   * @param {object} options — same as LeadExtractor options
+   */
+  constructor(options = {}) {
+    this.options  = options;
+    this.results  = [];
+    this.progress = { current: 0, total: 0, status: 'idle', currentUrl: '' };
+    this._aborted = false;
+  }
+
+  /**
+   * Process an array of URL strings.
+   * @param {string[]} urls
+   * @param {Function} onProgress  — called with progress object after each URL
+   * @returns {Promise<object[]>}  — array of per-URL result objects
+   */
+  async processUrls(urls, onProgress = null) {
+    this.progress.total  = urls.length;
+    this.progress.status = 'running';
+    this._aborted        = false;
+    this.results         = new Array(urls.length).fill(null);
+
+    // Process in batches of CONCURRENCY — parallel fetch with a polite gap between batches.
+    const CONCURRENCY = 5;
+    let completedCount = 0;
+
+    for (let batchStart = 0; batchStart < urls.length && !this._aborted; batchStart += CONCURRENCY) {
+      const batchEnd   = Math.min(batchStart + CONCURRENCY, urls.length);
+      const batchSlice = urls.slice(batchStart, batchEnd);
+
+      // Announce all URLs in batch as "scanning"
+      for (let j = 0; j < batchSlice.length; j++) {
+        const url = (batchSlice[j] || '').trim();
+        if (!url) continue;
+        this.progress.current    = batchStart + j + 1;
+        this.progress.currentUrl = url;
+        this.progress.phase      = 'scanning';
+        if (onProgress) onProgress({ ...this.progress });
+      }
+
+      // Fetch all URLs in batch in parallel
+      await Promise.allSettled(batchSlice.map(async (rawUrl, j) => {
+        if (this._aborted) return;
+        const idx = batchStart + j;
+        const url = (rawUrl || '').trim();
+        if (!url) return;
+
+        let result;
+        try {
+          result = await this._fetchAndExtract(url);
+        } catch (_) {
+          result = { url, status: 'error', error: 'Connection failed', emails: [], phones: [] };
+        }
+
+        this.results[idx] = result;
+        completedCount++;
+
+        // Notify completion for this URL
+        this.progress.current          = completedCount;
+        this.progress.phase            = 'url_done';
+        this.progress.completedUrl     = url;
+        this.progress.completedResult  = result;
+        if (onProgress) onProgress({ ...this.progress });
+      }));
+
+      // Persist lightweight progress checkpoint
+      await _saveBulkProgress(batchEnd - 1, urls, []);
+
+      // Polite delay between batches (skip after last batch)
+      if (batchEnd < urls.length && !this._aborted) {
+        await new Promise(r => setTimeout(r, 800));
+      }
+    }
+
+    // Filter out any nulls (skipped empty lines)
+    this.results = this.results.filter(Boolean);
+
+    this.progress.status = this._aborted ? 'aborted' : 'done';
+    if (!this._aborted) await _clearBulkProgress();
+
+    if (onProgress) onProgress({ ...this.progress });
+    return this.results;
+  }
+
+  abort() {
+    this._aborted        = true;
+    this.progress.status = 'aborted';
+  }
+
+  getPartialResults() {
+    return this.results;
+  }
+
+  /** Send a fetchUrl message to the background service worker. */
+  async _fetchRaw(url) {
+    try {
+      const response = await chrome.runtime.sendMessage({ action: 'fetchUrl', url });
+      return response || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * Discover sub-pages to scan from the homepage document.
+   * Returns up to MAX_SUB_PAGES absolute URLs from contact/about/team paths.
+   * Combines known path patterns + in-page link discovery.
+   */
+  _discoverSubPages(doc, baseUrl, MAX_SUB_PAGES = 2) {
+    const relevantPaths = typeof RELEVANT_PATHS !== 'undefined' ? RELEVANT_PATHS : [];
+    const relevantKeywords = typeof RELEVANT_LINK_KEYWORDS !== 'undefined' ? RELEVANT_LINK_KEYWORDS : [
+      'contact', 'about', 'team', 'reach', 'touch', 'connect', 'location', 'office'
+    ];
+
+    let origin;
+    try { origin = new URL(baseUrl).origin; } catch (_) { return []; }
+
+    const candidates = new Set();
+
+    // 1. Known predictable paths against the site origin
+    for (const path of relevantPaths) {
+      try { candidates.add(new URL(path, origin).href); } catch (_) {}
+    }
+
+    // 2. Links found inside the homepage (footer, nav, etc.)
+    try {
+      for (const a of doc.querySelectorAll('a[href]')) {
+        const href = (a.getAttribute('href') || '').trim();
+        if (!href || href.startsWith('#') || href.startsWith('javascript')) continue;
+        let abs;
+        try { abs = new URL(href, baseUrl).href; } catch (_) { continue; }
+        // Must be on the same origin
+        if (!abs.startsWith(origin)) continue;
+        const path = abs.replace(origin, '').toLowerCase();
+        if (relevantKeywords.some(kw => path.includes(kw))) candidates.add(abs);
+      }
+    } catch (_) {}
+
+    // Remove the homepage itself and limit to MAX_SUB_PAGES
+    return Array.from(candidates)
+      .filter(u => u.replace(/\/+$/, '') !== baseUrl.replace(/\/+$/, ''))
+      .slice(0, MAX_SUB_PAGES);
+  }
+
+  /** Fetch a URL via background script (avoids CORS) and extract contacts. */
+  async _fetchAndExtract(rawUrl) {
+    const url = rawUrl.startsWith('http') ? rawUrl : 'https://' + rawUrl;
+
+    const response = await this._fetchRaw(url);
+
+    if (!response) {
+      return { url, status: 'error', error: 'Extension messaging failed', emails: [], phones: [] };
+    }
+
+    // Blocked by site
+    if (response.status === 403 || response.status === 429) {
+      return {
+        url,
+        status:     'blocked',
+        statusCode: response.status,
+        emails:     [],
+        phones:     []
+      };
+    }
+
+    // Other HTTP errors
+    if (response.status && response.status >= 400) {
+      return {
+        url,
+        status:     'error',
+        statusCode: response.status,
+        error:      `HTTP ${response.status}`,
+        emails:     [],
+        phones:     []
+      };
+    }
+
+    if (!response.html) {
+      return { url, status: 'error', error: 'Empty response body', emails: [], phones: [] };
+    }
+
+    // Parse homepage and run sync scanners
+    const parser    = new DOMParser();
+    const doc       = parser.parseFromString(response.html, 'text/html');
+    const extractor = new LeadExtractor({ ...this.options, sourceUrl: url });
+    extractor.scanPage(doc, response.html);
+
+    // Sub-page scanning — skip only when homepage already has both emails AND
+    // phones (saves bandwidth); scan sub-pages when either contact type is missing.
+    const homeResults = extractor.getResults();
+    if (homeResults.emails.length === 0 || homeResults.phones.length === 0) {
+      const subPages = this._discoverSubPages(doc, url, 2);
+      // Fetch sub-pages in parallel (max 2 — keeps bulk processing fast)
+      await Promise.allSettled(subPages.map(async pageUrl => {
+        if (this._aborted) return;
+        const subResp = await this._fetchRaw(pageUrl);
+        if (!subResp?.html || subResp.status >= 400) return;
+        const subDoc = parser.parseFromString(subResp.html, 'text/html');
+        extractor.scanAdditionalPage(subDoc, pageUrl, subResp.html);
+      }));
+    }
+
+    const results = extractor.getResults();
+
+    // ── Website quality signals (TechStack + Lead Score) ─────
+    // These run on the already-parsed homepage doc — zero extra fetches.
+    let techStack = [];
+    let leadScore = null;
+    try {
+      if (typeof window !== 'undefined' && window.TechStackDetector) {
+        techStack = window.TechStackDetector.detect(doc) || [];
+      }
+      if (typeof window !== 'undefined' && window.DetectorEngine) {
+        const detResults = window.DetectorEngine.run(doc, { url }) || [];
+        if (detResults.length) {
+          const scoreSum = window.DetectorEngine.scoreSummary(detResults);
+          leadScore = scoreSum?.score ?? null;
+        }
+      }
+    } catch (_) {}
+
+    return { url, status: 'success', ...results, techStack, leadScore };
+  }
+
+  // ── Static resume helpers ─────────────────────────────────
+
+  static async getSavedProgress() {
+    return new Promise(resolve => {
+      try {
+        chrome.storage.local.get(BULK_PROGRESS_KEY, data => {
+          resolve(data[BULK_PROGRESS_KEY] || null);
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  static async clearSavedProgress() {
+    return new Promise(resolve => {
+      try {
+        chrome.storage.local.remove(BULK_PROGRESS_KEY, resolve);
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+}
+
+
+// ─────────────────────────────────────────────────────────────
+// MODULE-LEVEL HELPERS
+// ─────────────────────────────────────────────────────────────
+
+function _mapSourceType(source) {
+  if (source === 'pdf')       return 'PDF';
+  if (source === 'image-ocr') return 'Image-OCR';
+  return 'Website';
+}
+
+async function _saveBulkProgress(currentIndex, urls, results) {
+  try {
+    // Save only lightweight progress info — never the full URL/result arrays.
+    // chrome.storage.local has a 5 MB limit; serialising hundreds of URLs + results
+    // per iteration would silently fail and lose resume state.
+    // The UI resume banner uses le_bulk_interrupted (managed by background.js),
+    // so this key is only needed for BulkExtractor.getSavedProgress().
+    await chrome.storage.local.set({
+      [BULK_PROGRESS_KEY]: {
+        currentIndex,
+        total:     urls.length,
+        timestamp: Date.now(),
+      }
+    });
+  } catch (_) {}
+}
+
+async function _clearBulkProgress() {
+  try {
+    await chrome.storage.local.remove(BULK_PROGRESS_KEY);
+  } catch (_) {}
+}
+
+
+// ─────────────────────────────────────────────────────────────
+// EXPORTS — exposed on window so popup.js can use without ES modules
+// ─────────────────────────────────────────────────────────────
+
+if (typeof window !== 'undefined') {
+  window.LeadExtractor            = LeadExtractor;
+  window.BulkExtractor            = BulkExtractor;
+  window.DEFAULT_BLACKLIST_DOMAINS = DEFAULT_BLACKLIST_DOMAINS;
+  window.RELEVANT_PATHS           = RELEVANT_PATHS;
+  window.EMAIL_RE                 = EMAIL_RE;
+}

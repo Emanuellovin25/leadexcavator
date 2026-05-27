@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings — Lead Extractor</title>
+  <!-- Apply saved theme instantly before paint to avoid flash -->
+  <script>
+    try {
+      var t = localStorage.getItem('le_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+    } catch(e) {}
+  </script>
+  <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="../popup/popup.css">
+  <style>
+    /* Override popup.css globals that break settings scroll */
+    html, body { overflow: unset !important; height: auto !important; }
+    .popup-wrapper { overflow: unset !important; height: auto !important; max-height: unset !important; }
+  </style>
+</head>
+<body>
+
+<div class="settings-page" id="settings-page">
+
+  <!-- ══════════════════════════════════════════════════
+       TOP BAR
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-topbar">
+    <div class="settings-topbar-left">
+      <button class="btn-icon" id="btn-back" aria-label="Back">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <div class="settings-logo">
+        <div class="settings-logo-mark">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+          </svg>
+        </div>
+        <div>
+          <div class="settings-logo-name">Lead Extractor</div>
+          <div class="settings-logo-tag">Settings</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       ACCOUNT ZONE — Referral Stats, Plan, Invite, ZeroBounce
+  ══════════════════════════════════════════════════ -->
+  <div class="monetize-zone" id="account-monetize-zone" style="padding: 0 16px 8px;">
+
+    <!-- Referral Stats Strip -->
+    <div class="ref-stats-strip" id="ref-stats-strip">
+      <div class="ref-stats-header">
+        <span class="ref-stats-title">Referral Stats</span>
+        <div class="ref-stats-code-wrap">
+          <span class="ref-stats-code-lbl">your code</span>
+          <span class="ref-stats-code" id="ref-stats-code" title="Click to copy your referral code">—</span>
+        </div>
+      </div>
+      <div class="ref-stats-grid">
+        <div class="ref-stat">
+          <span class="ref-stat-num loading" id="ref-stat-installs">·</span>
+          <span class="ref-stat-lbl">Installs</span>
+        </div>
+        <div class="ref-stat-div"></div>
+        <div class="ref-stat">
+          <span class="ref-stat-num loading" id="ref-stat-paid">·</span>
+          <span class="ref-stat-lbl">Paid</span>
+        </div>
+        <div class="ref-stat-div"></div>
+        <div class="ref-stat">
+          <span class="ref-stat-num ref-stat-gold loading" id="ref-stat-days">·</span>
+          <span class="ref-stat-lbl">Free Days</span>
+        </div>
+      </div>
+      <div class="ref-bonus-banner" id="ref-bonus-banner">
+        <span class="ref-bonus-dot"></span>
+        <span id="ref-bonus-label">Unlimited bonus active</span>
+      </div>
+    </div>
+
+    <!-- Promo Cards: Unlimited Plan + Invite a Friend -->
+    <div class="promo-cards">
+      <div class="promo-card promo-plan">
+        <div class="promo-plan-heading-row">
+          <span class="promo-plan-crown">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20M5 20l-1-9 5 4 3-7 3 7 5-4-1 9"/></svg>
+          </span>
+          <span class="promo-plan-heading">Unlimited Plan</span>
+        </div>
+        <p class="promo-plan-desc">Everything you need. No limits.</p>
+        <p class="promo-plan-price-big"><span class="promo-plan-amount">$9.99</span><span class="promo-plan-period"> /mo</span></p>
+        <ul class="promo-plan-list">
+          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unlimited bulk scans</span></li>
+          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>90 days history</span></li>
+          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>250 email verifications/month</span></li>
+        </ul>
+        <button class="promo-plan-cta" id="btn-upgrade-pro">Upgrade Now &rarr;</button>
+      </div>
+
+      <div class="promo-card promo-referral">
+        <div class="promo-referral-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+        </div>
+        <p class="promo-referral-title">Invite a friend</p>
+        <p class="promo-referral-highlight">Get 14 days free</p>
+        <p class="promo-referral-sub">when they subscribe</p>
+        <p class="promo-referral-note">More friends, more free days for you.</p>
+        <button class="promo-referral-cta" id="btn-referral">&#127873; Invite &amp; Earn</button>
+      </div>
+    </div>
+
+    <!-- ZeroBounce Verification Widget -->
+    <div class="zb-widget" id="zb-widget">
+      <div class="zb-lock-overlay" id="zb-lock-overlay">
+        <div class="zb-lock-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </div>
+        <p class="zb-lock-title">250 Verifications / month</p>
+        <p class="zb-lock-sub">99% accuracy · removes bounces before you send</p>
+        <button class="zb-lock-cta" id="zb-lock-upgrade-btn">Unlock with Unlimited →</button>
+      </div>
+      <div class="zb-content" id="zb-content">
+        <div class="zb-header">
+          <span class="zb-title">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            Email Verification
+          </span>
+          <label class="zb-toggle" title="Verificare automată la scanare">
+            <input type="checkbox" id="zb-auto-toggle">
+            <span class="zb-toggle-track"><span class="zb-toggle-thumb"></span></span>
+            <span class="zb-toggle-lbl">Auto</span>
+          </label>
+        </div>
+        <div class="zb-bar-row">
+          <div class="zb-bar-bg"><div class="zb-bar-fill" id="zb-bar-fill"></div></div>
+          <span class="zb-bar-label" id="zb-bar-label">0 / 250</span>
+        </div>
+        <div class="zb-topup-row" id="zb-topup-row" style="display:none">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#00d4aa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+          <span id="zb-topup-count">0</span> credite extra disponibile
+        </div>
+        <div class="zb-actions">
+          <button class="zb-btn zb-btn--topup" id="zb-btn-topup">+500 credite · $5.99</button>
+          <button class="zb-btn zb-btn--export" id="zb-btn-export">Export CSV</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /account-monetize-zone -->
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 1 — ACCOUNT
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">Account</div>
+    <div class="settings-card">
+
+      <!-- Email Verification Usage -->
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">Email Verification</div>
+          <div class="settings-row-desc">We check each email address against DNS records before you send — no API key needed. Free plan includes 50/month, Unlimited includes 500/month.</div>
+        </div>
+        <!-- Any plan: show usage bar -->
+        <div id="verif-usage-block">
+          <div class="usage-header-row">
+            <span class="usage-label" id="verif-usage-label">0 / 50 verifications used this month</span>
+            <span class="usage-plan-badge" id="verif-plan-badge">FREE</span>
+          </div>
+          <div class="usage-bar-track">
+            <div class="usage-bar-fill fill-safe" id="verif-bar-fill" style="width: 0%"></div>
+          </div>
+          <p class="usage-reset-note" id="verif-reset-note">Resets on the 1st of next month</p>
+        </div>
+      </div>
+
+      <!-- Google Account -->
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">Google Account</div>
+          <div class="settings-row-desc">Connect your Google account so you can export contacts straight to Google Sheets with one click.</div>
+        </div>
+        <!-- Disconnected state (default) -->
+        <div class="google-state" id="google-disconnected">
+          <div class="google-status-pill">
+            <span class="google-dot dot-off"></span>
+            <span class="google-status-text">Not connected</span>
+          </div>
+          <button class="btn-google-connect" id="btn-google-connect">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            Connect Google Account
+          </button>
+        </div>
+        <!-- Connecting state -->
+        <div class="google-state google-connecting" id="google-connecting" style="display:none">
+          <div class="spinner-sm"></div>
+          <span class="google-status-text">Connecting to Google…</span>
+        </div>
+        <!-- Connected state -->
+        <div class="google-state google-state-connected" id="google-connected" style="display:none">
+          <div class="google-avatar" id="google-avatar">G</div>
+          <div class="google-info">
+            <span class="google-email" id="google-email">user@gmail.com</span>
+            <span class="google-sublabel">Connected · Google Sheets export enabled</span>
+          </div>
+          <button class="btn-google-disconnect" id="btn-google-disconnect">Disconnect</button>
+        </div>
+      </div>
+
+
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 2 — PHONE FORMAT
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">Phone Format</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">How should phone numbers look?</div>
+          <div class="settings-row-desc">International format works everywhere in the world and is recommended. Local format drops the country code for a shorter number.</div>
+        </div>
+        <div class="seg-control" id="seg-phone" role="group" aria-label="Phone format">
+          <button class="seg-btn active" data-value="international" id="seg-phone-intl">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            International
+            <span class="seg-example">+40721000000</span>
+          </button>
+          <button class="seg-btn" data-value="local" id="seg-phone-local">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.61 3.38 2 2 0 0 1 3.6 1.18h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.77a16 16 0 0 0 6.29 6.29l.95-.95a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            Local
+            <span class="seg-example">0721000000</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 2b — CSV DELIMITER
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">CSV Export Delimiter</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">Column separator in exported CSV files</div>
+          <div class="settings-row-desc">Use semicolon (;) for Excel on European locales. Use comma (,) for Google Sheets, Airtable, and US/UK Excel.</div>
+        </div>
+        <div class="seg-control" id="seg-csv-delimiter" role="group" aria-label="CSV delimiter">
+          <button class="seg-btn active" data-value=";">
+            Semicolon&nbsp;<span class="seg-example">a;b;c</span>
+          </button>
+          <button class="seg-btn" data-value=",">
+            Comma&nbsp;<span class="seg-example">a,b,c</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 3 — DOMAIN BLACKLIST
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">Domain Blacklist</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">Skip these email addresses</div>
+          <div class="settings-row-desc">Any email that matches these domains or prefixes will be automatically ignored — they are usually spam traps, test accounts, or placeholder addresses that nobody reads.</div>
+        </div>
+        <div class="blacklist-tags" id="blacklist-tags">
+          <!-- Tags rendered by JS -->
+        </div>
+        <div class="blacklist-add-wrap">
+          <input
+            type="text"
+            id="input-blacklist"
+            class="blacklist-input"
+            placeholder="e.g. noreply  or  spam.com"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="100"
+          >
+          <button class="btn-blacklist-add" id="btn-blacklist-add">Add</button>
+        </div>
+        <p class="blacklist-hint">Press Enter or click Add. Matches on full domain (spam.com) or email prefix (noreply).</p>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 3b — ICP KEYWORDS
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">ICP Keywords</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">Ideal Customer Profile</div>
+          <div class="settings-row-desc">Each scanned lead is tagged "ICP" if the business name or domain matches any keyword. Use industry terms, city names, or niche identifiers (e.g. "dentist", "Cluj", "ecommerce").</div>
+        </div>
+        <div class="blacklist-tags" id="icp-tags">
+          <!-- Tags rendered by JS -->
+        </div>
+        <div class="blacklist-add-wrap">
+          <input
+            type="text"
+            id="input-icp"
+            class="blacklist-input"
+            placeholder="e.g. dentist  or  Cluj"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="60"
+          >
+          <button class="btn-blacklist-add" id="btn-icp-add">Add</button>
+        </div>
+        <p class="blacklist-hint">Press Enter or click Add. Case-insensitive. Up to 20 keywords.</p>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 4 — APPEARANCE
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">Appearance</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="row-label-group">
+          <div class="settings-row-label">Theme</div>
+          <div class="settings-row-desc">Choose how the extension looks. Dark is easier on the eyes at night; Light is cleaner in bright rooms.</div>
+        </div>
+        <div class="seg-control seg-theme" id="seg-theme" role="group" aria-label="Theme">
+          <button class="seg-btn active" data-value="dark" id="seg-theme-dark">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            Dark
+          </button>
+          <button class="seg-btn" data-value="light" id="seg-theme-light">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            Light
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 5 — KEYBOARD SHORTCUTS
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section">
+    <div class="settings-section-title">Keyboard Shortcuts</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="settings-row-desc" style="margin-bottom:14px">These shortcuts work while you are looking at results inside the extension popup. They cannot be changed.</div>
+        <div class="shortcut-list">
+          <div class="shortcut-item">
+            <span class="shortcut-desc">Export results as CSV</span>
+            <div class="shortcut-keys">
+              <kbd class="kbd kbd-mod">⌘</kbd>
+              <span class="kbd-sep">+</span>
+              <kbd class="kbd">S</kbd>
+            </div>
+          </div>
+          <div class="shortcut-item">
+            <span class="shortcut-desc">Select all contacts</span>
+            <div class="shortcut-keys">
+              <kbd class="kbd kbd-mod">⌘</kbd>
+              <span class="kbd-sep">+</span>
+              <kbd class="kbd">A</kbd>
+            </div>
+          </div>
+          <div class="shortcut-item">
+            <span class="shortcut-desc">Go back to main menu</span>
+            <div class="shortcut-keys">
+              <kbd class="kbd">ESC</kbd>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       SECTION 6 — UPGRADE  (hidden on Pro plan via JS)
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section" id="section-upgrade">
+    <div class="settings-section-title">Upgrade to Pro</div>
+    <div class="settings-card upgrade-card">
+      <div class="upgrade-header">
+        <div class="upgrade-badge-wrap">
+          <span class="upgrade-badge">PRO</span>
+        </div>
+        <p class="upgrade-headline">Unlock the full power</p>
+        <p class="upgrade-sub">Everything in the free plan, plus:</p>
+      </div>
+      <ul class="upgrade-features">
+        <li class="upgrade-feature">
+          <span class="upgrade-check">✓</span>
+          <span><strong>Unlimited extractions</strong> — no monthly cap, ever</span>
+        </li>
+        <li class="upgrade-feature">
+          <span class="upgrade-check">✓</span>
+          <span><strong>Bulk CSV processing</strong> — upload up to 5,000 URLs at once</span>
+        </li>
+        <li class="upgrade-feature">
+          <span class="upgrade-check">✓</span>
+          <span><strong>Email verification</strong> — check every address before you hit send</span>
+        </li>
+        <li class="upgrade-feature">
+          <span class="upgrade-check">✓</span>
+          <span><strong>Google Sheets export</strong> — push contacts straight to your spreadsheet</span>
+        </li>
+        <li class="upgrade-feature">
+          <span class="upgrade-check">✓</span>
+          <span><strong>Phone number extraction</strong> — grab mobile and landline numbers too</span>
+        </li>
+        <li class="upgrade-feature">
+          <span class="upgrade-check">✓</span>
+          <span><strong>Full history</strong> — keep all your past scans forever</span>
+        </li>
+      </ul>
+      <button class="btn-upgrade" id="btn-upgrade">
+        Upgrade to Unlimited — <span id="upgrade-price-label">loading…</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      <p class="upgrade-note">Monthly subscription · Cancel anytime</p>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════════════════════════════════════
+       FOOTER LINKS
+  ══════════════════════════════════════════════════ -->
+  <div class="settings-section settings-footer-links">
+    <div class="settings-card">
+      <button class="settings-link" id="btn-open-history">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="link-lbl">View History</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <p class="settings-version" id="settings-version">v1.0.0</p>
+
+</div><!-- /settings-page -->
+
+
+<!-- ══════════════════════════════════════════════════
+     TOAST
+══════════════════════════════════════════════════ -->
+<div class="settings-toast" id="settings-toast">
+  <svg id="toast-icon-ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+  <svg id="toast-icon-err" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="display:none"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+  <span id="settings-toast-msg">Saved!</span>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     MODAL: INVITE & EARN
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-referral">
+  <div class="modal-card">
+    <div class="ref-modal-hero">
+      <button class="btn-icon modal-close" id="modal-referral-close" aria-label="Close" style="position:absolute;top:16px;right:16px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+      <div class="ref-modal-icon">🎁</div>
+      <p class="ref-modal-title">Invite &amp; Earn</p>
+      <p class="ref-modal-sub">Share your link. Get <strong>14 free days</strong> of Unlimited every time a friend subscribes.</p>
+    </div>
+    <div class="ref-link-box" id="ref-link-box">
+      <span class="ref-link-text" id="ref-link-display">Generating your link…</span>
+      <button class="ref-link-copy-btn" id="ref-link-copy-btn">Copy</button>
+    </div>
+    <div class="ref-modal-stats">
+      <div class="ref-modal-stat-card">
+        <span class="ref-modal-stat-num" id="ref-modal-paid-num">0</span>
+        <span class="ref-modal-stat-lbl">Paid friends</span>
+      </div>
+      <div class="ref-modal-stat-card">
+        <span class="ref-modal-stat-num ref-stat-gold" id="ref-modal-days-num">0</span>
+        <span class="ref-modal-stat-lbl">Free days earned</span>
+      </div>
+      <div class="ref-modal-stat-card">
+        <span class="ref-modal-stat-num" id="ref-modal-installs-num">0</span>
+        <span class="ref-modal-stat-lbl">Installs</span>
+      </div>
+    </div>
+    <p class="ref-how-title">How it works</p>
+    <div class="ref-how-steps">
+      <div class="ref-how-step">
+        <span class="ref-how-num">1</span>
+        <span class="ref-how-text">Copy your unique link and share it with friends</span>
+      </div>
+      <div class="ref-how-step">
+        <span class="ref-how-num">2</span>
+        <span class="ref-how-text">They install Lead Excavator using your link</span>
+      </div>
+      <div class="ref-how-step">
+        <span class="ref-how-num">3</span>
+        <span class="ref-how-text">When they subscribe, you get <strong>14 free days</strong> of Unlimited — stacks with every referral</span>
+      </div>
+    </div>
+    <div class="ref-modal-bonus" id="ref-modal-bonus">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span id="ref-modal-bonus-label">Your Unlimited bonus is active</span>
+    </div>
+  </div>
+</div>
+
+<script src="../utils/config.js"></script>
+<script src="../utils/storage.js"></script>
+<script src="../utils/subscription.js"></script>
+<script src="../utils/referral.js"></script>
+<script src="../utils/verifier.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

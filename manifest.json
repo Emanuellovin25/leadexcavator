@@ -1,0 +1,91 @@
+{
+  "manifest_version": 3,
+  "name": "Lead Excavator - Email, Phone & Maps Scraper",
+  "short_name": "Lead Excavator",
+  "version": "1.0.0",
+  "description": "Extract emails, phones and social links from Google Maps and any website. Bulk CSV upload, ZeroBounce verification & instant export.",
+  "minimum_chrome_version": "114",
+
+  "icons": {
+    "16":  "assets/icon16.png",
+    "48":  "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+
+  "action": {
+    "default_icon": {
+      "16":  "assets/icon16.png",
+      "48":  "assets/icon48.png",
+      "128": "assets/icon128.png"
+    },
+    "default_title": "Lead Excavator"
+  },
+
+  "background": {
+    "service_worker": "background/background.js",
+    "type": "module"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content/content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+
+  "permissions": [
+    "activeTab",
+    "storage",
+    "notifications",
+    "identity",
+    "scripting",
+    "tabs",
+    "sidePanel",
+    "downloads"
+  ],
+
+  "host_permissions": [
+    "<all_urls>"
+  ],
+
+  "oauth2": {
+    "client_id": "1031673809108-lg4afaue1c4iq2d8n4m6p0dvmlhd50go.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets",
+      "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/userinfo.email"
+    ]
+  },
+
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "libs/tesseract/dist/tesseract.min.js",
+        "libs/tesseract/dist/worker.min.js",
+        "libs/tesseract/core/tesseract-core.wasm.js",
+        "libs/tesseract/lang/eng.traineddata",
+        "pages/history.html",
+        "pages/settings.html",
+        "pages/dashboard.html",
+        "pages/dashboard.js",
+        "pages/graphify.html",
+        "pages/graphify.js",
+        "pages/graphify.css",
+        "libs/d3/d3.min.js",
+        "assets/*",
+        "libs/tesseract/LICENSE"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ],
+
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  },
+
+  "side_panel": {
+    "default_path": "popup/popup.html"
+  }
+}
