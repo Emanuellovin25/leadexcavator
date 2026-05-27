@@ -1157,6 +1157,57 @@ class LeadExtractor {
   //   3. Full <a href> extraction from origin page (fallback)
   // Returns URLs sorted: contact/about/team first, capped at maxPages.
   // ───────────────────────────────────────────────────────────
+  /** Minimum page relevance score for early-exit crawl (contact/about/team paths). */
+  static EARLY_EXIT_MIN_PAGE_SCORE = 8;
+
+  static _PAGE_SCORE_MAP = [
+    { kw: ['contact', 'reach', 'touch', 'get-in-touch'], score: 10 },
+    { kw: ['about', 'team', 'staff', 'people'],          score: 8  },
+    { kw: ['location', 'office', 'find', 'direction'],   score: 6  },
+    { kw: ['department', 'service', 'clinic', 'doctor'], score: 4  },
+  ];
+
+  /** Relevance score for a URL path (higher = contact/about/team pages). */
+  static scorePageUrl(url) {
+    const lower = String(url || '').toLowerCase();
+    let s = 0;
+    for (const { kw, score } of LeadExtractor._PAGE_SCORE_MAP) {
+      if (kw.some(k => lower.includes(k))) s = Math.max(s, score);
+    }
+    return s;
+  }
+
+  /** Seed early-exit flags from Phase A when the current tab is a high-value page. */
+  static seedEarlyExitState(sourceUrl, results) {
+    if (LeadExtractor.scorePageUrl(sourceUrl) < LeadExtractor.EARLY_EXIT_MIN_PAGE_SCORE) {
+      return { hasHighValueEmail: false, hasHighValuePhone: false };
+    }
+    return {
+      hasHighValueEmail: (results?.emails?.length || 0) > 0,
+      hasHighValuePhone: (results?.phones?.length || 0) > 0,
+    };
+  }
+
+  /** Merge contacts found on a high-value page into early-exit state. */
+  static updateEarlyExitState(pageUrl, state, beforeResults, afterResults) {
+    if (LeadExtractor.scorePageUrl(pageUrl) < LeadExtractor.EARLY_EXIT_MIN_PAGE_SCORE) {
+      return state;
+    }
+    const beforeEmails = new Set((beforeResults?.emails || []).map(e => e.email.toLowerCase()));
+    const beforePhones = new Set((beforeResults?.phones || []).map(p => p.phone));
+    const hasNewEmail = (afterResults?.emails || []).some(e => !beforeEmails.has(e.email.toLowerCase()));
+    const hasNewPhone = (afterResults?.phones || []).some(p => !beforePhones.has(p.phone));
+    return {
+      hasHighValueEmail: state.hasHighValueEmail || hasNewEmail,
+      hasHighValuePhone: state.hasHighValuePhone || hasNewPhone,
+    };
+  }
+
+  /** Stop multi-page crawl once a high-value page yielded email and phone. */
+  static shouldEarlyExitCrawl(state) {
+    return !!(state?.hasHighValueEmail && state?.hasHighValuePhone);
+  }
+
   /** True when knownUrls already includes a page matching probe category keywords. */
   static _probeCategoryKnown(knownUrls, keywords) {
     for (const url of knownUrls) {
@@ -1282,23 +1333,8 @@ class LeadExtractor {
     }));
 
     // ── Sort: multi-level relevance scoring ─────────────────
-    const SCORE_MAP = [
-      { kw: ['contact', 'reach', 'touch', 'get-in-touch'], score: 10 },
-      { kw: ['about', 'team', 'staff', 'people'],          score: 8  },
-      { kw: ['location', 'office', 'find', 'direction'],   score: 6  },
-      { kw: ['department', 'service', 'clinic', 'doctor'], score: 4  },
-    ];
-    const scoreUrl = u => {
-      const lower = u.toLowerCase();
-      let s = 0;
-      for (const { kw, score } of SCORE_MAP) {
-        if (kw.some(k => lower.includes(k))) { s = Math.max(s, score); }
-      }
-      return s;
-    };
-
     const arr = Array.from(found);
-    arr.sort((a, b) => scoreUrl(b) - scoreUrl(a));
+    arr.sort((a, b) => LeadExtractor.scorePageUrl(b) - LeadExtractor.scorePageUrl(a));
 
     return arr.slice(0, maxPages);
   }

@@ -132,3 +132,70 @@ describe('LeadExtractor._probeCategoryKnown', () => {
     expect(globalThis.LeadExtractor._probeCategoryKnown(known, ['contact'])).toBe(false);
   });
 });
+
+describe('LeadExtractor — early exit crawl', () => {
+  const LE = globalThis.LeadExtractor;
+
+  it('scorePageUrl ranks contact above about', () => {
+    expect(LE.scorePageUrl(`${ORIGIN}/contact`)).toBe(10);
+    expect(LE.scorePageUrl(`${ORIGIN}/about-us`)).toBe(8);
+    expect(LE.scorePageUrl(`${ORIGIN}/blog/post`)).toBe(0);
+  });
+
+  it('shouldEarlyExitCrawl requires email and phone from high-value pages', () => {
+    expect(LE.shouldEarlyExitCrawl({ hasHighValueEmail: true, hasHighValuePhone: false })).toBe(false);
+    expect(LE.shouldEarlyExitCrawl({ hasHighValueEmail: false, hasHighValuePhone: true })).toBe(false);
+    expect(LE.shouldEarlyExitCrawl({ hasHighValueEmail: true, hasHighValuePhone: true })).toBe(true);
+  });
+
+  it('seedEarlyExitState uses Phase A only on high-value tab URLs', () => {
+    const results = { emails: [{ email: 'a@x.com' }], phones: [{ phone: '+1' }] };
+    expect(LE.seedEarlyExitState(`${ORIGIN}/`, results)).toEqual({
+      hasHighValueEmail: false,
+      hasHighValuePhone: false,
+    });
+    expect(LE.seedEarlyExitState(`${ORIGIN}/contact`, results)).toEqual({
+      hasHighValueEmail: true,
+      hasHighValuePhone: true,
+    });
+  });
+
+  it('updateEarlyExitState ignores low-score pages', () => {
+    const ext = new LE({ sourceUrl: ORIGIN_URL });
+    ext._addEmail('info@site.com', 'test');
+    const before = ext.getResults();
+    ext._addPhone('+15551234567');
+    const after = ext.getResults();
+    const state = { hasHighValueEmail: false, hasHighValuePhone: false };
+
+    const next = LE.updateEarlyExitState(`${ORIGIN}/blog/news`, state, before, after);
+    expect(next).toEqual(state);
+    expect(LE.shouldEarlyExitCrawl(next)).toBe(false);
+  });
+
+  it('updateEarlyExitState merges contacts from score ≥8 pages', () => {
+    const ext = new LE({ sourceUrl: ORIGIN_URL });
+    const empty = ext.getResults();
+
+    ext._addEmail('hello@acme.co', 'test');
+    const withEmail = ext.getResults();
+    let state = LE.updateEarlyExitState(
+      `${ORIGIN}/about`,
+      { hasHighValueEmail: false, hasHighValuePhone: false },
+      empty,
+      withEmail,
+    );
+    expect(state.hasHighValueEmail).toBe(true);
+    expect(LE.shouldEarlyExitCrawl(state)).toBe(false);
+
+    ext._addPhone('+15551234567');
+    state = LE.updateEarlyExitState(
+      `${ORIGIN}/team`,
+      state,
+      withEmail,
+      ext.getResults(),
+    );
+    expect(state.hasHighValuePhone).toBe(true);
+    expect(LE.shouldEarlyExitCrawl(state)).toBe(true);
+  });
+});

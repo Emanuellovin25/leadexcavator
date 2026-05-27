@@ -3301,16 +3301,13 @@ async function _scanAdditionalPages(opts) {
   const L2_CAP  = 20;
   const l2Queue = [];
 
-  const _scoreUrl = u => {
-    const l = u.toLowerCase();
-    if (/contact|reach|touch|get-in-touch/.test(l)) return 10;
-    if (/about|team|staff|people/.test(l))           return 8;
-    if (/location|office|find|direction/.test(l))    return 6;
-    if (/department|service|clinic|doctor/.test(l))  return 4;
-    return 0;
-  };
+  const scorePageUrl = window.LeadExtractor.scorePageUrl;
 
-  while ((queueIndex < queue.length || discoveryPending) && !_scanAborted) {
+  let earlyExitState   = window.LeadExtractor.seedEarlyExitState(tab.url, _pendingScanResults);
+  let earlyExitReached = window.LeadExtractor.shouldEarlyExitCrawl(earlyExitState);
+  if (earlyExitReached) discoveryPending = false;
+
+  while ((queueIndex < queue.length || discoveryPending) && !_scanAborted && !earlyExitReached) {
     if (queueIndex >= queue.length) {
       const stat = document.getElementById('prog-status');
       if (stat) stat.textContent = 'Discovering pages…';
@@ -3328,7 +3325,7 @@ async function _scanAdditionalPages(opts) {
     }
 
     await Promise.allSettled(batch.map(async pageUrl => {
-      if (_scanAborted) return;
+      if (_scanAborted || earlyExitReached) return;
       try {
         const response = await new Promise(resolve =>
           chrome.runtime.sendMessage({ type: 'FETCH_URL', url: pageUrl }, resolve)
@@ -3336,15 +3333,23 @@ async function _scanAdditionalPages(opts) {
         if (response?.html) {
           const parser  = new DOMParser();
           const pageDoc = parser.parseFromString(response.html, 'text/html');
+          const before  = merged.getResults();
           merged.scanAdditionalPage(pageDoc, pageUrl, response.html);
+          earlyExitState = window.LeadExtractor.updateEarlyExitState(
+            pageUrl, earlyExitState, before, merged.getResults(),
+          );
+          if (window.LeadExtractor.shouldEarlyExitCrawl(earlyExitState)) {
+            earlyExitReached = true;
+            discoveryPending = false;
+          }
 
-          if (_scoreUrl(pageUrl) >= 6 && l2Queue.length < L2_CAP) {
+          if (!earlyExitReached && scorePageUrl(pageUrl) >= 6 && l2Queue.length < L2_CAP) {
             try {
               const origin = new URL(tab.url).origin;
               pageDoc.querySelectorAll('a[href]').forEach(a => {
                 try {
                   const abs = new URL(a.getAttribute('href'), pageUrl).href.split('#')[0].replace(/\/$/, '');
-                  if (abs.startsWith(origin) && !seenUrls.has(abs) && _scoreUrl(abs) >= 4 && l2Queue.length < L2_CAP) {
+                  if (abs.startsWith(origin) && !seenUrls.has(abs) && scorePageUrl(abs) >= 4 && l2Queue.length < L2_CAP) {
                     seenUrls.add(abs);
                     l2Queue.push(abs);
                   }
@@ -3363,7 +3368,7 @@ async function _scanAdditionalPages(opts) {
   const pagesScanned = queue.length;
 
   // Scan level-2 pages discovered from contact/about/team pages
-  if (l2Queue.length > 0 && !_scanAborted) {
+  if (l2Queue.length > 0 && !_scanAborted && !earlyExitReached) {
     const stat = document.getElementById('prog-status');
     for (let i = 0; i < l2Queue.length && !_scanAborted; i += CONCURRENCY) {
       const batch = l2Queue.slice(i, i + CONCURRENCY);
