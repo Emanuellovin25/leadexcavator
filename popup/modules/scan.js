@@ -284,9 +284,9 @@ async function _finishCurrentPageScan(tab, hostname) {
   if (_scanAborted) { _stopBarAnimation(); return; }
 
   if (_deepScanEnabled) {
-    const stat = document.getElementById('prog-status');
-    if (stat) stat.textContent = 'Deep scan: images & PDFs…';
+    _syncScanPageProgressUI('Deep scan: images & PDFs…');
     await _asyncScanPromise;
+    if (!_scanAborted) _setScanPageProgressScanned(2);
   }
 
   if (_scanAborted) return;
@@ -631,58 +631,65 @@ function initManualScan() {
 
 // ─── Progress helpers ─────────────────────────────────────
 
-// Bar animation + scan-done coordination
 let _barRaf         = null;
-let _barStart       = null;
-let _barDone        = false;
-let _scanDone       = false;
-let _donePayload    = null;
 let _sessionCard    = null; // card prepended in current append-mode scan session
 let _activeScanCard = null; // live card for current scan (updated after each multi-page batch)
 let _activeScanSettings = null; // plan + mode page cap for the in-flight scan session
 let _phaseARevealed = false; // cards visible before multi-page crawl finishes
 
-const BAR_TAU           = 3000; // ms: exponential time-constant (controls speed curve)
-const BAR_FILL_DURATION = 400;  // ms: fast-fill current→100% when scan finishes
+/** Real progress: pages scanned / estimated total (page 1 counts as 1). */
+let _scanPageProg = { scanned: 0, total: 1 };
 
-/**
- * Start the bar animation: ease-in 0→BAR_CEILING over BAR_MAIN_DURATION, then
- * creeps imperceptibly. Scan completion triggers _fillBarToDone().
- */
-function _startBarAnimation() {
-  _stopBarAnimation();
-  _barDone     = false;
-  _scanDone    = false;
-  _donePayload = null;
+const BAR_FILL_DURATION = 300; // ms: animate bar to 100% on completion
+
+/** Pure pct helper — exported for tests via window.ScanPage.computeProgressPct. */
+function _computeScanProgressPct(scanned, total, capAt99 = true) {
+  if (!total || total <= 0) return 0;
+  const pct = (scanned / total) * 100;
+  if (capAt99 && pct >= 100) return 99;
+  return Math.min(100, Math.round(pct));
+}
+
+function _cancelProgressFill() {
+  if (_barRaf) { cancelAnimationFrame(_barRaf); _barRaf = null; }
+}
+
+/** Cancel progress animation (scan error / abort). */
+function _stopBarAnimation() {
+  _cancelProgressFill();
+}
+
+function _initScanPageProgress(estimatedTotal = 1) {
+  _cancelProgressFill();
   _sessionCard    = null;
   _activeScanCard = null;
   _activeScanSettings = null;
-  _barStart    = performance.now();
-  _tickBar();
+  _scanPageProg = { scanned: 0, total: Math.max(1, estimatedTotal) };
+  _syncScanPageProgressUI('Scanning…');
 }
 
-function _tickBar() {
-  const bar     = document.getElementById('prog-bar');
-  const pctNum  = document.getElementById('prog-pct-num');
-  const elapsed = performance.now() - _barStart;
-
-  // Exponential approach during scan — cap display at 95% until real completion fills 100%
-  const pct = 95 * (1 - Math.exp(-elapsed / BAR_TAU));
-
-  if (bar)    bar.style.width    = `${pct}%`;
-  if (pctNum) pctNum.textContent = `${Math.min(95, Math.floor(pct))}%`;
-
-  _barRaf = requestAnimationFrame(_tickBar); // runs until scan finishes
+function _setScanPageProgressTotal(total) {
+  const next = Math.max(1, Math.floor(total));
+  if (next > _scanPageProg.total) _scanPageProg.total = next;
 }
 
-/**
- * Cancel the bar animation (used on scan error / abort).
- */
-function _stopBarAnimation() {
-  if (_barRaf) { cancelAnimationFrame(_barRaf); _barRaf = null; }
-  _barDone     = false;
-  _scanDone    = false;
-  _donePayload = null;
+function _setScanPageProgressScanned(scanned, status) {
+  _scanPageProg.scanned = Math.max(0, Math.min(Math.floor(scanned), _scanPageProg.total));
+  _syncScanPageProgressUI(status);
+}
+
+function _advanceScanPageProgress(delta, status) {
+  _setScanPageProgressScanned(_scanPageProg.scanned + delta, status);
+}
+
+function _syncScanPageProgressUI(status) {
+  const { scanned, total } = _scanPageProg;
+  const pct = _computeScanProgressPct(scanned, total, true);
+  const label = status
+    || (total > 1
+      ? `Scanning page ${Math.min(scanned + 1, total)} / ${total}…`
+      : 'Scanning…');
+  _updateScanProgress(pct, label);
 }
 
 /**
@@ -728,8 +735,7 @@ function _resetScanProgress() {
   if (progRunning) progRunning.style.display = '';
   if (progDone)    progDone.style.display    = 'none';
 
-  _stopBarAnimation();
-  _updateScanProgress(0, 'Scanning…');
+  _initScanPageProgress(1);
 
   // Reset checkmark
   const ring = document.getElementById('ck-ring');
@@ -754,30 +760,31 @@ function _updateScanProgress(pct, status) {
 }
 
 /**
- * Called when the real scan finishes. Cancels the rAF loop and fast-fills
- * the bar from its current position to 100%, then fires the done sequence.
+ * Scan finished — snap totals, animate bar to 100%, then show checkmark.
  * @param {number} totalFound
  * @param {string} hostname
  * @param {number} pagesScanned  total pages scanned (1 = single page)
  */
 function _notifyScanDone(totalFound, hostname, pagesScanned = 1) {
-  _scanDone    = true;
-  _donePayload = { totalFound, hostname, pagesScanned };
-  _fillBarToDone();
+  _setScanPageProgressTotal(pagesScanned);
+  _setScanPageProgressScanned(pagesScanned);
+  _fillProgressToComplete(() => _doShowDone(totalFound, hostname, pagesScanned));
 }
 
-/**
- * Cancels the creep loop and animates bar from current % → 100% in
- * BAR_FILL_DURATION ms, then sets _barDone and calls _tryShowDone().
- */
-function _fillBarToDone() {
-  if (_barRaf) { cancelAnimationFrame(_barRaf); _barRaf = null; }
+/** Animate bar from current % → 100%, then invoke callback. */
+function _fillProgressToComplete(onComplete) {
+  _cancelProgressFill();
 
   const bar      = document.getElementById('prog-bar');
   const pctNum   = document.getElementById('prog-pct-num');
   const startPct = parseFloat(bar?.style.width) || 0;
-  const fillStart = performance.now();
+  if (startPct >= 100) {
+    _updateScanProgress(100, 'Done');
+    onComplete();
+    return;
+  }
 
+  const fillStart = performance.now();
   function _fillTick() {
     const t   = Math.min((performance.now() - fillStart) / BAR_FILL_DURATION, 1);
     const pct = startPct + (100 - startPct) * t;
@@ -786,20 +793,12 @@ function _fillBarToDone() {
     if (t < 1) {
       _barRaf = requestAnimationFrame(_fillTick);
     } else {
-      _barRaf  = null;
-      if (bar)    bar.style.width    = '100%';
-      if (pctNum) pctNum.textContent = '100%';
-      _barDone = true;
-      _tryShowDone();
+      _barRaf = null;
+      _updateScanProgress(100, 'Done');
+      onComplete();
     }
   }
   _barRaf = requestAnimationFrame(_fillTick);
-}
-
-/** Fire the done UI only when both bar AND scan are finished — no pauses. */
-function _tryShowDone() {
-  if (!_barDone || !_scanDone || !_donePayload) return;
-  _doShowDone(_donePayload.totalFound, _donePayload.hostname, _donePayload.pagesScanned);
 }
 
 /**
@@ -959,7 +958,7 @@ async function _startManualScan() {
   document.getElementById('scan-empty')?.classList.remove('visible');
   document.getElementById('multipage-prompt')?.classList.remove('visible');
 
-  _startBarAnimation();
+  _initScanPageProgress(1);
 
   // ── Step 1: get active tab ────────────────────────────────
   let tab;
@@ -1036,9 +1035,10 @@ async function _startManualScan() {
   const scanSettings = await _resolveScanSettings();
   _activeScanSettings = scanSettings;
 
+  _setScanPageProgressScanned(1);
+
   if (scanSettings.skipMultiPage) {
-    const stat = document.getElementById('prog-status');
-    if (stat) stat.textContent = 'Current page only…';
+    _setScanPageProgressTotal(_deepScanEnabled ? 2 : 1);
     _finishCurrentPageScan(tab, hostname);
     return;
   }
@@ -1056,12 +1056,11 @@ async function _startManualScan() {
   ]);
   _pendingScanRelevantPages = [...relevantPages];
 
-  const stat = document.getElementById('prog-status');
-  if (stat) {
-    stat.textContent = relevantPages.length
-      ? `Scanning ${relevantPages.length} contact page${relevantPages.length !== 1 ? 's' : ''}…`
-      : 'Discovering pages…';
-  }
+  const initialAdditional = Math.min(relevantPages.length, scanSettings.maxAdditional);
+  _setScanPageProgressTotal(1 + Math.max(initialAdditional, 1));
+  _syncScanPageProgressUI(relevantPages.length
+    ? `Scanning ${relevantPages.length} contact page${relevantPages.length !== 1 ? 's' : ''}…`
+    : 'Discovering pages…');
 
   const discoveryMax = Math.max(0, scanSettings.maxAdditional - relevantPages.length);
   const discoveryPromise = discoveryMax > 0
@@ -1653,6 +1652,9 @@ async function _scanAdditionalPages(opts) {
   let doneCount         = 0;
   let queueIndex        = 0;
 
+  const initialQueueLen = queue.length;
+  _setScanPageProgressTotal(1 + Math.min(Math.max(initialQueueLen, 1), maxAdditional));
+
   if (opts?.discoveryPromise) {
     opts.discoveryPromise.then(extras => {
       if (_scanAborted) return;
@@ -1665,9 +1667,9 @@ async function _scanAdditionalPages(opts) {
         }
       }
       discoveryPending = false;
-      const stat = document.getElementById('prog-status');
-      if (stat && extras.length && queueIndex >= queue.length - extras.length) {
-        stat.textContent = `Found ${queue.length} page${queue.length !== 1 ? 's' : ''}…`;
+      _setScanPageProgressTotal(1 + Math.min(queue.length, maxAdditional));
+      if (extras.length) {
+        _syncScanPageProgressUI(`Found ${queue.length} page${queue.length !== 1 ? 's' : ''}…`);
       }
     }).catch(() => { discoveryPending = false; });
   }
@@ -1687,8 +1689,7 @@ async function _scanAdditionalPages(opts) {
 
   while ((queueIndex < queue.length || discoveryPending) && !_scanAborted && !earlyExitReached) {
     if (queueIndex >= queue.length) {
-      const stat = document.getElementById('prog-status');
-      if (stat) stat.textContent = 'Discovering pages…';
+      _syncScanPageProgressUI('Discovering pages…');
       await new Promise(r => setTimeout(r, 80));
       continue;
     }
@@ -1700,12 +1701,11 @@ async function _scanAdditionalPages(opts) {
 
     const batchEnd = Math.min(queueIndex + CONCURRENCY, queue.length, maxAdditional);
     const batch    = queue.slice(queueIndex, batchEnd);
+    const totalPages = 1 + Math.min(queue.length, maxAdditional);
+    _setScanPageProgressTotal(totalPages);
 
-    const stat = document.getElementById('prog-status');
-    if (stat) {
-      const suffix = discoveryPending && batchEnd >= queue.length ? '+' : '';
-      stat.textContent = `Scanning ${doneCount + 1}–${batchEnd} / ${queue.length}${suffix} pages…`;
-    }
+    const suffix = discoveryPending && batchEnd >= queue.length ? '+' : '';
+    const batchStatus = `Scanning ${doneCount + 1}–${batchEnd} / ${queue.length}${suffix} pages…`;
 
     await Promise.allSettled(batch.map(async pageUrl => {
       if (_scanAborted || earlyExitReached) return;
@@ -1745,6 +1745,8 @@ async function _scanAdditionalPages(opts) {
 
     queueIndex = batchEnd;
 
+    _setScanPageProgressScanned(1 + doneCount, batchStatus);
+
     if (!_scanAborted) {
       _updateScanCardIncremental(merged.getResults(), tab.url, hostname);
     }
@@ -1756,10 +1758,12 @@ async function _scanAdditionalPages(opts) {
   const l2Cap = window.Config.getScanL2Cap(maxAdditional, pagesScanned);
   const l2ToScan = l2Queue.slice(0, l2Cap);
   if (l2ToScan.length > 0 && !_scanAborted && !earlyExitReached) {
-    const stat = document.getElementById('prog-status');
+    const baseScanned = 1 + pagesScanned;
+    _setScanPageProgressTotal(baseScanned + l2ToScan.length);
+    let l2Done = 0;
     for (let i = 0; i < l2ToScan.length && !_scanAborted; i += CONCURRENCY) {
       const batch = l2ToScan.slice(i, i + CONCURRENCY);
-      if (stat) stat.textContent = `Deep scan ${Math.min(i + CONCURRENCY, l2ToScan.length)} / ${l2ToScan.length} sub-pages…`;
+      const l2Status = `Deep scan ${Math.min(i + CONCURRENCY, l2ToScan.length)} / ${l2ToScan.length} sub-pages…`;
       await Promise.allSettled(batch.map(async pageUrl => {
         try {
           const response = await _scanFetchPage(pageUrl);
@@ -1770,6 +1774,8 @@ async function _scanAdditionalPages(opts) {
           }
         } catch (_) {}
       }));
+      l2Done += batch.length;
+      _setScanPageProgressScanned(baseScanned + l2Done, l2Status);
       if (!_scanAborted) {
         _updateScanCardIncremental(merged.getResults(), tab.url, hostname);
       }
@@ -1780,9 +1786,11 @@ async function _scanAdditionalPages(opts) {
 
   // Merge Phase B (PDF + OCR on page 1) — only when deep scan was enabled
   if (_deepScanEnabled) {
-    const stat = document.getElementById('prog-status');
-    if (stat) stat.textContent = 'Deep scan: images & PDFs…';
+    const afterPages = pagesScanned + l2ToScan.length + 1;
+    _setScanPageProgressTotal(afterPages + 1);
+    _syncScanPageProgressUI('Deep scan: images & PDFs…');
     await _asyncScanPromise;
+    if (!_scanAborted) _setScanPageProgressScanned(afterPages + 1);
   }
   if (_deepScanEnabled && _pendingScanResults) {
     _pendingScanResults.emails.forEach(e => merged._addEmail(e.email, e.source));
@@ -1857,5 +1865,6 @@ async function _scanAdditionalPages(opts) {
     isVerifying: () => verificationRunning,
     setIcpKeywords,
     indexHistoryHosts,
+    computeProgressPct: _computeScanProgressPct,
   };
 })();

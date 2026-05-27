@@ -485,7 +485,7 @@ popup/
 | Task | Test minim |
 |------|------------|
 | [x] **6.43** Tab fallback 403/WAF — tab invizibil + EXTRACT_PAGE + închide (`background.js`) | Manual site cu fetch 403 |
-| [ ] **6.44** Progress bar real — `%` = pagini scanate / total (nu doar animație decorativă) | Manual: procent crește cu batch-urile |
+| [x] **6.44** Progress bar real — `%` = pagini scanate / total (nu doar animație decorativă) | Manual: procent crește cu batch-urile |
 | [ ] **6.45** Buton „Stop scan" vizibil pe scan screen | Manual: oprește crawl mid-flight |
 | [ ] **6.46** Mesaje eroare granulare — 403, 0 contacte / N pagini, hint SPA | Manual toasts |
 | [ ] **6.47** Acțiune „Scan contact page only" pe card (fără full site) | Manual: rescan doar /contact |
@@ -596,3 +596,4 @@ popup/
 | 2026-05-27 | 6 | 6.42: Google Business URLs — `normalizeGoogleBusinessUrl` (g.page, maps.app.goo.gl, maps?cid=); Vitest |
 | 2026-05-27 | 6 | 6.37: Facebook profile.php?id= — `_canonicalSocialUrl` preserves numeric id; raw HTML FB_PROFILE_RE; Vitest |
 | 2026-05-27 | 6 | 6.43: tab fallback 403/WAF — hidden tab + EXTRACT_PAGE, `utils/fetch-guard.js`, max 2 concurrent; Vitest 230 pass |
+| 2026-05-27 | 6 | 6.44: real scan progress bar — scanned/total pages (multi-page, L2, deep scan); Vitest 232 pass |
