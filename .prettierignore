@@ -3,4 +3,5 @@ libs/
 graphify-out/
 **/*.min.js
 **/*.wasm.js
+popup/modules.bundle.js
 package-lock.json

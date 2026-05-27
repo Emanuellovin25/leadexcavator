@@ -206,10 +206,10 @@ Prefixul `le_` este standard pentru toate cheile din `chrome.storage.local`:
 
 ### Best practices lipsă
 
-6. **Fără teste** — extractor.js și subscription.js sunt critice; merită teste unitare (Vitest + jsdom).
-7. **Fără linter/formatter** — adaugă ESLint + Prettier (config minimal, fără migrare la modules obligatorie).
-8. **Fără CI** — GitHub Action pentru lint + eventual teste pe PR.
-9. **Fără `package.json`** — chiar fără bundler, un `package.json` minimal ajută la tooling (eslint, supabase CLI scripts).
+6. **Teste unitare** — Vitest + jsdom: `npm test` (46 tests pe extractor, subscription, deduplicator). Vezi `docs/PHASE4_TESTS.md`.
+7. **Linter/formatter** — ESLint + Prettier (`npm run lint`, `npm run format`).
+8. **CI** — `.github/workflows/lint.yml` rulează `npm run lint` + `npm test` pe push/PR către `main`.
+9. **`package.json`** — dev tooling (lint, test); extensia Chrome încă se încarcă fără build.
 10. **Constante duplicate** — `HISTORY_FREE_DAYS`, limite plan apar în `config.js`, `history.js`, `settings.js`. Citește doar din `window.Config`.
 
 ### Cod legacy / confuzie

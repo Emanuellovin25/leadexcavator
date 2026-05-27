@@ -1071,6 +1071,29 @@ p      { margin: 0; }
 }
 .prog-area.compact #prog-done { gap: 10px; }
 .prog-area.compact .ck-svg   { width: 52px; height: 52px; }
+.prog-area.compact .btn-scan-stop {
+  margin-top: 10px;
+  padding: 6px 14px;
+  font-size: 11px;
+}
+
+.btn-scan-stop {
+  margin-top: 18px;
+  padding: 8px 18px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+.btn-scan-stop:hover {
+  border-color: #ef4444;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.08);
+}
 
 /* ─── Cards Wrap ─── */
 .cards-wrap {
@@ -5396,6 +5419,35 @@ p      { margin: 0; }
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-dim);
+}
+
+/* ── Contact-page-only rescan (Faza 6.47) ──────────────── */
+.le-contact-rescan-row {
+  padding-top: 6px;
+  margin-top: 2px;
+}
+.le-contact-rescan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 5px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.le-contact-rescan-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+.le-card.le-card-scanning .le-contact-rescan-btn {
+  opacity: 0.5;
+  pointer-events: none;
 }
 
 /* ── Item 4: Tech stack chips ──────────────────────────── */

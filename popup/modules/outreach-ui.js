@@ -38,45 +38,20 @@ function initOutreachQuota() {
 /** Render / refresh outreach quota rings (main screen + outreach screen). */
 function _updateOutreachQuotaBar(used, unlimited) {
   const capped = Math.min(used, FREE_OUTREACH_MONTH_LIMIT);
-  const pct    = (capped / FREE_OUTREACH_MONTH_LIMIT) * 100;
-  const left   = Math.max(0, FREE_OUTREACH_MONTH_LIMIT - capped);
   const atLimit = capped >= FREE_OUTREACH_MONTH_LIMIT;
-
-  const fillColor = pct >= 100 ? 'var(--accent)'
-                  : pct >= 70  ? 'var(--yellow)'
-                  :              'var(--green)';
 
   _setMainQuotaRingsVisible(unlimited);
   _updateQuotaRing('outreach-quota-ring', 'outreach-quota-used', 'outreach-quota-total', used, FREE_OUTREACH_MONTH_LIMIT);
 
   const mainDesc = document.getElementById('outreach-action-desc');
-  if (mainDesc) {
-    mainDesc.textContent = unlimited
-      ? 'Generate cold outreach from scan results — scale your pipeline'
-      : left > 0
-        ? `${left} generation${left !== 1 ? 's' : ''} left · find your first leads`
-        : 'Free generation limit reached — PRO builds your lead pipeline';
-  }
-
-  // ── Outreach screen quota bar ────────────────────────────
-  const screenBar = document.getElementById('outreach-screen-quota-bar');
-  if (screenBar) screenBar.style.display = unlimited ? 'none' : '';
-
-  const screenUsed  = document.getElementById('outreach-screen-quota-used');
-  const screenTotal = document.getElementById('outreach-screen-quota-total');
-  const screenFill  = document.getElementById('outreach-screen-quota-fill');
-  if (screenUsed)  screenUsed.textContent  = capped;
-  if (screenTotal) screenTotal.textContent = FREE_OUTREACH_MONTH_LIMIT;
-  if (screenFill) {
-    screenFill.style.width      = `${Math.min(pct, 100)}%`;
-    screenFill.style.background = fillColor;
+  if (mainDesc && unlimited) {
+    mainDesc.textContent = 'Generate cold outreach from scan results — scale your pipeline';
   }
 
   const limitTotalEls = document.querySelectorAll('#outreach-limit-total');
   limitTotalEls.forEach(el => { el.textContent = FREE_OUTREACH_MONTH_LIMIT; });
 
-  const overlay = document.getElementById('outreach-limit-overlay');
-  if (overlay) overlay.classList.toggle('visible', !unlimited && atLimit);
+  window.QuotaUX?.applyLimitUX('outreach', !unlimited && atLimit, unlimited);
 }
 
 /**
@@ -115,20 +90,16 @@ function _checkAndConsumeOutreachQuota(cb) {
 function _showOutreachLimitPrompt(used) {
   const capped = Math.min(used, FREE_OUTREACH_MONTH_LIMIT);
   showErrorToast(`Free generation limit reached (${capped}/${FREE_OUTREACH_MONTH_LIMIT}) — PRO builds your lead pipeline`);
-  const overlay = document.getElementById('outreach-limit-overlay');
-  if (overlay) overlay.classList.add('visible');
+  window.QuotaUX?.onBlockedAction('outreach');
 }
 
 /**
- * Lock / unlock Outreach Builder generate buttons when monthly quota is exhausted.
+ * Lock / unlock Outreach Builder when monthly quota is exhausted.
  */
 function applyOutreachLimitLockout(lock) {
-  ['btn-outreach-generate', 'btn-outreach-regen-bottom', 'btn-outreach-regenerate'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.disabled = lock;
-    btn.classList.toggle('btn-disabled', lock);
-    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    window.QuotaUX?.applyLimitUX('outreach', lock, unlimited);
   });
 }
 

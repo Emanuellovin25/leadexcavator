@@ -2292,8 +2292,16 @@ async function _finishCurrentPageScan(tab, hostname) {
       _populateResults(_pendingScanResults, tab.url, hostname);
       const totalFound = (_pendingScanResults.emails?.length || 0)
         + (_pendingScanResults.phones?.length || 0);
+      _scanTimingLog({
+        hostname,
+        mode: _activeScanSettings?.mode || 'current',
+        pagesScanned: 1,
+        contacts: totalFound,
+        stopped: true,
+      });
       _notifyScanStopped(totalFound, hostname, 1);
     } else {
+      _scanTiming = null;
       _scanInProgress = false;
       _setScanStopVisible(false);
     }
@@ -2302,7 +2310,9 @@ async function _finishCurrentPageScan(tab, hostname) {
 
   if (_deepScanEnabled) {
     _syncScanPageProgressUI('Deep scan: images & PDFs…');
+    _scanTimingStart('ocr');
     await _asyncScanPromise;
+    _scanTimingEnd('ocr');
     if (!_scanAborted) _setScanPageProgressScanned(2);
   }
 
@@ -2312,8 +2322,16 @@ async function _finishCurrentPageScan(tab, hostname) {
       _populateResults(_pendingScanResults, tab.url, hostname);
       const totalFound = (_pendingScanResults.emails?.length || 0)
         + (_pendingScanResults.phones?.length || 0);
+      _scanTimingLog({
+        hostname,
+        mode: _activeScanSettings?.mode || 'current',
+        pagesScanned: 1,
+        contacts: totalFound,
+        stopped: true,
+      });
       _notifyScanStopped(totalFound, hostname, 1);
     } else {
+      _scanTiming = null;
       _scanInProgress = false;
       _setScanStopVisible(false);
     }
@@ -2324,6 +2342,12 @@ async function _finishCurrentPageScan(tab, hostname) {
     _populateResults(_pendingScanResults, tab.url, hostname);
     const totalFound = (_pendingScanResults.emails?.length || 0)
       + (_pendingScanResults.phones?.length || 0);
+    _scanTimingLog({
+      hostname,
+      mode: _activeScanSettings?.mode || 'current',
+      pagesScanned: 1,
+      contacts: totalFound,
+    });
     _notifyScanDone(totalFound, hostname, 1);
   } else {
     _stopBarAnimation();
@@ -2611,9 +2635,9 @@ function _createScanSessionFetch() {
   return _scanSessionFetch;
 }
 
-async function _scanFetchPage(url) {
+async function _scanFetchPage(url, opts) {
   const fetchFn = _scanSessionFetch || _createScanSessionFetch();
-  const response = await fetchFn(url);
+  const response = await fetchFn(url, opts);
   if (window.ScanFeedback?.recordScanFetchResult) {
     _scanFetchStats = window.ScanFeedback.recordScanFetchResult(_scanFetchStats, response);
   }
@@ -2714,6 +2738,47 @@ let _phaseARevealed = false; // cards visible before multi-page crawl finishes
 
 /** Real progress: pages scanned / estimated total (page 1 counts as 1). */
 let _scanPageProg = { scanned: 0, total: 1 };
+
+// ── Dev scan timing (Config.DEBUG_SCAN_TIMING) ───────────
+const _SCAN_TIMING_PHASES = ['extract', 'sync', 'discovery', 'multipage', 'ocr'];
+let _scanTiming = null;
+
+function _scanTimingEnabled() {
+  return window.Config?.DEBUG_SCAN_TIMING === true;
+}
+
+function _scanTimingReset() {
+  if (!_scanTimingEnabled()) {
+    _scanTiming = null;
+    return;
+  }
+  _scanTiming = {
+    t0: performance.now(),
+    active: {},
+    phases: Object.fromEntries(_SCAN_TIMING_PHASES.map(p => [p, 0])),
+  };
+}
+
+function _scanTimingStart(phase) {
+  if (!_scanTiming) return;
+  _scanTiming.active[phase] = performance.now();
+}
+
+function _scanTimingEnd(phase) {
+  if (!_scanTiming || _scanTiming.active[phase] == null) return;
+  _scanTiming.phases[phase] += performance.now() - _scanTiming.active[phase];
+  delete _scanTiming.active[phase];
+}
+
+function _scanTimingLog(meta = {}) {
+  if (!_scanTiming) return;
+  const phases = {};
+  for (const p of _SCAN_TIMING_PHASES) {
+    phases[p] = Math.round(_scanTiming.phases[p]);
+  }
+  console.log('[LE Scan timing]', { ...phases, totalMs: Math.round(performance.now() - _scanTiming.t0), ...meta });
+  _scanTiming = null;
+}
 
 const BAR_FILL_DURATION = 300; // ms: animate bar to 100% on completion
 
@@ -3037,6 +3102,76 @@ function _addScanDivider(label) {
 }
 
 
+// ─── Content-script inline extract (Faza 6.50) ─────────────
+
+const _CONTENT_EXTRACTOR_FILES = ['utils/lpn.js', 'utils/extractor.js'];
+
+async function _loadScanBlacklist() {
+  let blacklist = window.DEFAULT_BLACKLIST_DOMAINS || [];
+  try {
+    const stored = await new Promise(r => chrome.storage.local.get(['le_blacklist'], r));
+    if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
+  } catch (_) {}
+  return blacklist;
+}
+
+async function _ensureExtractorInTab(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: _CONTENT_EXTRACTOR_FILES,
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function _inlinePayloadToResults(inlineData) {
+  return {
+    emails: inlineData.emails || [],
+    phones: inlineData.phones || [],
+    faxes: inlineData.faxes || [],
+    socialLinks: inlineData.socialLinks || [],
+    businessName: inlineData.businessName || '',
+    address: inlineData.address || '',
+    counts: inlineData.counts || {},
+  };
+}
+
+function _seedExtractorFromResults(extractor, results) {
+  if (!extractor || !results) return;
+  (results.emails || []).forEach(e => extractor._addEmail(e.email, e.source));
+  (results.phones || []).forEach(p => extractor._addPhone(p.phone));
+  if (results.businessName) extractor._businessName = results.businessName;
+  if (results.address) extractor._address = results.address;
+  (results.socialLinks || []).forEach(sl => {
+    const key = window.LeadExtractor?.socialLinkStorageKey(sl) || sl.platform;
+    if (key) extractor._socialLinks.set(key, sl);
+  });
+}
+
+async function _fetchTabPageHtml(tabId) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, { type: 'EXTRACT_PAGE' });
+  } catch (_) {
+    return null;
+  }
+}
+
+function _scheduleDeferredHtmlDetectors(tab, htmlPromise) {
+  void htmlPromise.then(pageData => {
+    if (_scanAborted || !pageData?.ok || !pageData.html) return;
+    const doc = new DOMParser().parseFromString(pageData.html, 'text/html');
+    void _runScanQualityDetectorsAsync(doc, tab.url).then(() => {
+      if (_scanAborted) return;
+      window._outreachDetectorResults = _pendingDetResults;
+      _patchActiveScanCardQuality();
+      _syncSessionStatsFromPendingScore();
+    });
+  });
+}
+
 // ─── Main scan function ───────────────────────────────────
 
 // ─── Unified Smart Scan ──────────────────────────────────
@@ -3050,6 +3185,7 @@ function _addScanDivider(label) {
 async function _startManualScan() {
   _scanAborted = false;
   _scanInProgress = true;
+  _scanTimingReset();
   _setScanStopVisible(true);
   _scanSessionFetch = null;
   _createScanSessionFetch();
@@ -3092,41 +3228,72 @@ async function _startManualScan() {
     }
   }
 
-  // ── Step 3: extract current page HTML ────────────────────
-  let pageData;
-  try { pageData = await chrome.tabs.sendMessage(tab.id, { type: 'EXTRACT_PAGE' }); }
-  catch (err) {
-    _stopBarAnimation();
-    _scanInProgress = false;
-    _setScanStopVisible(false);
-    showErrorToast('Could not read page content — reload the tab and try again');
-    return;
+  const blacklist = await _loadScanBlacklist();
+  const useInline = window.Config?.SCAN_INLINE_EXTRACT !== false;
+
+  // ── Step 3: Phase A — inline fast path or full HTML extract ──
+  let pageData = null;
+  let usedInline = false;
+  let results;
+  let deferredHtmlPromise = null;
+  let pageDoc = null;
+  let phaseAExtractor = null;
+
+  if (useInline && await _ensureExtractorInTab(tab.id)) {
+    _scanTimingStart('extract');
+    let inlineData;
+    try {
+      inlineData = await chrome.tabs.sendMessage(tab.id, {
+        type: 'EXTRACT_INLINE',
+        sourceUrl: tab.url,
+        blacklist,
+      });
+    } catch (_) {}
+    _scanTimingEnd('extract');
+
+    if (inlineData?.ok && inlineData.inline) {
+      usedInline = true;
+      pageData = { spaHydrating: inlineData.spaHydrating };
+      _spaHydrating = !!inlineData.spaHydrating;
+      _scanTimingStart('sync');
+      results = _inlinePayloadToResults(inlineData);
+      _scanTimingEnd('sync');
+      _pendingScanRelevantPages = (inlineData.relevantPages || [])
+        .slice(0, (await _resolveScanSettings()).maxAdditional);
+      deferredHtmlPromise = _fetchTabPageHtml(tab.id);
+    }
   }
-  if (!pageData?.ok || !pageData.html) {
-    _stopBarAnimation();
-    _scanInProgress = false;
-    _setScanStopVisible(false);
-    showErrorToast('Page returned no content — try reloading the tab');
-    return;
+
+  if (!usedInline) {
+    _scanTimingStart('extract');
+    try { pageData = await chrome.tabs.sendMessage(tab.id, { type: 'EXTRACT_PAGE' }); }
+    catch (err) {
+      _scanTimingEnd('extract');
+      _stopBarAnimation();
+      _scanInProgress = false;
+      _setScanStopVisible(false);
+      showErrorToast('Could not read page content — reload the tab and try again');
+      return;
+    }
+    _scanTimingEnd('extract');
+    if (!pageData?.ok || !pageData.html) {
+      _stopBarAnimation();
+      _scanInProgress = false;
+      _setScanStopVisible(false);
+      showErrorToast('Page returned no content — try reloading the tab');
+      return;
+    }
+
+    _spaHydrating = !!pageData.spaHydrating;
+
+    pageDoc = new DOMParser().parseFromString(pageData.html, 'text/html');
+    phaseAExtractor = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
+
+    _scanTimingStart('sync');
+    phaseAExtractor.scanPage(pageDoc, pageData.html);
+    results = phaseAExtractor.getResults();
+    _scanTimingEnd('sync');
   }
-
-  _spaHydrating = !!pageData.spaHydrating;
-
-  // ── Step 4: parse + extract current page ─────────────────
-  const parser = new DOMParser();
-  const doc    = parser.parseFromString(pageData.html, 'text/html');
-
-  let blacklist = window.DEFAULT_BLACKLIST_DOMAINS || [];
-  try {
-    const stored = await new Promise(r => chrome.storage.local.get(['le_blacklist'], r));
-    if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
-  } catch (_) {}
-
-  const extractor = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
-
-  // ── Phase A: sync scan — results appear immediately ──────
-  extractor.scanPage(doc, pageData.html);
-  const results = extractor.getResults();
 
   _pendingTechStack  = [];
   _pendingDetResults = [];
@@ -3145,12 +3312,16 @@ async function _startManualScan() {
   _revealPhaseACards();
 
   // ── Tech stack + lead score (deferred — card visible first, 6.16) ──
-  void _runScanQualityDetectorsAsync(doc, tab.url).then(() => {
-    if (_scanAborted) return;
-    window._outreachDetectorResults = _pendingDetResults;
-    _patchActiveScanCardQuality();
-    _syncSessionStatsFromPendingScore();
-  });
+  if (usedInline) {
+    _scheduleDeferredHtmlDetectors(tab, deferredHtmlPromise);
+  } else {
+    void _runScanQualityDetectorsAsync(pageDoc, tab.url).then(() => {
+      if (_scanAborted) return;
+      window._outreachDetectorResults = _pendingDetResults;
+      _patchActiveScanCardQuality();
+      _syncSessionStatsFromPendingScore();
+    });
+  }
 
   _pendingScanResults = results;
   _pendingScanTab     = tab;
@@ -3158,9 +3329,24 @@ async function _startManualScan() {
   // ── Phase B: async enrichment (PDF + OCR) — only when deep scan ON ──
   _deepScanEnabled = await _getDeepScanEnabled();
   if (_deepScanEnabled) {
-    _asyncScanPromise = extractor.scanPageAsync(doc).then(enriched => {
-      if (!_scanAborted) _pendingScanResults = enriched;
-    }).catch(() => {});
+    if (usedInline) {
+      _asyncScanPromise = (deferredHtmlPromise || _fetchTabPageHtml(tab.id))
+        .then(async (pd) => {
+          if (!pd?.ok || !pd.html || _scanAborted) return;
+          const doc = new DOMParser().parseFromString(pd.html, 'text/html');
+          const extractor = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
+          _seedExtractorFromResults(extractor, results);
+          const enriched = await extractor.scanPageAsync(doc);
+          if (!_scanAborted) _pendingScanResults = enriched;
+        })
+        .catch(() => {});
+    } else if (phaseAExtractor && pageDoc) {
+      _asyncScanPromise = phaseAExtractor.scanPageAsync(pageDoc).then(enriched => {
+        if (!_scanAborted) _pendingScanResults = enriched;
+      }).catch(() => {});
+    } else {
+      _asyncScanPromise = Promise.resolve();
+    }
   } else {
     _asyncScanPromise = Promise.resolve();
   }
@@ -3180,14 +3366,20 @@ async function _startManualScan() {
   const normalizeUrl = window.LeadExtractor.normalizeFetchUrl;
   const fetchFn      = _scanSessionFetch;
 
-  const relevantPages = window.LeadExtractor
-    .detectRelevantPages(doc, tab.url)
-    .slice(0, scanSettings.maxAdditional);
-  const seenUrls      = new Set([
+  let relevantPages;
+  if (usedInline) {
+    relevantPages = [..._pendingScanRelevantPages];
+  } else {
+    relevantPages = window.LeadExtractor
+      .detectRelevantPages(pageDoc, tab.url)
+      .slice(0, scanSettings.maxAdditional);
+    _pendingScanRelevantPages = [...relevantPages];
+  }
+
+  const seenUrls = new Set([
     normalizeUrl(tab.url),
     ...relevantPages.map(normalizeUrl),
   ]);
-  _pendingScanRelevantPages = [...relevantPages];
 
   const initialAdditional = Math.min(relevantPages.length, scanSettings.maxAdditional);
   _setScanPageProgressTotal(1 + Math.max(initialAdditional, 1));
@@ -3196,14 +3388,33 @@ async function _startManualScan() {
     : 'Discovering pages…');
 
   const discoveryMax = Math.max(0, scanSettings.maxAdditional - relevantPages.length);
-  const discoveryPromise = discoveryMax > 0
-    ? window.LeadExtractor.discoverAllPages(tab.url, fetchFn, discoveryMax, {
-        homeHtml: pageData.html,
-        relevantPages,
+  let discoveryPromise;
+  if (discoveryMax > 0) {
+    _scanTimingStart('discovery');
+    const startDiscovery = (homeHtml) => window.LeadExtractor.discoverAllPages(
+      tab.url,
+      fetchFn,
+      discoveryMax,
+      { homeHtml: homeHtml || undefined, relevantPages },
+    )
+      .then(fullSitePages => {
+        _scanTimingEnd('discovery');
+        return fullSitePages.filter(u => !seenUrls.has(u));
       })
-        .then(fullSitePages => fullSitePages.filter(u => !seenUrls.has(u)))
-        .catch(() => [])
-    : Promise.resolve([]);
+      .catch(() => {
+        _scanTimingEnd('discovery');
+        return [];
+      });
+
+    if (usedInline) {
+      discoveryPromise = (deferredHtmlPromise || Promise.resolve(null))
+        .then(pd => startDiscovery(pd?.html));
+    } else {
+      discoveryPromise = startDiscovery(pageData.html);
+    }
+  } else {
+    discoveryPromise = Promise.resolve([]);
+  }
 
   // ── Step 6: multi-page fetch starts immediately (6.3) ────
   void _scanAdditionalPages({ discoveryPromise, seenUrls, maxAdditional: scanSettings.maxAdditional })
@@ -3220,7 +3431,7 @@ async function _startManualScan() {
 // ─── Populate results (live cards) ───────────────────────
 
 /** Build card payload from extractor results + current scan enrichment state. */
-function _scanResultsToCardData(results, sourceUrl, hostname) {
+function _scanResultsToCardData(results, sourceUrl, hostname, contactPagesOverride) {
   const businessName = results.businessName || hostname || '';
   const scanHostname   = _hostnameFromUrl(sourceUrl);
   const prevScanEntry  = _scanHistoryHosts.get(scanHostname);
@@ -3231,6 +3442,14 @@ function _scanResultsToCardData(results, sourceUrl, hostname) {
   const nameToCheck    = (businessName + ' ' + scanHostname).toLowerCase();
   const icpMatch       = _icpKeywords.length > 0 &&
     _icpKeywords.some(kw => kw && nameToCheck.includes(kw.toLowerCase()));
+
+  let contactPages = contactPagesOverride;
+  if (contactPages == null) {
+    const tabHost = _pendingScanTab ? _hostnameFromUrl(_pendingScanTab.url || '') : '';
+    contactPages = (tabHost === scanHostname && _pendingScanRelevantPages.length)
+      ? [..._pendingScanRelevantPages]
+      : [];
+  }
 
   return {
     emails: results.emails.map(e => ({
@@ -3250,6 +3469,7 @@ function _scanResultsToCardData(results, sourceUrl, hostname) {
     isRescan,
     rescanDaysAgo,
     icpMatch,
+    contactPages,
   };
 }
 
@@ -3326,7 +3546,7 @@ function _updateScanTopbarAndExportNote(hostname) {
  * Refresh the active scan card with merged results (live multi-page updates).
  * Replaces card in place when possible; preserves UI state like bulk CSV cards.
  */
-function _updateScanCardIncremental(results, sourceUrl, hostname) {
+function _updateScanCardIncremental(results, sourceUrl, hostname, contactPagesOverride) {
   const wrap = document.getElementById('cards-wrap');
   if (!wrap) return;
 
@@ -3336,7 +3556,7 @@ function _updateScanCardIncremental(results, sourceUrl, hostname) {
 
   _syncScanResultsMeta(results, sourceUrl, hostname);
 
-  const cardData = _scanResultsToCardData(results, sourceUrl, hostname);
+  const cardData = _scanResultsToCardData(results, sourceUrl, hostname, contactPagesOverride);
   let existing   = _activeScanCard;
   if (existing && !wrap.contains(existing)) existing = null;
   if (!existing && _appendMode && _sessionCard && wrap.contains(_sessionCard)) {
@@ -3510,6 +3730,9 @@ function _buildContactCard(card, context) {
   el.dataset.dateExtracted = card.dateExtracted || new Date().toISOString();
   el.dataset.verification  = 'unverified';
   el.dataset.socialLinks   = JSON.stringify(card.socialLinks || []);
+  if (card.contactPages?.length) {
+    el.dataset.contactPages = JSON.stringify(card.contactPages);
+  }
 
   // ── Brief label for card header ───────────────────────────
   const briefParts = [];
@@ -3641,6 +3864,13 @@ function _buildContactCard(card, context) {
       </button>
     </div>` : '';
 
+  const contactRescanHtml = (context !== 'csv' && card.sourceUrl) ? `
+    <div class="le-contact-rescan-row">
+      <button type="button" class="le-contact-rescan-btn" title="Re-fetch contact/about pages only — no full site crawl">
+        Scan contact page only
+      </button>
+    </div>` : '';
+
   // ── Assemble full card HTML ───────────────────────────────
   el.innerHTML = `
     <div class="le-card-head">
@@ -3667,6 +3897,7 @@ function _buildContactCard(card, context) {
         ${socialLinksHtml}
         ${techStackHtml}
         ${copyProfileHtml}
+        ${contactRescanHtml}
         ${_FEEDBACK_ROW_HTML}
       </div>
     </div>`;
@@ -3712,7 +3943,183 @@ function _buildContactCard(card, context) {
     });
   });
 
+  el.querySelector('.le-contact-rescan-btn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    void _scanContactPagesOnly(el);
+  });
+
   return el;
+}
+
+function _parseCardContactPages(card) {
+  try {
+    const raw = card?.dataset?.contactPages;
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function _seedExtractorFromCard(merged, card) {
+  (card.dataset.emails || '').split(',').forEach(raw => {
+    const e = raw.trim();
+    if (e) merged._addEmail(e, 'card');
+  });
+  (card.dataset.phones || '').split(',').forEach(raw => {
+    const p = raw.trim();
+    if (p) merged._addPhone(p);
+  });
+  if (card.dataset.businessName) merged._businessName = card.dataset.businessName;
+  try {
+    const social = JSON.parse(card.dataset.socialLinks || '[]');
+    (social || []).forEach(sl => {
+      const key = window.LeadExtractor?.socialLinkStorageKey(sl) || sl.platform;
+      if (key) merged._socialLinks.set(key, sl);
+    });
+  } catch (_) {}
+}
+
+/** Probe fallback /contact paths; skip URLs that 404 or time out. */
+async function _fetchReachableContactUrls(urls, sourceUrl) {
+  const SCU = window.ScanContactUrls;
+  if (!SCU) return urls;
+  const fallbackSet = new Set(
+    SCU.contactFallbackUrls(sourceUrl).map(u => window.LeadExtractor.normalizeFetchUrl(u)),
+  );
+  const out = [];
+  for (const pageUrl of urls) {
+    const key = window.LeadExtractor.normalizeFetchUrl(pageUrl);
+    const isFallback = fallbackSet.has(key);
+    const response = await _scanFetchPage(pageUrl, isFallback ? { kind: 'probe' } : {});
+    if (response?.ok && response.html) out.push(pageUrl);
+  }
+  return out;
+}
+
+/**
+ * Re-scan nav-detected contact pages only (no discoverAllPages / L2 / quota).
+ */
+async function _scanContactPagesOnly(card) {
+  if (_scanInProgress) {
+    showToast('Wait for the current scan to finish');
+    return;
+  }
+  const sourceUrl = card.dataset.sourceUrl;
+  if (!sourceUrl) {
+    showErrorToast('No site URL on this card');
+    return;
+  }
+
+  const SCU = window.ScanContactUrls;
+  if (!SCU) {
+    showErrorToast('Contact rescan unavailable');
+    return;
+  }
+
+  let contactUrls = SCU.resolveContactPageUrls(
+    sourceUrl,
+    _parseCardContactPages(card),
+    _pendingScanRelevantPages,
+  );
+  if (!contactUrls.length) {
+    showErrorToast('No contact page found — run a full scan first');
+    return;
+  }
+
+  _scanAborted = false;
+  _scanInProgress = true;
+  _setScanStopVisible(true);
+  _createScanSessionFetch();
+  _scanFetchStats = window.ScanFeedback?.createEmptyScanFetchStats?.()
+    || { fetchedOk: 0, blockedPages: 0, tabFallbackFailed: 0, failedOther: 0 };
+  _activeScanCard = card;
+
+  const hostname = _hostnameFromUrl(sourceUrl);
+  const progArea = document.getElementById('prog-area');
+  const progRunning = document.getElementById('prog-running');
+  const progDone = document.getElementById('prog-done');
+  if (progArea) {
+    progArea.style.display = '';
+    progArea.style.opacity = '1';
+    progArea.classList.add('compact');
+  }
+  if (progRunning) progRunning.style.display = '';
+  if (progDone) progDone.style.display = 'none';
+  card.classList.add('le-card-scanning');
+
+  contactUrls = await _fetchReachableContactUrls(contactUrls, sourceUrl);
+  if (!contactUrls.length) {
+    card.classList.remove('le-card-scanning');
+    _scanInProgress = false;
+    _setScanStopVisible(false);
+    showErrorToast('Contact page not reachable — try a full scan');
+    return;
+  }
+
+  card.dataset.contactPages = JSON.stringify(contactUrls);
+  _initScanPageProgress(contactUrls.length);
+  _syncScanPageProgressUI('Contact pages…');
+
+  let blacklist = window.DEFAULT_BLACKLIST_DOMAINS || [];
+  try {
+    const stored = await new Promise(r => chrome.storage.local.get(['le_blacklist'], r));
+    if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
+  } catch (_) {}
+
+  const merged = new window.LeadExtractor({ sourceUrl, blacklist });
+  _seedExtractorFromCard(merged, card);
+
+  let done = 0;
+  for (const pageUrl of contactUrls) {
+    if (_scanAborted) break;
+    try {
+      const response = await _scanFetchPage(pageUrl);
+      if (response?.html) {
+        const parser = new DOMParser();
+        const pageDoc = parser.parseFromString(response.html, 'text/html');
+        merged.scanAdditionalPage(pageDoc, pageUrl, response.html);
+      }
+    } catch (_) {}
+    done++;
+    _setScanPageProgressScanned(done, `Contact pages ${done}/${contactUrls.length}…`);
+    if (!_scanAborted) {
+      _updateScanCardIncremental(merged.getResults(), sourceUrl, hostname, contactUrls);
+    }
+  }
+
+  card.classList.remove('le-card-scanning');
+  const mergedResults = merged.getResults();
+  const totalFound = mergedResults.emails.length + mergedResults.phones.length;
+
+  if (!_scanAborted && totalFound > 0) {
+    _updateScanCardIncremental(mergedResults, sourceUrl, hostname, contactUrls);
+  }
+
+  _scanInProgress = false;
+  _setScanStopVisible(false);
+  _setScanPageProgressTotal(done);
+  _setScanPageProgressScanned(done);
+
+  const finish = () => {
+    if (progArea) {
+      progArea.style.opacity = '0';
+      setTimeout(() => {
+        progArea.style.display = 'none';
+        progArea.style.opacity = '1';
+      }, 260);
+    }
+    if (_scanAborted) {
+      showToast('Contact scan stopped');
+    } else {
+      showToast(`Contact pages updated — ${totalFound} contact${totalFound !== 1 ? 's' : ''}`);
+    }
+  };
+
+  if (done > 0) {
+    _fillProgressToComplete(finish);
+  } else {
+    finish();
+  }
 }
 
 
@@ -3726,6 +4133,8 @@ function _buildContactCard(card, context) {
  */
 async function _scanAdditionalPages(opts) {
   if (!_pendingScanTab) return;
+
+  _scanTimingStart('multipage');
 
   const tab      = _pendingScanTab;
   const hostname = _hostnameFromUrl(tab.url || '');
@@ -3756,15 +4165,7 @@ async function _scanAdditionalPages(opts) {
 
   // Seed a merged extractor with first-page sync results (Phase A)
   const merged = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
-  if (_pendingScanResults) {
-    _pendingScanResults.emails.forEach(e => merged._addEmail(e.email, e.source));
-    _pendingScanResults.phones.forEach(p => merged._addPhone(p.phone));
-    if (_pendingScanResults.businessName) merged._businessName = _pendingScanResults.businessName;
-    (_pendingScanResults.socialLinks || []).forEach(sl => {
-      const key = window.LeadExtractor?.socialLinkStorageKey(sl) || sl.platform;
-      if (key) merged._socialLinks.set(key, sl);
-    });
-  }
+  _seedExtractorFromResults(merged, _pendingScanResults);
 
   // Live queue: detectRelevantPages first; discoverAllPages appends in parallel.
   const normalizeUrl    = window.LeadExtractor.normalizeFetchUrl;
@@ -3916,22 +4317,34 @@ async function _scanAdditionalPages(opts) {
   }
 
   if (_scanAborted) {
+    _scanTimingEnd('multipage');
     _stopBarAnimation();
     const mergedResults = merged.getResults();
     _pendingScanResults = mergedResults;
     _updateScanCardIncremental(mergedResults, tab.url, hostname);
     const totalFound = mergedResults.emails.length + mergedResults.phones.length;
     const pagesDone = Math.max(1, 1 + pagesScanned + l2Done);
+    _scanTimingLog({
+      hostname,
+      mode: _activeScanSettings?.mode,
+      pagesScanned: pagesDone,
+      contacts: totalFound,
+      stopped: true,
+    });
     _notifyScanStopped(totalFound, hostname, pagesDone);
     return;
   }
+
+  _scanTimingEnd('multipage');
 
   // Merge Phase B (PDF + OCR on page 1) — only when deep scan was enabled
   if (_deepScanEnabled) {
     const afterPages = pagesScanned + l2ToScan.length + 1;
     _setScanPageProgressTotal(afterPages + 1);
     _syncScanPageProgressUI('Deep scan: images & PDFs…');
+    _scanTimingStart('ocr');
     await _asyncScanPromise;
+    _scanTimingEnd('ocr');
     if (!_scanAborted) _setScanPageProgressScanned(afterPages + 1);
   }
   if (_deepScanEnabled && _pendingScanResults) {
@@ -3954,7 +4367,14 @@ async function _scanAdditionalPages(opts) {
   _updateScanCardIncremental(mergedResults, tab.url, hostname);
 
   // pagesScanned = additional pages; +1 for the first page
-  _notifyScanDone(totalFound, hostname, pagesScanned + l2ToScan.length + 1);
+  const pagesDone = pagesScanned + l2ToScan.length + 1;
+  _scanTimingLog({
+    hostname,
+    mode: _activeScanSettings?.mode,
+    pagesScanned: pagesDone,
+    contacts: totalFound,
+  });
+  _notifyScanDone(totalFound, hostname, pagesDone);
 }
 
   function setIcpKeywords(keywords) {

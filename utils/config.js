@@ -49,6 +49,10 @@ window.Config = Object.freeze({
   REFERRAL_MAX_REWARDS: 10,   // max referral rewards per account
   STATS_CACHE_TTL_MS:  60 * 1000,  // 1-minute local stats cache
   DISCOVERY_CACHE_TTL_MS: 30 * 60 * 1000,  // per-hostname scan discovery (chrome.storage.session)
+  /** Dev: log per-phase scan timings to console (extract, sync, discovery, multipage, ocr). */
+  DEBUG_SCAN_TIMING: false,
+  /** Scan Page Phase A: extract contacts in content script (skip full HTML transfer). */
+  SCAN_INLINE_EXTRACT: true,
   /** background.js FETCH_URL — discovery probes (sitemap, robots, fallback paths). */
   SCAN_FETCH_PROBE_TIMEOUT_MS: 5000,
   /** background.js FETCH_URL — confirmed pages (multi-page scan, homepage). */
@@ -60,12 +64,16 @@ window.Config = Object.freeze({
   SCAN_MODES: Object.freeze(['current', 'smart', 'full']),
   /** OCR + embedded PDF enrichment on Scan Page (OFF by default — slower). */
   DEEP_SCAN_STORAGE_KEY: 'le_deep_scan',
+  /** Hard ceiling when paid scans all discovered pages (not a target — site with 8 pages scans 8). */
+  SCAN_PAGE_SAFETY_MAX: 500,
   /** Total pages per scan session (including the active tab). */
   SCAN_PAGE_CAPS: Object.freeze({
     current: Object.freeze({ free: 1, paid: 1 }),
-    smart:   Object.freeze({ free: 15, paid: 50 }),
-    full:    Object.freeze({ free: 15, paid: 150 }),
+    smart:   Object.freeze({ free: 15, paid: null }),
+    full:    Object.freeze({ free: 15, paid: null }),
   }),
+  /** Max level-2 sub-pages when plan budget allows (see getScanL2Cap). */
+  SCAN_L2_PAGE_CAP: 20,
 
   // ─── History retention (local chrome.storage only — no cloud sync) ─
   HISTORY_FREE_DAYS:  14,   // Free plan: show/keep last 14 days on this device
@@ -176,7 +184,24 @@ window.Config = Object.freeze({
   getScanPageCap(mode, unlimited) {
     const m = this.SCAN_MODES.includes(mode) ? mode : this.SCAN_MODE_DEFAULT;
     const row = this.SCAN_PAGE_CAPS[m] || this.SCAN_PAGE_CAPS.smart;
-    return unlimited ? row.paid : row.free;
+    const val = unlimited ? row.paid : row.free;
+    if (val == null) return this.SCAN_PAGE_SAFETY_MAX;
+    return val;
+  },
+
+  /** Extra pages still allowed beyond the active tab (homepage counts as 1). */
+  getScanMaxAdditional(mode, unlimited) {
+    return Math.max(0, this.getScanPageCap(mode, unlimited) - 1);
+  },
+
+  /**
+   * Level-2 sub-crawl cap — never exceeds remaining plan/mode page budget.
+   * @param {number} maxAdditional — from getScanMaxAdditional
+   * @param {number} primaryQueueLength — URLs already queued for primary multi-page crawl
+   */
+  getScanL2Cap(maxAdditional, primaryQueueLength) {
+    const remaining = Math.max(0, maxAdditional - primaryQueueLength);
+    return Math.min(this.SCAN_L2_PAGE_CAP, remaining);
   },
 
   /** Full-site mode requires PRO/Unlimited. */
@@ -185,10 +210,20 @@ window.Config = Object.freeze({
     return this.SCAN_MODES.includes(mode);
   },
 
+  /** PRO crawls all discovered pages; Free uses smart crawl within quota. */
+  resolveAutoScanMode(unlimited) {
+    return unlimited ? 'full' : 'smart';
+  },
+
   /** Normalize stored preference for the user's plan. */
   resolveScanMode(storedMode, unlimited) {
     const mode = this.SCAN_MODES.includes(storedMode) ? storedMode : this.SCAN_MODE_DEFAULT;
     return this.isScanModeAllowed(mode, unlimited) ? mode : this.SCAN_MODE_DEFAULT;
+  },
+
+  /** Scan depth for the active plan — no manual UI selection. */
+  resolveActiveScanMode(unlimited) {
+    return this.resolveScanMode(this.resolveAutoScanMode(unlimited), unlimited);
   },
 
   // ─── Runtime check: is the extension configured? ──────

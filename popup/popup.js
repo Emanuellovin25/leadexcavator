@@ -140,10 +140,14 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   initOnboarding();
-  window.CsvBulk.initQuota();
-  window.Scan.initQuota();
-  window.OutreachUI.initQuota();
-  window.Gmaps.initQuota();
+  resetMonthlyQuotas(() => {
+    window.QuotaUX.init(() => {
+      window.CsvBulk.initQuota();
+      window.Scan.initQuota();
+      window.OutreachUI.initQuota();
+      window.Gmaps.initQuota();
+    });
+  });
   window.CsvBulk.initResumeBanner();
   window.Scan.init();
   window.Account.init();

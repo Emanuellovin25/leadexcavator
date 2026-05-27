@@ -648,8 +648,7 @@ function _stopBulkForQuota(paywallLocked, pendingUrls) {
       : `Monthly bulk limit (${FREE_BULK_MONTH_LIMIT} URLs) reached — PRO builds your full lead pipeline`
   );
 
-  const overlay = document.getElementById('csv-limit-overlay');
-  if (overlay) overlay.classList.add('visible');
+  window.QuotaUX?.onBlockedAction('csv');
   applyBulkLimitLockout(true);
 }
 
@@ -953,10 +952,7 @@ function initQuota() {
         hint.textContent = 'One URL per row · Unlimited rows on PRO';
         hint.className   = 'dropzone-hint hint-pro';
       } else {
-        const left = Math.max(0, FREE_BULK_MONTH_LIMIT - used);
-        hint.textContent = left > 0
-          ? `${left} URL${left !== 1 ? 's' : ''} left this month · find your first leads`
-          : 'Free bulk limit reached — PRO builds your lead pipeline';
+        hint.textContent = 'One URL per row · 10 URLs/month on Free — find your first leads';
         hint.className   = used >= FREE_BULK_MONTH_LIMIT ? 'dropzone-hint hint-warn' : 'dropzone-hint hint-ok';
       }
     }
@@ -970,38 +966,11 @@ function _updateCsvQuotaBar(used, unlimited) {
   _setMainQuotaRingsVisible(unlimited);
   _updateQuotaRing('csv-main-quota-ring', 'main-csv-quota-used', 'main-csv-quota-total', used, FREE_BULK_MONTH_LIMIT);
 
-  const bar = document.getElementById('csv-quota-bar');
-  if (!bar) return;
-
-  if (unlimited) { bar.style.display = 'none'; return; }
-  bar.style.display = '';
-
-  const usedEl  = document.getElementById('csv-quota-used');
-  const totalEl = document.getElementById('csv-quota-total');
-  const fill    = document.getElementById('csv-quota-fill');
-  const capped  = Math.min(used, FREE_BULK_MONTH_LIMIT);
-  const pct     = (capped / FREE_BULK_MONTH_LIMIT) * 100;
-
-  if (usedEl)  usedEl.textContent  = capped;
-  if (totalEl) totalEl.textContent = FREE_BULK_MONTH_LIMIT;
+  const capped = Math.min(used, FREE_BULK_MONTH_LIMIT);
   const limitEl = document.getElementById('csv-limit-total');
   if (limitEl) limitEl.textContent = FREE_BULK_MONTH_LIMIT;
-  if (fill) {
-    fill.style.width      = `${Math.min(pct, 100)}%`;
-    fill.style.background = pct >= 100 ? 'var(--accent)'
-                          : pct >= 70  ? 'var(--yellow)'
-                          :              'var(--green)';
-  }
 
-  // Keep dropzone hint in sync
-  const hint = document.getElementById('dropzone-hint');
-  const left = Math.max(0, FREE_BULK_MONTH_LIMIT - capped);
-  if (hint && !hint.classList.contains('hint-pro')) {
-    hint.textContent = `${left} URL${left !== 1 ? 's' : ''} remaining this month`;
-  }
-
-  const overlay = document.getElementById('csv-limit-overlay');
-  if (overlay) overlay.classList.toggle('visible', capped >= FREE_BULK_MONTH_LIMIT);
+  window.QuotaUX?.applyLimitUX('csv', capped >= FREE_BULK_MONTH_LIMIT, unlimited);
 }
 
 /**
@@ -1052,26 +1021,17 @@ function _incrementBulkUrlUsage(n, cb) {
 function _showBulkLimitPrompt(used) {
   const capped = Math.min(used, FREE_BULK_MONTH_LIMIT);
   showErrorToast(`Free bulk limit reached (${capped}/${FREE_BULK_MONTH_LIMIT} URLs) — PRO builds your lead pipeline`);
-  const overlay = document.getElementById('csv-limit-overlay');
-  if (overlay) overlay.classList.add('visible');
+  window.QuotaUX?.onBlockedAction('csv');
 }
 
 /**
  * Lock / unlock the Upload CSV entry points when monthly quota is exhausted.
  */
 function applyBulkLimitLockout(lock) {
-  const btnCsv = document.getElementById('btn-csv');
-  if (btnCsv) {
-    btnCsv.disabled = lock;
-    btnCsv.classList.toggle('btn-disabled', lock);
-    btnCsv.setAttribute('aria-disabled', lock ? 'true' : 'false');
-  }
-
-  if (dropzone) dropzone.classList.toggle('dropzone-locked', lock);
-  if (csvInput) csvInput.disabled = lock;
-
-  const overlay = document.getElementById('csv-limit-overlay');
-  if (overlay && !lock) overlay.classList.remove('visible');
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    window.QuotaUX?.applyLimitUX('csv', lock, unlimited);
+  });
 }
 function initResumeBanner() {
   _storageGet(['le_bulk_interrupted'], data => {
