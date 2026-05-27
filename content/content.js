@@ -87,6 +87,48 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return parts.join('\n');
       }
 
+      // CSS ::before/::after content — emails hidden via content: on .email / [data-email]
+      function _unwrapCssContent(raw) {
+        if (!raw || raw === 'none' || raw === 'normal') return '';
+        const trimmed = String(raw).trim();
+        if (/^url\s*\(/i.test(trimmed)) return '';
+        const parts = [];
+        const re = /"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'/g;
+        let m;
+        while ((m = re.exec(trimmed))) {
+          parts.push(m[1] ?? m[2] ?? '');
+        }
+        if (parts.length) return parts.join('');
+        const unquoted = trimmed.replace(/^["']|["']$/g, '');
+        return unquoted === 'none' || unquoted === 'normal' ? '' : unquoted;
+      }
+
+      function _collectCssPseudoContent() {
+        const found = [];
+        const seen = new Set();
+        try {
+          document.querySelectorAll('.email, [data-email]').forEach(el => {
+            ['::before', '::after'].forEach(pseudo => {
+              let content = '';
+              try {
+                content = window.getComputedStyle(el, pseudo).content || '';
+              } catch (_) {}
+              const text = _unwrapCssContent(content);
+              if (text && text.length > 1 && text.length < 200 && !seen.has(text)) {
+                seen.add(text);
+                found.push(text);
+              }
+            });
+            const dataEmail = el.getAttribute('data-email');
+            if (dataEmail && dataEmail.length > 1 && dataEmail.length < 200 && !seen.has(dataEmail)) {
+              seen.add(dataEmail);
+              found.push(dataEmail);
+            }
+          });
+        } catch (_) {}
+        return found;
+      }
+
       // Same-origin iframes (HubSpot forms, CallRail widgets) — inner document
       // is not included in documentElement.innerHTML; snapshot it separately.
       function _collectSameOriginIframeHtml(maxIframes) {
@@ -126,13 +168,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         clearTimeout(hardCap);
         clearTimeout(pollTimer);
         try {
-          const shadowHtml = _collectShadowHtml(document, 0);
-          const iframeHtml = _collectSameOriginIframeHtml(8);
+          const shadowHtml   = _collectShadowHtml(document, 0);
+          const iframeHtml   = _collectSameOriginIframeHtml(8);
+          const cssContent   = _collectCssPseudoContent();
           const snapshot = {
             ok:        true,
             html:      document.documentElement.innerHTML +
                        (shadowHtml ? '\n<!-- le-shadow-dom -->\n' + shadowHtml : '') +
-                       (iframeHtml ? iframeHtml : ''),
+                       (iframeHtml ? iframeHtml : '') +
+                       (cssContent.length ? '\n<!-- le-css-content -->\n' + cssContent.join('\n') : ''),
+            cssContent,
             text:      document.body?.innerText || '',
             pageTitle: document.title || '',
             pageUrl:   location.href,

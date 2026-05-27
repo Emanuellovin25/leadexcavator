@@ -554,6 +554,36 @@ describe('LeadExtractor — phone source scoring (6.26)', () => {
   });
 });
 
+describe('LeadExtractor — CSS content pseudo-element emails (6.30)', () => {
+  it('extracts email from le-css-content snapshot block', () => {
+    const parent = '<html><body><span class="email"></span></body></html>';
+    const html = parent + '\n<!-- le-css-content -->\ninfo@acme.co';
+    const doc = new DOMParser().parseFromString(parent, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('info@acme.co');
+  });
+
+  it('extracts split CSS content parts joined on one line', () => {
+    const parent = '<html><body><span class="email"></span></body></html>';
+    const html = parent + '\n<!-- le-css-content -->\nsales@widget.co\nsupport@widget.co';
+    const doc = new DOMParser().parseFromString(parent, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const emails = ext.getResults().emails.map((e) => e.email);
+    expect(emails).toContain('sales@widget.co');
+    expect(emails).toContain('support@widget.co');
+  });
+
+  it('ignores pages without le-css-content block', () => {
+    const html = '<html><body><p>hello@visible.co</p></body></html>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().emails.map((e) => e.email)).toEqual(['hello@visible.co']);
+  });
+});
+
 describe('LeadExtractor — same-origin iframe scan (6.27)', () => {
   it('extracts tel and mailto from le-iframe embedded snapshot', () => {
     const parent = '<html><body><p>Main page only</p></body></html>';

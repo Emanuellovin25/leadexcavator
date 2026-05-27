@@ -1222,16 +1222,26 @@ class LeadExtractor {
     else if (doc.documentElement) this._scanPlainText(doc.documentElement);
   }
 
-  // Parses <!-- le-iframe --> / <!-- le-shadow-dom --> blocks from content.js snapshot.
+  // Parses <!-- le-iframe --> / <!-- le-shadow-dom --> / <!-- le-css-content --> from content.js.
   _scanEmbeddedSnapshots(rawHtml) {
     if (!rawHtml || typeof rawHtml !== 'string') return;
-    if (!/<!--\s*le-(?:iframe|shadow-dom)/i.test(rawHtml)) return;
-    const markers = [...rawHtml.matchAll(/<!--\s*le-(?:iframe|shadow-dom)[^>]*-->\s*/gi)];
+    if (!/<!--\s*le-(?:iframe|shadow-dom|css-content)/i.test(rawHtml)) return;
+    const markers = [...rawHtml.matchAll(/<!--\s*le-(iframe|shadow-dom|css-content)[^>]*-->\s*/gi)];
     for (let i = 0; i < markers.length; i++) {
+      const kind  = (markers[i][1] || '').toLowerCase();
       const start = markers[i].index + markers[i][0].length;
-      const end = i + 1 < markers.length ? markers[i + 1].index : rawHtml.length;
+      const end   = i + 1 < markers.length ? markers[i + 1].index : rawHtml.length;
       const chunk = rawHtml.slice(start, end).trim();
       if (!chunk) continue;
+      if (kind === 'css-content') {
+        chunk.split('\n').forEach(line => {
+          const t = line.trim();
+          if (!t) return;
+          this._ingestText(t, 'css-content');
+          this._scanObfuscated(t, 'css-content');
+        });
+        continue;
+      }
       try {
         const doc = new DOMParser().parseFromString(
           '<!DOCTYPE html><html><body>' + chunk + '</body></html>',
