@@ -87,6 +87,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return parts.join('\n');
       }
 
+      // Same-origin iframes (HubSpot forms, CallRail widgets) — inner document
+      // is not included in documentElement.innerHTML; snapshot it separately.
+      function _collectSameOriginIframeHtml(maxIframes) {
+        const parts = [];
+        let count = 0;
+        try {
+          document.querySelectorAll('iframe').forEach(fr => {
+            if (count >= maxIframes) return;
+            try {
+              const fd = fr.contentDocument || (fr.contentWindow && fr.contentWindow.document);
+              if (!fd || !fd.documentElement) return;
+              const inner = fd.documentElement.innerHTML || '';
+              if (!inner.trim()) return;
+              const src = String(fr.src || fr.getAttribute('src') || 'about:blank')
+                .slice(0, 200)
+                .replace(/-->/g, '');
+              parts.push('\n<!-- le-iframe src="' + src + '" -->\n' + inner);
+              count++;
+            } catch (_) {}
+          });
+        } catch (_) {}
+        return parts.join('\n');
+      }
+
       // Wait for DOM quiescence (no mutations for STABLE_MS) before snapshot.
       // Static pages typically snapshot in ~80–120ms. SPAs that keep mutating
       // never reach quiescence — hard-cap at MAX_WAIT and snapshot anyway.
@@ -103,10 +127,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         clearTimeout(pollTimer);
         try {
           const shadowHtml = _collectShadowHtml(document, 0);
+          const iframeHtml = _collectSameOriginIframeHtml(8);
           const snapshot = {
             ok:        true,
             html:      document.documentElement.innerHTML +
-                       (shadowHtml ? '\n<!-- le-shadow-dom -->\n' + shadowHtml : ''),
+                       (shadowHtml ? '\n<!-- le-shadow-dom -->\n' + shadowHtml : '') +
+                       (iframeHtml ? iframeHtml : ''),
             text:      document.body?.innerText || '',
             pageTitle: document.title || '',
             pageUrl:   location.href,

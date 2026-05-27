@@ -481,6 +481,37 @@ describe('LeadExtractor — phone source scoring (6.26)', () => {
   });
 });
 
+describe('LeadExtractor — same-origin iframe scan (6.27)', () => {
+  it('extracts tel and mailto from le-iframe embedded snapshot', () => {
+    const parent = '<html><body><p>Main page only</p></body></html>';
+    const iframeChunk = [
+      '<a href="tel:+12123351846">Call widget</a>',
+      '<a href="mailto:sales@callrail-widget.co">Email us</a>',
+    ].join('');
+    const html = parent + '\n<!-- le-iframe src="about:blank" -->\n' + iframeChunk;
+    const doc = new DOMParser().parseFromString(parent, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    const emails = ext.getResults().emails.map((e) => e.email);
+    expect(phones).toContain('+12123351846');
+    expect(emails).toContain('sales@callrail-widget.co');
+  });
+
+  it('ignores cross-origin iframe placeholders without le-iframe block', () => {
+    const html = [
+      '<html><body>',
+      '<iframe src="https://other-site.example/widget"></iframe>',
+      '<p>hello@parent-only.co</p>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().emails.map((e) => e.email)).toEqual(['hello@parent-only.co']);
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();

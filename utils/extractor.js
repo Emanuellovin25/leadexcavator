@@ -1110,18 +1110,57 @@ class LeadExtractor {
 
 
   // ───────────────────────────────────────────────────────────
-  // 14. IFRAMES — same-origin only (cross-origin throws, caught silently)
+  // IFRAMES — same-origin live documents (cross-origin throws, caught silently)
   // ───────────────────────────────────────────────────────────
-  _scanIframes(doc) {
+  _scanIframes(doc, depth = 0) {
+    if (depth > 2) return;
+    const MAX_IFRAMES = 8;
+    let count = 0;
     doc.querySelectorAll('iframe').forEach(fr => {
+      if (count >= MAX_IFRAMES) return;
       try {
         const fd = fr.contentDocument || (fr.contentWindow && fr.contentWindow.document);
-        if (!fd) return;
-        this._runSyncScanners(fd);
+        if (!fd || !fd.documentElement) return;
+        count++;
+        this._runIframeScanners(fd);
+        this._scanIframes(fd, depth + 1);
       } catch (_) {
         // Cross-origin — browser blocks access, silently skip
       }
     });
+  }
+
+  // Targeted scanners for iframe / embedded snapshot docs (no recursion, no rawHtml).
+  _runIframeScanners(doc) {
+    this._scanMailtoLinks(doc);
+    this._scanAttributes(doc);
+    this._scanMetaPhoneTags(doc);
+    this._scanFragmentedPhones(doc);
+    this._scanFragmentedFaxes(doc);
+    this._scanStructuredSections(doc);
+    this._scanSocialLinks(doc);
+    if (doc.body) this._scanPlainText(doc.body);
+    else if (doc.documentElement) this._scanPlainText(doc.documentElement);
+  }
+
+  // Parses <!-- le-iframe --> / <!-- le-shadow-dom --> blocks from content.js snapshot.
+  _scanEmbeddedSnapshots(rawHtml) {
+    if (!rawHtml || typeof rawHtml !== 'string') return;
+    if (!/<!--\s*le-(?:iframe|shadow-dom)/i.test(rawHtml)) return;
+    const markers = [...rawHtml.matchAll(/<!--\s*le-(?:iframe|shadow-dom)[^>]*-->\s*/gi)];
+    for (let i = 0; i < markers.length; i++) {
+      const start = markers[i].index + markers[i][0].length;
+      const end = i + 1 < markers.length ? markers[i + 1].index : rawHtml.length;
+      const chunk = rawHtml.slice(start, end).trim();
+      if (!chunk) continue;
+      try {
+        const doc = new DOMParser().parseFromString(
+          '<!DOCTYPE html><html><body>' + chunk + '</body></html>',
+          'text/html',
+        );
+        this._runIframeScanners(doc);
+      } catch (_) {}
+    }
   }
 
 
@@ -2349,6 +2388,7 @@ class LeadExtractor {
     this._scanStructuredSections(doc);
     this._scanSocialLinks(doc);
     this._scanIframes(doc);
+    if (rawHtml) this._scanEmbeddedSnapshots(rawHtml);
     // Full-page plain-text walk comes last — catches anything missed above
     if (doc.body) this._scanPlainText(doc.body);
     else if (doc.documentElement) this._scanPlainText(doc.documentElement);

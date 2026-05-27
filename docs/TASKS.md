@@ -453,7 +453,7 @@ popup/
 | [x] **6.24** Meta tags telefon — `contact:phone_number`, telephone OG | Vitest fixture meta |
 | [x] **6.25** Fax separat — `itemprop=faxNumber` exclus din lista principală sau tag `fax` | Vitest: fax nu apare ca phone principal |
 | [x] **6.26** Scoring surse telefon — schema.org/tel: > plain text; reduce false positive din JS/CSS | Vitest false-positive fixtures |
-| [ ] **6.27** Same-origin iframe scan — extrage tel/email din iframe accesibil (HubSpot/CallRail embed) | Fixture iframe same-origin |
+| [x] **6.27** Same-origin iframe scan — extrage tel/email din iframe accesibil (HubSpot/CallRail embed) | Fixture iframe same-origin |
 
 ### C — Emailuri (acuratețe)
 
@@ -580,3 +580,4 @@ popup/
 | 2026-05-27 | 6 | 6.23: fragmented DOM phones — `_scanFragmentedPhones` aggregates span-split numbers in phone/tel class containers; Vitest 111 pass |
 | 2026-05-27 | 6 | 6.24: meta tag phones — `_scanMetaPhoneTags` for contact:phone_number, og:telephone, og:phone_number, business:contact_data; Vitest 116 pass |
 | 2026-05-27 | 6 | 6.26: phone source scoring — schema.org/tel: > plain text; JS/CSS false-positive filter; Vitest 126 pass |
+| 2026-05-27 | 6 | 6.27: same-origin iframe scan — content.js le-iframe snapshot, extractor embedded + live iframe scanners; Vitest 128 pass |
