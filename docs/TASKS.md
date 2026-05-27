@@ -496,13 +496,13 @@ popup/
 | Task | Test minim |
 |------|------------|
 | [x] **6.49** Service Worker fetch queue cu priorități (contact > about > rest) | Manual: contact fetch înainte de blog |
-| [ ] **6.50** Extragere inline în content script — return `{ emails, phones, socialLinks }` fără HTML complet (fast path opțional) | Manual: scan mai rapid pe pagină mare |
+| [x] **6.50** Extragere inline în content script — return `{ emails, phones, socialLinks }` fără HTML complet (fast path opțional) | Manual: scan mai rapid pe pagină mare |
 
 ### G — Teste & închidere fază
 
 | Task | Test minim |
 |------|------------|
-| [ ] **6.51** Vitest noi — entity, split DOM, profile.php, early-exit, libphonenumber | `npm test` pass |
+| [x] **6.51** Vitest noi — entity, split DOM, profile.php, early-exit, libphonenumber | `npm test` pass |
 | [ ] **6.52** Rebuild bundle + CI — `npm run build:popup`, `npm run lint`, `npm test` | Toate verzi |
 | [ ] **6.53** Smoke test `docs/PHASE6_SMOKE_TEST.md` + Faza 0 smoke; marchează Faza 6 ✅ | Checklist complet |
 
@@ -602,3 +602,5 @@ popup/
 | 2026-05-27 | 6 | 6.47: Scan contact page only on card — nav URLs stored on card, no discoverAllPages/L2/quota; `utils/scan-contact-urls.js`; Vitest 245 pass |
 | 2026-05-27 | 6 | 6.48: DEBUG_SCAN_TIMING — per-phase console logs (extract, sync, discovery, multipage, ocr); Vitest 246 pass |
 | 2026-05-27 | 6 | 6.49: prioritized FETCH_URL queue in service worker — contact > about > page > probe; Vitest 249 pass |
+| 2026-05-27 | 6 | 6.50: EXTRACT_INLINE fast path — LeadExtractor in content script, Phase A fără HTML transfer; deferred EXTRACT_PAGE for discovery/OCR; Vitest 250 pass |
+| 2026-05-27 | 6 | 6.51: Vitest phase6-accuracy — entity, split DOM, profile.php, early-exit, libphonenumber regression anchors; `docs/PHASE6_TESTS.md`; Vitest 258 pass |
