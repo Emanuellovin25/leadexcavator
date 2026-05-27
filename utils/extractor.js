@@ -193,9 +193,68 @@ class LeadExtractor {
       .replace(/&apos;/gi, '\'');
   }
 
+  /** Zero-width / bidi marks that break regex and hide obfuscated emails. */
+  static ZERO_WIDTH_RE =
+    /[\u200B-\u200D\u2060\uFEFF\u00AD\u034F\u061C\u180E\u202A-\u202E\u2061-\u2064\u2066-\u2069]/g;
+
+  static stripZeroWidthChars(s) {
+    if (!s || typeof s !== 'string') return s;
+    return s.replace(LeadExtractor.ZERO_WIDTH_RE, '');
+  }
+
+  /** Cyrillic/Greek/fullwidth lookalikes → ASCII (email local part obfuscation). */
+  static _EMAIL_HOMOGLYPH_MAP = {
+    '\u0430': 'a', '\u0410': 'a', '\u03B1': 'a',
+    '\u0435': 'e', '\u0415': 'e', '\u03B5': 'e',
+    '\u043E': 'o', '\u041E': 'o', '\u03BF': 'o',
+    '\u0440': 'p', '\u0420': 'p',
+    '\u0441': 'c', '\u0421': 'c',
+    '\u0445': 'x', '\u0425': 'x',
+    '\u0443': 'y', '\u0423': 'y',
+    '\u0456': 'i', '\u0406': 'i',
+    '\u0458': 'j',
+    '\u0455': 's', '\u0405': 's',
+    '\u0432': 'b', '\u0412': 'b',
+    '\u043D': 'h', '\u041D': 'h',
+    '\u043A': 'k', '\u041A': 'k',
+    '\u043C': 'm', '\u041C': 'm',
+    '\u0442': 't', '\u0422': 't',
+    '\uFF20': '@', '\uFF0E': '.',
+  };
+
+  static _EMAIL_HOMOGLYPH_RE = /[\u0400-\u045F\u0370-\u03FF\uFF20\uFF0E]/;
+
+  static normalizeHomoglyphText(s) {
+    if (!s || typeof s !== 'string' || !LeadExtractor._EMAIL_HOMOGLYPH_RE.test(s)) return s;
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      const mapped = LeadExtractor._EMAIL_HOMOGLYPH_MAP[ch];
+      if (mapped) {
+        out += mapped;
+        continue;
+      }
+      const code = ch.charCodeAt(0);
+      if (code >= 0xff01 && code <= 0xff5e) {
+        out += String.fromCharCode(code - 0xfee0);
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
+  /** Strip zero-width chars and normalize homoglyphs on the local part only. */
+  static normalizeEmailLocalPart(local) {
+    if (!local) return local;
+    return LeadExtractor.normalizeHomoglyphText(LeadExtractor.stripZeroWidthChars(local));
+  }
+
   _decodeObfuscatedText(text) {
     if (!text) return text;
-    const entities = LeadExtractor.decodeHtmlEntities(text);
+    const entities = LeadExtractor.normalizeHomoglyphText(
+      LeadExtractor.stripZeroWidthChars(LeadExtractor.decodeHtmlEntities(text))
+    );
     return entities
       // [at] / (at) / " at " variants
       .replace(/\[\s*at\s*\]/gi, '@')
@@ -1853,7 +1912,9 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _ingestText(text, source) {
     if (!text) return;
-    text = LeadExtractor.decodeHtmlEntities(text);
+    text = LeadExtractor.normalizeHomoglyphText(
+      LeadExtractor.stripZeroWidthChars(LeadExtractor.decodeHtmlEntities(text))
+    );
     // Plain email regex
     const m = text.match(EMAIL_RE) || [];
     m.forEach(e => this._addEmail(e, source));
@@ -1869,16 +1930,20 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _addEmail(raw, source) {
     if (!raw) return;
-    let clean = LeadExtractor.decodeHtmlEntities(raw.trim()).toLowerCase().replace(/^mailto:/i, '').replace(/[.,;:]+$/, '');
+    let clean = LeadExtractor.stripZeroWidthChars(
+      LeadExtractor.decodeHtmlEntities(raw.trim())
+    ).toLowerCase().replace(/^mailto:/i, '').replace(/[.,;:]+$/, '');
     // URL-decode percent-encoded sequences (e.g. %20 from mailto hrefs or data attributes)
     if (/%[0-9a-fA-F]{2}/.test(clean)) {
       try { clean = decodeURIComponent(clean).trim(); } catch (_) {}
     }
+    clean = LeadExtractor.stripZeroWidthChars(clean);
     // Strip embedded phone numbers from local part
     // e.g. "specialist0771.493.775lavinia.doroftei@ozono.ro" → "lavinia.doroftei@ozono.ro"
     const _atIdx = clean.indexOf('@');
     if (_atIdx > 0) {
-      const _local = clean.slice(0, _atIdx);
+      const _local = LeadExtractor.normalizeEmailLocalPart(clean.slice(0, _atIdx));
+      clean = _local + clean.slice(_atIdx);
       const _stripped = _local.replace(/^[a-zA-Z]*\d{4}[\d.]{5,}([a-zA-Z][a-zA-Z0-9._+-]*)$/, '$1');
       if (_stripped !== _local && _stripped.length > 0) clean = _stripped + clean.slice(_atIdx);
     }

@@ -88,6 +88,37 @@ describe('LeadExtractor — HTML entity email obfuscation', () => {
   });
 });
 
+describe('LeadExtractor — zero-width & homoglyph email obfuscation', () => {
+  it('strips zero-width space inside email', () => {
+    const ext = makeExtractor();
+    ext._ingestText('Write us at info\u200b@acme.co', 'plain');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('info@acme.co');
+  });
+
+  it('strips zero-width chars via _addEmail', () => {
+    const ext = makeExtractor();
+    ext._addEmail('team\u200c@acme.co', 'test');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('team@acme.co');
+  });
+
+  it('normalizes Cyrillic lookalikes in local part', () => {
+    const ext = makeExtractor();
+    // s\u0430les = s + Cyrillic 'а' + les
+    ext._addEmail('s\u0430les@acme.co', 'test');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('sales@acme.co');
+  });
+
+  it('extracts homoglyph-obfuscated email from ingest text', () => {
+    const ext = makeExtractor();
+    ext._ingestText('Contact \u0456nf\u043E@firma.ro for help', 'plain');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('info@firma.ro');
+  });
+
+  it('normalizeHomoglyphText maps fullwidth @ and dot', () => {
+    expect(LeadExtractor.normalizeHomoglyphText('hello\uff20firma\uff0ero')).toBe('hello@firma.ro');
+  });
+});
+
 describe('LeadExtractor — phone regex & normalization', () => {
   it('normalizes US numbers to E.164', () => {
     const ext = makeExtractor();
