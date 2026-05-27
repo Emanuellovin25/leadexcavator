@@ -8,7 +8,7 @@ Plan de îmbunătățire în faze independente.
 > Agentul citește acest fișier + `.cursor/rules/lead-excavator-roadmap.mdc` și execută doar faza cerută.
 >
 > **Cum continui task-by-task:** spune `Continuă cu următorul task`.  
-> Agentul găsește prima fază `🔄 in progress` (acum: **Faza 6**), execută primul task nebifat (**6.1**), rulează testul/check-ul relevant, bifează task-ul, **commit** cu `docs/TASKS.md`.
+> Agentul găsește prima fază `🔄 in progress`; dacă toate fazele sunt ✅, raportează roadmap complet.
 
 ---
 
@@ -23,7 +23,7 @@ Plan de îmbunătățire în faze independente.
 | 3 | Split popup.js | ✅ done |
 | 4 | Teste + bundler (opțional) | ✅ done |
 | 5 | Lead Graph — knowledge graph complet | ✅ done |
-| 6 | Scan Page — viteză + acuratețe extragere | 🔄 in progress |
+| 6 | Scan Page — viteză + acuratețe extragere | ✅ done |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
 Pentru task-uri individuale: marchează `[x]` doar după implementare + test/check relevant trecut.
@@ -504,7 +504,7 @@ popup/
 |------|------------|
 | [x] **6.51** Vitest noi — entity, split DOM, profile.php, early-exit, libphonenumber | `npm test` pass |
 | [x] **6.52** Rebuild bundle + CI — `npm run build:popup`, `npm run lint`, `npm test` | Toate verzi |
-| [ ] **6.53** Smoke test `docs/PHASE6_SMOKE_TEST.md` + Faza 0 smoke; marchează Faza 6 ✅ | Checklist complet |
+| [x] **6.53** Smoke test `docs/PHASE6_SMOKE_TEST.md` + Faza 0 smoke; marchează Faza 6 ✅ | Checklist complet |
 
 ### Fișiere principale
 
@@ -605,3 +605,4 @@ popup/
 | 2026-05-27 | 6 | 6.50: EXTRACT_INLINE fast path — LeadExtractor in content script, Phase A fără HTML transfer; deferred EXTRACT_PAGE for discovery/OCR; Vitest 250 pass |
 | 2026-05-27 | 6 | 6.51: Vitest phase6-accuracy — entity, split DOM, profile.php, early-exit, libphonenumber regression anchors; `docs/PHASE6_TESTS.md`; Vitest 258 pass |
 | 2026-05-27 | 6 | 6.52: ESLint overrides Faza 6 (ESM SW, class fields, content globals); CI + build:popup; lint 0 errors, 258 Vitest pass |
+| 2026-05-27 | 6 | 6.53: smoke automated PASS — build:popup, 258 Vitest, lint 0 errors; static audit → `PHASE6_SMOKE_TEST.md`; Faza 6 ✅ |
