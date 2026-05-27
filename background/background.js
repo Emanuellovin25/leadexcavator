@@ -26,7 +26,17 @@ const REFERRAL_WEBSITE_HOST = 'leadexcavator.com';
 // Note: User-Agent is a forbidden header in fetch() — browsers silently
 // ignore any attempt to set it, so UA rotation is not applied here.
 //
-async function _fetchUrl(url, timeoutMs = 15000) {
+// Adaptive timeouts (Faza 6.13): probes fail fast; confirmed pages get more time.
+const FETCH_TIMEOUT_PROBE_MS = 5000;
+const FETCH_TIMEOUT_PAGE_MS  = 15000;
+
+function _resolveFetchTimeoutMs(msg) {
+  if (msg && typeof msg.timeoutMs === 'number' && msg.timeoutMs > 0) return msg.timeoutMs;
+  if (msg && msg.fetchKind === 'probe') return FETCH_TIMEOUT_PROBE_MS;
+  return FETCH_TIMEOUT_PAGE_MS;
+}
+
+async function _fetchUrl(url, timeoutMs = FETCH_TIMEOUT_PAGE_MS) {
   const controller = new AbortController();
   const timer      = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -277,8 +287,8 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // ── URL Fetch (multi-page scan + BulkExtractor CSV mode) ──
-  // popup.js sends { type: 'FETCH_URL', url }
-  // extractor.js BulkExtractor sends { action: 'fetchUrl', url }
+  // popup.js sends { type: 'FETCH_URL', url, fetchKind?: 'probe'|'page' }
+  // extractor.js BulkExtractor sends { action: 'fetchUrl', url, fetchKind?: 'page' }
   if (msg.type === 'FETCH_URL' || msg.action === 'fetchUrl') {
     const url = msg.url;
     if (!url) {
@@ -286,7 +296,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
 
-    _fetchUrl(url).then(sendResponse);
+    _fetchUrl(url, _resolveFetchTimeoutMs(msg)).then(sendResponse);
     return true;
   }
 

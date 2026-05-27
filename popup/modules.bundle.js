@@ -2535,6 +2535,25 @@ let _pendingScanRelevantPages = [];
 let _asyncScanPromise         = Promise.resolve();
 let _appendMode               = false;
 let _totalSitesScanned        = 0;
+/** Per-scan session fetch dedup — one network fetch per normalized URL. */
+let _scanSessionFetch         = null;
+
+function _createScanSessionFetch() {
+  const rawFetchFn = (url, opts = {}) => new Promise(resolve =>
+    chrome.runtime.sendMessage({
+      type: 'FETCH_URL',
+      url,
+      fetchKind: opts.kind === 'probe' ? 'probe' : 'page',
+    }, r => resolve(r || {}))
+  );
+  _scanSessionFetch = window.LeadExtractor.createDedupFetchFn(rawFetchFn);
+  return _scanSessionFetch;
+}
+
+function _scanFetchPage(url) {
+  const fetchFn = _scanSessionFetch || _createScanSessionFetch();
+  return fetchFn(url);
+}
 
 function initManualScan() {
   /** Gate scan start behind monthly quota (Free plan). */
@@ -2916,6 +2935,8 @@ function _addScanDivider(label) {
 //
 async function _startManualScan() {
   _scanAborted = false;
+  _scanSessionFetch = null;
+  _createScanSessionFetch();
 
   document.getElementById('scan-empty')?.classList.remove('visible');
   document.getElementById('multipage-prompt')?.classList.remove('visible');
@@ -2996,14 +3017,16 @@ async function _startManualScan() {
   }
 
   // ── Step 5: instant DOM pages + full discovery in parallel ──
-  const fetchFn = url => new Promise(resolve =>
-    chrome.runtime.sendMessage({ type: 'FETCH_URL', url }, r => resolve(r || {}))
-  );
+  const normalizeUrl = window.LeadExtractor.normalizeFetchUrl;
+  const fetchFn      = _scanSessionFetch;
 
   const relevantPages = window.LeadExtractor
     .detectRelevantPages(doc, tab.url)
     .slice(0, scanSettings.maxAdditional);
-  const seenUrls      = new Set([tab.url, ...relevantPages]);
+  const seenUrls      = new Set([
+    normalizeUrl(tab.url),
+    ...relevantPages.map(normalizeUrl),
+  ]);
   _pendingScanRelevantPages = [...relevantPages];
 
   const stat = document.getElementById('prog-status');
@@ -3493,8 +3516,21 @@ async function _scanAdditionalPages(opts) {
   }
 
   // Live queue: detectRelevantPages first; discoverAllPages appends in parallel.
-  const queue           = _pendingScanRelevantPages.slice(0, maxAdditional);
-  const seenUrls        = opts?.seenUrls || new Set([tab.url, ...queue]);
+  const queuedKeys      = new Set();
+  const queue           = [];
+  for (const u of _pendingScanRelevantPages) {
+    if (queue.length >= maxAdditional) break;
+    const key = normalizeUrl(u);
+    if (queuedKeys.has(key)) continue;
+    queuedKeys.add(key);
+    seenUrls.add(key);
+    queue.push(u);
+  }
+  const normalizeUrl    = window.LeadExtractor.normalizeFetchUrl;
+  const seenUrls        = opts?.seenUrls || new Set([
+    normalizeUrl(tab.url),
+    ...queue.map(normalizeUrl),
+  ]);
   let discoveryPending  = !!opts?.discoveryPromise;
   const CONCURRENCY     = 8;
   let doneCount         = 0;
@@ -3505,8 +3541,9 @@ async function _scanAdditionalPages(opts) {
       if (_scanAborted) return;
       for (const u of extras) {
         if (queue.length >= maxAdditional) break;
-        if (!seenUrls.has(u)) {
-          seenUrls.add(u);
+        const key = normalizeUrl(u);
+        if (!seenUrls.has(key)) {
+          seenUrls.add(key);
           queue.push(u);
         }
       }
@@ -3553,9 +3590,7 @@ async function _scanAdditionalPages(opts) {
     await Promise.allSettled(batch.map(async pageUrl => {
       if (_scanAborted || earlyExitReached) return;
       try {
-        const response = await new Promise(resolve =>
-          chrome.runtime.sendMessage({ type: 'FETCH_URL', url: pageUrl }, resolve)
-        );
+        const response = await _scanFetchPage(pageUrl);
         if (response?.html) {
           const parser  = new DOMParser();
           const pageDoc = parser.parseFromString(response.html, 'text/html');
@@ -3574,7 +3609,7 @@ async function _scanAdditionalPages(opts) {
               const origin = new URL(tab.url).origin;
               pageDoc.querySelectorAll('a[href]').forEach(a => {
                 try {
-                  const abs = new URL(a.getAttribute('href'), pageUrl).href.split('#')[0].replace(/\/$/, '');
+                  const abs = normalizeUrl(new URL(a.getAttribute('href'), pageUrl).href);
                   if (abs.startsWith(origin) && !seenUrls.has(abs) && scorePageUrl(abs) >= 4 && l2Queue.length < L2_CAP) {
                     seenUrls.add(abs);
                     l2Queue.push(abs);
@@ -3605,9 +3640,7 @@ async function _scanAdditionalPages(opts) {
       if (stat) stat.textContent = `Deep scan ${Math.min(i + CONCURRENCY, l2Queue.length)} / ${l2Queue.length} sub-pages…`;
       await Promise.allSettled(batch.map(async pageUrl => {
         try {
-          const response = await new Promise(resolve =>
-            chrome.runtime.sendMessage({ type: 'FETCH_URL', url: pageUrl }, resolve)
-          );
+          const response = await _scanFetchPage(pageUrl);
           if (response?.html) {
             const parser  = new DOMParser();
             const pageDoc = parser.parseFromString(response.html, 'text/html');

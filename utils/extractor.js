@@ -1211,6 +1211,49 @@ class LeadExtractor {
     } catch (_) {}
   }
 
+  /** Canonical URL key for per-session fetch dedup (strip hash + trailing slash). */
+  static normalizeFetchUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    try {
+      return new URL(url.trim()).href.split('#')[0].replace(/\/$/, '');
+    } catch (_) {
+      return String(url).split('#')[0].replace(/\/$/, '');
+    }
+  }
+
+  /**
+   * Wrap fetchFn so each normalized URL is fetched at most once per scan session.
+   * Coalesces concurrent duplicate requests to the same in-flight promise.
+   */
+  static createDedupFetchFn(fetchFn) {
+    const resolved = new Map();
+    const inflight = new Map();
+
+    const deduped = async (url, opts) => {
+      const key = LeadExtractor.normalizeFetchUrl(url);
+      if (!key) return fetchFn(url, opts);
+      if (resolved.has(key)) return resolved.get(key);
+      if (inflight.has(key)) return inflight.get(key);
+
+      const promise = Promise.resolve(fetchFn(url, opts))
+        .then((resp) => {
+          resolved.set(key, resp);
+          inflight.delete(key);
+          return resp;
+        })
+        .catch((err) => {
+          inflight.delete(key);
+          throw err;
+        });
+      inflight.set(key, promise);
+      return promise;
+    };
+
+    deduped.fetchCount = () => resolved.size;
+    deduped.fetchedUrls = () => new Set(resolved.keys());
+    return deduped;
+  }
+
   static async discoverAllPages(originUrl, fetchFn, maxPages = 150, options = {}) {
     const { homeHtml, relevantPages = [], useDiscoveryCache = true } = options;
     let origin;
@@ -1250,7 +1293,7 @@ class LeadExtractor {
     const sitemapUrls = [origin + '/sitemap.xml', origin + '/sitemap_index.xml', origin + '/sitemap-index.xml'];
     for (const sitemapUrl of sitemapUrls) {
       try {
-        const sitemapResp = await fetchFn(sitemapUrl);
+        const sitemapResp = await fetchFn(sitemapUrl, { kind: 'probe' });
         if (!sitemapResp?.html || !sitemapResp.html.includes('<')) continue;
         const xmlDoc  = parser.parseFromString(sitemapResp.html, 'text/xml');
         const subLocs = xmlDoc.querySelectorAll('sitemap loc');
@@ -1259,7 +1302,7 @@ class LeadExtractor {
           const subUrls = Array.from(subLocs).slice(0, 10).map(el => el.textContent?.trim()).filter(Boolean);
           await Promise.allSettled(subUrls.map(async subUrl => {
             try {
-              const subResp = await fetchFn(subUrl);
+              const subResp = await fetchFn(subUrl, { kind: 'probe' });
               if (subResp?.html) {
                 const subDoc = parser.parseFromString(subResp.html, 'text/xml');
                 subDoc.querySelectorAll('url loc').forEach(loc => addUrl(loc.textContent, origin));
@@ -1275,14 +1318,14 @@ class LeadExtractor {
 
     // ── 2. robots.txt → Sitemap: directive ─────────────────
     try {
-      const robotsResp = await fetchFn(origin + '/robots.txt');
+      const robotsResp = await fetchFn(origin + '/robots.txt', { kind: 'probe' });
       if (robotsResp?.html) {
         const matches = [...robotsResp.html.matchAll(/^Sitemap:\s*(.+)$/gim)];
         await Promise.allSettled(matches.slice(0, 5).map(async m => {
           const altUrl = m[1].trim();
           if (!altUrl) return;
           try {
-            const altResp = await fetchFn(altUrl);
+            const altResp = await fetchFn(altUrl, { kind: 'probe' });
             if (altResp?.html) {
               const xmlDoc = parser.parseFromString(altResp.html, 'text/xml');
               xmlDoc.querySelectorAll('url loc').forEach(loc => addUrl(loc.textContent, origin));
@@ -1298,7 +1341,7 @@ class LeadExtractor {
     try {
       let html = homeHtml;
       if (!html) {
-        const homeResp = await fetchFn(originUrl);
+        const homeResp = await fetchFn(originUrl, { kind: 'page' });
         html = homeResp?.html;
       }
       if (html) {
@@ -1326,7 +1369,7 @@ class LeadExtractor {
 
     await Promise.allSettled(probeTargets.map(async probeUrl => {
       try {
-        const resp = await fetchFn(probeUrl);
+        const resp = await fetchFn(probeUrl, { kind: 'probe' });
         // If server returned HTML (not 404), add and crawl its links too
         if (resp?.html && resp.status !== 404 && resp.html.length > 500) {
           found.add(probeUrl);
@@ -2303,7 +2346,7 @@ class BulkExtractor {
   /** Send a fetchUrl message to the background service worker. */
   async _fetchRaw(url) {
     try {
-      const response = await chrome.runtime.sendMessage({ action: 'fetchUrl', url });
+      const response = await chrome.runtime.sendMessage({ action: 'fetchUrl', url, fetchKind: 'page' });
       return response || null;
     } catch (_) {
       return null;

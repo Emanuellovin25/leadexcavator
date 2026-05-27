@@ -433,8 +433,8 @@ popup/
 | [x] **6.9** Pre-inject `content.js` la `PAGE_CHANGED` (tab activ) | Manual: primul scan după navigare fără delay inject |
 | [x] **6.10** Moduri scan + Config — `SCAN_MODE` (`current` / `smart` / `full`), cap pagini per mod + plan în `utils/config.js`; UI selector scan screen | Manual: mod „Pagina curentă” fără multi-page; Free cap smart |
 | [x] **6.11** Update incremental cards după fiecare batch multi-page (ca bulk CSV) | Manual: card se îmbogățește live pe site cu contact pe /about |
-| [ ] **6.12** Dedup fetch URLs — `Set` global per sesiune scan | Manual/log: același URL fetch o singură dată |
-| [ ] **6.13** Timeout adaptiv fetch — 5s probe, 15s pagini confirmate (`background.js`) | Manual: probe 404 timeout rapid |
+| [x] **6.12** Dedup fetch URLs — `Set` global per sesiune scan | Manual/log: același URL fetch o singură dată |
+| [x] **6.13** Timeout adaptiv fetch — 5s probe, 15s pagini confirmate (`background.js`) | Manual: probe 404 timeout rapid |
 | [ ] **6.14** DOM stability — `STABLE_MS` 80ms; detect SPA (mutations continue) → cap până la 1000ms | Manual: site static snapshot <500ms |
 | [ ] **6.15** Toggle „Deep scan (images & PDFs)” — OFF default, storage `le_deep_scan`; OCR/PDF doar când ON | Manual: scan rapid fără Tesseract; deep scan găsește email din imagine |
 | [ ] **6.16** TechStack + DetectorEngine async după afișarea contactelor (non-blocking Phase A) | Manual: card apare înainte de lead score |
@@ -566,3 +566,5 @@ popup/
 | 2026-05-27 | 6 | 6.9: pre-inject `content.js` on active tab navigation — PING then `executeScript` in `background.js`; 73 Vitest pass |
 | 2026-05-27 | 6 | 6.10: scan modes current/smart/full — Config caps, UI selector, current skips multi-page; Free smart cap 15; Vitest 77 pass |
 | 2026-05-27 | 6 | 6.11: incremental scan cards — `_updateScanCardIncremental` after each multi-page/L2 batch; preserve expand/select/verify state; Vitest 77 pass |
+| 2026-05-27 | 6 | 6.12: dedup fetch URLs — `LeadExtractor.createDedupFetchFn` per scan session; discovery + multi-page + L2 share one cache; Vitest 81 pass |
+| 2026-05-27 | 6 | 6.13: adaptive FETCH_URL timeouts — 5s probe (sitemap/robots/fallback), 15s confirmed pages; `fetchKind` in background + scan session; Vitest |

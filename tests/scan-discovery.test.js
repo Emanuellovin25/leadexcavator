@@ -70,6 +70,78 @@ function installSessionStorageMock(store = {}) {
   };
 }
 
+describe('LeadExtractor.createDedupFetchFn', () => {
+  it('fetches each normalized URL only once', async () => {
+    let calls = 0;
+    const base = vi.fn(async (url) => {
+      calls++;
+      return { html: `<html>${url}</html>`, status: 200 };
+    });
+    const fetchFn = globalThis.LeadExtractor.createDedupFetchFn(base);
+
+    await fetchFn(`${ORIGIN}/contact`);
+    await fetchFn(`${ORIGIN}/contact/`);
+    await fetchFn(`${ORIGIN}/contact#team`);
+
+    expect(calls).toBe(1);
+    expect(base).toHaveBeenCalledTimes(1);
+    expect(fetchFn.fetchCount()).toBe(1);
+    expect(fetchFn.fetchedUrls()).toEqual(new Set([`${ORIGIN}/contact`]));
+  });
+
+  it('coalesces concurrent duplicate requests', async () => {
+    let calls = 0;
+    const base = vi.fn(async (url) => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 15));
+      return { html: `<html>${url}</html>`, status: 200 };
+    });
+    const fetchFn = globalThis.LeadExtractor.createDedupFetchFn(base);
+
+    const [a, b] = await Promise.all([
+      fetchFn(`${ORIGIN}/about`),
+      fetchFn(`${ORIGIN}/about/`),
+    ]);
+
+    expect(calls).toBe(1);
+    expect(a).toEqual(b);
+  });
+
+  it('dedupes overlapping discovery probe and multi-page fetch', async () => {
+    const fetched = [];
+    const base = vi.fn(async (url) => {
+      fetched.push(url);
+      await new Promise((r) => setTimeout(r, 5));
+      if (url.replace(/\/$/, '') === `${ORIGIN}/contact`) {
+        return { html: '<html><body>Contact</body></html>', status: 200 };
+      }
+      if (url.includes('sitemap') || url.endsWith('/robots.txt')) {
+        return { html: '', status: 404 };
+      }
+      return { html: '', status: 404 };
+    });
+    const fetchFn = globalThis.LeadExtractor.createDedupFetchFn(base);
+    const html = `<!DOCTYPE html><html><body><a href="${ORIGIN}/blog">Blog</a></body></html>`;
+
+    await Promise.all([
+      globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, { homeHtml: html }),
+      fetchFn(`${ORIGIN}/contact/`),
+    ]);
+
+    const contactFetches = fetched.filter(
+      (u) => u.replace(/\/$/, '') === `${ORIGIN}/contact`,
+    );
+    expect(contactFetches).toHaveLength(1);
+  });
+});
+
+describe('LeadExtractor.normalizeFetchUrl', () => {
+  it('strips hash and trailing slash', () => {
+    expect(globalThis.LeadExtractor.normalizeFetchUrl(`${ORIGIN}/contact/`)).toBe(`${ORIGIN}/contact`);
+    expect(globalThis.LeadExtractor.normalizeFetchUrl(`${ORIGIN}/contact#form`)).toBe(`${ORIGIN}/contact`);
+  });
+});
+
 describe('LeadExtractor.discoverAllPages — session cache', () => {
   afterEach(() => {
     delete globalThis.chrome;
@@ -262,6 +334,52 @@ describe('LeadExtractor._probeCategoryKnown', () => {
     const known = new Set([`${ORIGIN}/about-us`]);
     expect(globalThis.LeadExtractor._probeCategoryKnown(known, ['about'])).toBe(true);
     expect(globalThis.LeadExtractor._probeCategoryKnown(known, ['contact'])).toBe(false);
+  });
+});
+
+describe('LeadExtractor.discoverAllPages — adaptive fetch kind', () => {
+  it('tags sitemap, robots, and fallback probes with kind probe', async () => {
+    const calls = [];
+    const fetchFn = vi.fn(async (url, opts) => {
+      calls.push({ url, kind: opts?.kind });
+      if (url.includes('sitemap') || url.endsWith('/robots.txt')) {
+        return { html: '', status: 404 };
+      }
+      return { html: '', status: 404 };
+    });
+    const html = `<!DOCTYPE html><html><body><a href="${ORIGIN}/blog">Blog</a></body></html>`;
+
+    await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, {
+      homeHtml: html,
+      useDiscoveryCache: false,
+    });
+
+    const discoveryProbes = calls.filter(
+      (c) => c.url.includes('sitemap') || c.url.endsWith('/robots.txt') || fallbackProbeFetches([c.url]).length,
+    );
+    expect(discoveryProbes.length).toBeGreaterThan(0);
+    expect(discoveryProbes.every((c) => c.kind === 'probe')).toBe(true);
+  });
+
+  it('tags homepage fetch with kind page when homeHtml is omitted', async () => {
+    const calls = [];
+    const fetchFn = vi.fn(async (url, opts) => {
+      calls.push({ url, kind: opts?.kind });
+      if (url === ORIGIN_URL || url === ORIGIN) {
+        return { html: HOME_HTML, status: 200 };
+      }
+      if (url.includes('sitemap') || url.endsWith('/robots.txt')) {
+        return { html: '', status: 404 };
+      }
+      return { html: '', status: 404 };
+    });
+
+    await globalThis.LeadExtractor.discoverAllPages(ORIGIN_URL, fetchFn, 150, {
+      useDiscoveryCache: false,
+    });
+
+    const homeFetch = calls.find((c) => c.url === ORIGIN_URL || c.url === ORIGIN);
+    expect(homeFetch?.kind).toBe('page');
   });
 });
 

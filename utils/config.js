@@ -49,6 +49,10 @@ window.Config = Object.freeze({
   REFERRAL_MAX_REWARDS: 10,   // max referral rewards per account
   STATS_CACHE_TTL_MS:  60 * 1000,  // 1-minute local stats cache
   DISCOVERY_CACHE_TTL_MS: 30 * 60 * 1000,  // per-hostname scan discovery (chrome.storage.session)
+  /** background.js FETCH_URL — discovery probes (sitemap, robots, fallback paths). */
+  SCAN_FETCH_PROBE_TIMEOUT_MS: 5000,
+  /** background.js FETCH_URL — confirmed pages (multi-page scan, homepage). */
+  SCAN_FETCH_PAGE_TIMEOUT_MS:  15000,
 
   // ─── Scan Page depth modes (Faza 6) ───────────────────────
   SCAN_MODE_STORAGE_KEY: 'le_scan_mode',
