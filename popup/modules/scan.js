@@ -1034,19 +1034,24 @@ async function _startManualScan() {
   extractor.scanPage(doc, pageData.html);
   const results = extractor.getResults();
 
-  // ── Run website-quality detectors (score + tech stack) ──
-  _pendingTechStack  = window.TechStackDetector?.detect(doc) || [];
-  _pendingDetResults = window.DetectorEngine?.run(doc, { url: tab.url }) || [];
-  const _scoreSum    = window.DetectorEngine?.scoreSummary(_pendingDetResults) || { score: 0 };
-  _pendingLeadScore  = _pendingDetResults.length ? _scoreSum.score : null;
+  _pendingTechStack  = [];
+  _pendingDetResults = [];
+  _pendingLeadScore  = null;
   _pendingAddress    = results.address || '';
-  // Feed detector results to Outreach Builder for this scan
-  window._outreachDetectorResults = _pendingDetResults;
+  window._outreachDetectorResults = [];
 
   if (_scanAborted) { _stopBarAnimation(); return; }
 
   _populateResults(results, tab.url, hostname);
   _revealPhaseACards();
+
+  // ── Tech stack + lead score (deferred — card visible first, 6.16) ──
+  void _runScanQualityDetectorsAsync(doc, tab.url).then(() => {
+    if (_scanAborted) return;
+    window._outreachDetectorResults = _pendingDetResults;
+    _patchActiveScanCardQuality();
+    _syncSessionStatsFromPendingScore();
+  });
 
   _pendingScanResults = results;
   _pendingScanTab     = tab;
@@ -1292,6 +1297,86 @@ function _scoreColor(n) {
   if (n >= 70) return 'good';
   if (n >= 40) return 'warn';
   return 'bad';
+}
+
+/**
+ * Run TechStack + DetectorEngine after Phase A paint (non-blocking).
+ * @param {Document} doc  Parsed page document
+ * @param {string} url  Page URL for detector context
+ */
+function _runScanQualityDetectorsAsync(doc, url) {
+  return new Promise(resolve => {
+    const run = () => {
+      try {
+        _pendingTechStack  = window.TechStackDetector?.detect(doc) || [];
+        _pendingDetResults = window.DetectorEngine?.run(doc, { url }) || [];
+        const scoreSum     = window.DetectorEngine?.scoreSummary(_pendingDetResults) || { score: 0 };
+        _pendingLeadScore  = _pendingDetResults.length ? scoreSum.score : null;
+      } catch (_) {
+        _pendingTechStack  = [];
+        _pendingDetResults = [];
+        _pendingLeadScore  = null;
+      }
+      resolve();
+    };
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(run, { timeout: 2000 });
+    } else {
+      setTimeout(run, 0);
+    }
+  });
+}
+
+/** Patch lead score badge + tech stack row on the active scan card. */
+function _patchActiveScanCardQuality() {
+  const card = _activeScanCard;
+  if (!card?.isConnected) return;
+
+  const head = card.querySelector('.le-card-head');
+  if (head && _pendingLeadScore != null) {
+    let badge = head.querySelector('.le-score-badge');
+    const cls = `le-score-badge sc-${_scoreColor(_pendingLeadScore)}`;
+    const title = `Website health score: ${_pendingLeadScore}/100`;
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = cls;
+      badge.title = title;
+      badge.textContent = String(_pendingLeadScore);
+      const status = head.querySelector('.le-card-status');
+      if (status) head.insertBefore(badge, status);
+      else head.appendChild(badge);
+    } else {
+      badge.className = cls;
+      badge.title = title;
+      badge.textContent = String(_pendingLeadScore);
+    }
+  }
+
+  if (_pendingTechStack?.length > 0) {
+    const inner = card.querySelector('.le-card-inner');
+    if (inner) {
+      const chips = _pendingTechStack
+        .map(t => `<span class="le-stack-chip" title="${t.full}">${t.full}</span>`)
+        .join('');
+      let row = inner.querySelector('.le-techstack-row');
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'le-techstack-row';
+        const anchor = inner.querySelector('.le-copy-profile-row')
+          || inner.querySelector('.le-feedback-row');
+        if (anchor) inner.insertBefore(row, anchor);
+        else inner.appendChild(row);
+      }
+      row.innerHTML = chips;
+    }
+  }
+}
+
+function _syncSessionStatsFromPendingScore() {
+  if (_pendingLeadScore == null) return;
+  if (!_appendMode) _ss_scores = [_pendingLeadScore];
+  else if (!_ss_scores.includes(_pendingLeadScore)) _ss_scores.push(_pendingLeadScore);
+  _updateSessionStats();
 }
 
 
