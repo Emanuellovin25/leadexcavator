@@ -2605,6 +2605,7 @@ let _barDone        = false;
 let _scanDone       = false;
 let _donePayload    = null;
 let _sessionCard    = null; // card prepended in current append-mode scan session
+let _activeScanCard = null; // live card for current scan (updated after each multi-page batch)
 let _phaseARevealed = false; // cards visible before multi-page crawl finishes
 
 const BAR_TAU           = 3000; // ms: exponential time-constant (controls speed curve)
@@ -2619,7 +2620,8 @@ function _startBarAnimation() {
   _barDone     = false;
   _scanDone    = false;
   _donePayload = null;
-  _sessionCard = null;
+  _sessionCard    = null;
+  _activeScanCard = null;
   _barStart    = performance.now();
   _tickBar();
 }
@@ -2679,6 +2681,7 @@ function _resetScanProgress() {
   const cardsWrap   = document.getElementById('cards-wrap');
 
   _phaseARevealed = false;
+  _activeScanCard   = null;
 
   // Restore full-height prog-area; hide cards unless append keeps prior results
   if (progArea) {
@@ -3028,6 +3031,158 @@ async function _startManualScan() {
 
 // ─── Populate results (live cards) ───────────────────────
 
+/** Build card payload from extractor results + current scan enrichment state. */
+function _scanResultsToCardData(results, sourceUrl, hostname) {
+  const businessName = results.businessName || hostname || '';
+  const scanHostname   = _hostnameFromUrl(sourceUrl);
+  const prevScanEntry  = _scanHistoryHosts.get(scanHostname);
+  const isRescan       = !!prevScanEntry;
+  const rescanDaysAgo  = isRescan
+    ? Math.max(0, Math.round((Date.now() - new Date(prevScanEntry).getTime()) / 86400000))
+    : 0;
+  const nameToCheck    = (businessName + ' ' + scanHostname).toLowerCase();
+  const icpMatch       = _icpKeywords.length > 0 &&
+    _icpKeywords.some(kw => kw && nameToCheck.includes(kw.toLowerCase()));
+
+  return {
+    emails: results.emails.map(e => ({
+      email:       e.email,
+      personName:  e.personName  || '',
+      personTitle: e.personTitle || '',
+    })),
+    phones:        results.phones.map(p => p.phone),
+    socialLinks:   _dedupSocialLinks(results.socialLinks),
+    businessName,
+    sourceUrl,
+    sourceType:    'Website',
+    dateExtracted: new Date().toISOString(),
+    leadScore:     _pendingLeadScore,
+    techStack:     _pendingTechStack,
+    address:       _pendingAddress || results.address || '',
+    isRescan,
+    rescanDaysAgo,
+    icpMatch,
+  };
+}
+
+/** Preserve expand / selection / feedback / verification while replacing card DOM. */
+function _captureScanCardUiState(card) {
+  if (!card) return null;
+  const fbRow = card.querySelector('.le-feedback-row');
+  const indicator = fbRow?.querySelector('.fb-indicator');
+  return {
+    expanded:        card.classList.contains('expanded'),
+    checked:         card.classList.contains('is-checked'),
+    feedback:        card.dataset.feedback || '',
+    feedbackColor:   indicator?.style.background || '',
+    feedbackTitle:   indicator?.title || '',
+    verification:    card.dataset.verification || 'unverified',
+  };
+}
+
+function _restoreScanCardUiState(card, state) {
+  if (!state || !card) return;
+  if (state.expanded) card.classList.add('expanded');
+  if (state.checked) {
+    card.classList.add('is-checked');
+    card.querySelector('.le-card-chk')?.classList.add('on');
+  }
+  if (state.feedback) {
+    card.dataset.feedback = state.feedback;
+    const btn = card.querySelector('.row-feedback');
+    const wrap = btn?.closest('.le-feedback-row');
+    if (wrap && btn) {
+      let indicator = wrap.querySelector('.fb-indicator');
+      if (!indicator) {
+        indicator = document.createElement('span');
+        indicator.className = 'fb-indicator';
+        wrap.insertBefore(indicator, btn);
+      }
+      if (state.feedbackColor) indicator.style.background = state.feedbackColor;
+      if (state.feedbackTitle) indicator.title = state.feedbackTitle;
+      btn.classList.add('has-feedback');
+    }
+  }
+  if (state.verification && state.verification !== 'unverified') {
+    applyVerifyResult(card, state.verification);
+  }
+}
+
+function _syncScanResultsMeta(results, sourceUrl, hostname) {
+  const businessName = results.businessName || hostname || '';
+  window._lastScanBusinessName = businessName;
+  try { window._lastScanSiteUrl = new URL(sourceUrl).hostname.replace(/^www\./, ''); }
+  catch (_) { window._lastScanSiteUrl = hostname || ''; }
+  _lastScanResults = { results, sourceUrl, hostname };
+  if (results.address && !_pendingAddress) _pendingAddress = results.address;
+}
+
+function _updateScanTopbarAndExportNote(hostname) {
+  const wrap = document.getElementById('cards-wrap');
+  const topbarTitle = document.getElementById('scan-topbar-title');
+  if (topbarTitle && wrap) {
+    const cardCount = wrap.querySelectorAll('.le-card').length;
+    topbarTitle.textContent = cardCount > 1
+      ? `Results · ${cardCount} sites`
+      : hostname || 'Results';
+  }
+  const countNote = document.getElementById('modal-count-note') || document.querySelector('.modal-count-note');
+  if (countNote) {
+    const { emailContacts, phoneContacts } = _collectContactsFromDOM();
+    countNote.textContent = `${emailContacts.length} email${emailContacts.length !== 1 ? 's' : ''}, ${phoneContacts.length} phone${phoneContacts.length !== 1 ? 's' : ''} ready to export`;
+  }
+  window.ExportUI.updateSelCount();
+}
+
+/**
+ * Refresh the active scan card with merged results (live multi-page updates).
+ * Replaces card in place when possible; preserves UI state like bulk CSV cards.
+ */
+function _updateScanCardIncremental(results, sourceUrl, hostname) {
+  const wrap = document.getElementById('cards-wrap');
+  if (!wrap) return;
+
+  const emails = results.emails || [];
+  const phones = results.phones || [];
+  if (emails.length === 0 && phones.length === 0) return;
+
+  _syncScanResultsMeta(results, sourceUrl, hostname);
+
+  const cardData = _scanResultsToCardData(results, sourceUrl, hostname);
+  let existing   = _activeScanCard;
+  if (existing && !wrap.contains(existing)) existing = null;
+  if (!existing && _appendMode && _sessionCard && wrap.contains(_sessionCard)) {
+    existing = _sessionCard;
+  } else if (!existing && !_appendMode) {
+    const cards = wrap.querySelectorAll('.le-card');
+    existing = cards.length ? cards[cards.length - 1] : null;
+  }
+
+  const uiState = _captureScanCardUiState(existing);
+  const newCard = _buildContactCard(cardData);
+  const dot = newCard.querySelector('.le-card-status');
+  if (dot) { dot.classList.replace('s-grey', 's-valid'); dot.title = 'Contacts found'; }
+
+  if (existing) {
+    if (existing.classList.contains('card-in')) newCard.classList.add('card-in');
+    _restoreScanCardUiState(newCard, uiState);
+    existing.replaceWith(newCard);
+  } else if (_appendMode) {
+    wrap.prepend(newCard);
+    if (_phaseARevealed) newCard.classList.add('card-in');
+  } else {
+    wrap.appendChild(newCard);
+    if (_phaseARevealed) newCard.classList.add('card-in');
+  }
+
+  bindFeedbackRow(newCard);
+  _activeScanCard = newCard;
+  _sessionCard    = _appendMode ? newCard : _sessionCard;
+
+  if (_phaseARevealed) wrap.style.display = 'flex';
+  _updateScanTopbarAndExportNote(hostname);
+}
+
 /**
  * Populate #cards-wrap with real extracted contacts.
  * Called during scanning — cards appear live.
@@ -3041,80 +3196,17 @@ function _populateResults(results, sourceUrl, hostname) {
     _appendMode = false;
     _totalSitesScanned = 0;
     window.ExportUI.resetSelectAllLabel();
-    // Clear previous cards (keep dividers)
     wrap.querySelectorAll('.le-card').forEach(c => c.remove());
+    _activeScanCard = null;
   }
 
-  const businessName = results.businessName || hostname || '';
-  const now          = new Date().toISOString();
+  _syncScanResultsMeta(results, sourceUrl, hostname);
 
-  const allEmails      = results.emails.map(e => ({
-    email:       e.email,
-    personName:  e.personName  || '',
-    personTitle: e.personTitle || '',
-  }));
-  const allPhones      = results.phones.map(p => p.phone);
-  const allSocialLinks = _dedupSocialLinks(results.socialLinks);
+  const emails = results.emails || [];
+  const phones = results.phones || [];
+  if (emails.length === 0 && phones.length === 0) return;
 
-  // Persist for Outreach Builder context
-  window._lastScanBusinessName = businessName;
-  try { window._lastScanSiteUrl = new URL(sourceUrl).hostname.replace(/^www\./, ''); }
-  catch (_) { window._lastScanSiteUrl = hostname || ''; }
-
-  // Store for history auto-save (latest call wins — correct for multi-page merges)
-  _lastScanResults = { results, sourceUrl, hostname };
-
-  // Compute per-card enrichment fields from current scan state
-  const _scanHostname  = _hostnameFromUrl(sourceUrl);
-  const _prevScanEntry = _scanHistoryHosts.get(_scanHostname);
-  const _isRescan      = !!_prevScanEntry;
-  const _rescanDaysAgo = _isRescan
-    ? Math.max(0, Math.round((Date.now() - new Date(_prevScanEntry).getTime()) / 86400000))
-    : 0;
-  const _nameToCheck   = (businessName + ' ' + _scanHostname).toLowerCase();
-  const _icpMatch      = _icpKeywords.length > 0 &&
-    _icpKeywords.some(kw => kw && _nameToCheck.includes(kw.toLowerCase()));
-
-  if (allEmails.length > 0 || allPhones.length > 0) {
-    const card = _buildContactCard({
-      emails:        allEmails,
-      phones:        allPhones,
-      socialLinks:   allSocialLinks,
-      businessName,
-      sourceUrl,
-      sourceType:    'Website',
-      dateExtracted: now,
-      leadScore:     _pendingLeadScore,
-      techStack:     _pendingTechStack,
-      address:       _pendingAddress,
-      isRescan:      _isRescan,
-      rescanDaysAgo: _rescanDaysAgo,
-      icpMatch:      _icpMatch,
-    });
-
-    const dot = card.querySelector('.le-card-status');
-    if (dot) { dot.classList.replace('s-grey', 's-valid'); dot.title = 'Contacts found'; }
-
-    if (isAppend) { wrap.prepend(card); _sessionCard = card; } else { wrap.appendChild(card); }
-    bindFeedbackRow(card);
-    window.ExportUI.updateSelCount();
-  }
-
-  // Update topbar title after insertion so DOM count includes the new card
-  const topbarTitle = document.getElementById('scan-topbar-title');
-  if (topbarTitle) {
-    const cardCount = wrap.querySelectorAll('.le-card').length;
-    topbarTitle.textContent = cardCount > 1
-      ? `Results · ${cardCount} sites`
-      : hostname || 'Results';
-  }
-
-  // Update modal export count note
-  const countNote = document.getElementById('modal-count-note') || document.querySelector('.modal-count-note');
-  if (countNote) {
-    const { emailContacts, phoneContacts } = _collectContactsFromDOM();
-    countNote.textContent = `${emailContacts.length} email${emailContacts.length !== 1 ? 's' : ''}, ${phoneContacts.length} phone${phoneContacts.length !== 1 ? 's' : ''} ready to export`;
-  }
+  _updateScanCardIncremental(results, sourceUrl, hostname);
 }
 
 
@@ -3497,6 +3589,10 @@ async function _scanAdditionalPages(opts) {
     }));
 
     queueIndex = batchEnd;
+
+    if (!_scanAborted) {
+      _updateScanCardIncremental(merged.getResults(), tab.url, hostname);
+    }
   }
 
   const pagesScanned = queue.length;
@@ -3519,6 +3615,9 @@ async function _scanAdditionalPages(opts) {
           }
         } catch (_) {}
       }));
+      if (!_scanAborted) {
+        _updateScanCardIncremental(merged.getResults(), tab.url, hostname);
+      }
     }
   }
 
@@ -3538,19 +3637,11 @@ async function _scanAdditionalPages(opts) {
   }
 
   const mergedResults = merged.getResults();
-  // socialLinks already accumulated in merged._socialLinks via scanAdditionalPage
   const totalFound = mergedResults.emails.length + mergedResults.phones.length;
 
-  // Re-populate cards with the full merged results
-  if (_appendMode) {
-    if (_sessionCard) { _sessionCard.remove(); _sessionCard = null; }
-  } else {
-    _appendMode = false;
-    document.querySelectorAll('#cards-wrap .le-card').forEach(c => c.remove());
-  }
-  // Sync address from merged results (multi-page may have found schema.org data)
-  if (mergedResults.address && !_pendingAddress) _pendingAddress = mergedResults.address;
-  _populateResults(mergedResults, tab.url, hostname);
+  // Final merge (OCR/PDF) — refresh card in place (no full DOM wipe)
+  if (!_appendMode) _appendMode = false;
+  _updateScanCardIncremental(mergedResults, tab.url, hostname);
 
   // pagesScanned = additional pages; +1 for the first page
   _notifyScanDone(totalFound, hostname, pagesScanned + 1);
