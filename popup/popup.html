@@ -253,6 +253,7 @@
       <div class="prog-track">
         <div class="prog-bar" id="prog-bar"></div>
       </div>
+      <button type="button" class="btn-scan-stop" id="btn-scan-stop" style="display:none">Stop scan</button>
     </div>
 
     <!-- Done state: large checkmark + title + sub -->
@@ -270,7 +271,7 @@
           stroke-linecap="round" stroke-linejoin="round"
           stroke-dasharray="50" stroke-dashoffset="50"/>
       </svg>
-      <div class="done-title">Scan complete</div>
+      <div class="done-title" id="prog-done-title">Scan complete</div>
       <div class="done-text" id="done-text"></div>
     </div>
 
@@ -1259,6 +1260,7 @@
 <script src="../utils/exporter.js"></script>
 <script src="../utils/deduplicator.js"></script>
 <script src="../utils/subscription.js"></script>
+<script src="../utils/scan-feedback.js"></script>
 <script src="../utils/referral.js"></script>
 
 <!-- Website detectors (before detectorEngine) -->

@@ -281,7 +281,19 @@ function _resolveScanSettings() {
 
 /** Current-page mode: merge OCR/PDF enrichment, then finish without multi-page. */
 async function _finishCurrentPageScan(tab, hostname) {
-  if (_scanAborted) { _stopBarAnimation(); return; }
+  if (_scanAborted) {
+    _stopBarAnimation();
+    if (_pendingScanResults) {
+      _populateResults(_pendingScanResults, tab.url, hostname);
+      const totalFound = (_pendingScanResults.emails?.length || 0)
+        + (_pendingScanResults.phones?.length || 0);
+      _notifyScanStopped(totalFound, hostname, 1);
+    } else {
+      _scanInProgress = false;
+      _setScanStopVisible(false);
+    }
+    return;
+  }
 
   if (_deepScanEnabled) {
     _syncScanPageProgressUI('Deep scan: images & PDFs…');
@@ -289,7 +301,19 @@ async function _finishCurrentPageScan(tab, hostname) {
     if (!_scanAborted) _setScanPageProgressScanned(2);
   }
 
-  if (_scanAborted) return;
+  if (_scanAborted) {
+    _stopBarAnimation();
+    if (_pendingScanResults) {
+      _populateResults(_pendingScanResults, tab.url, hostname);
+      const totalFound = (_pendingScanResults.emails?.length || 0)
+        + (_pendingScanResults.phones?.length || 0);
+      _notifyScanStopped(totalFound, hostname, 1);
+    } else {
+      _scanInProgress = false;
+      _setScanStopVisible(false);
+    }
+    return;
+  }
 
   if (_pendingScanResults) {
     _populateResults(_pendingScanResults, tab.url, hostname);
@@ -537,6 +561,20 @@ document.getElementById('btn-verify')?.addEventListener('click', async () => {
 // ═══════════════════════════════════════════════════════════
 
 let _scanAborted = false;
+let _scanInProgress = false;
+
+function _setScanStopVisible(visible) {
+  const btn = document.getElementById('btn-scan-stop');
+  if (btn) btn.style.display = visible ? '' : 'none';
+}
+
+/** User clicked Stop — crawl loops observe _scanAborted and finalize with partial results. */
+function _stopManualScan() {
+  if (!_scanInProgress || _scanAborted) return;
+  _scanAborted = true;
+  _setScanStopVisible(false);
+  _syncScanPageProgressUI('Stopping…');
+}
 
 // ── Multi-page scan state ─────────────────────────────────
 let _pendingScanResults       = null;
@@ -551,6 +589,10 @@ let _appendMode               = false;
 let _totalSitesScanned        = 0;
 /** Per-scan session fetch dedup — one network fetch per normalized URL. */
 let _scanSessionFetch         = null;
+/** Fetch outcome counters for granular scan toasts (6.46). */
+let _scanFetchStats           = null;
+/** True when content.js snapshot hit SPA hydration cap. */
+let _spaHydrating             = false;
 
 function _createScanSessionFetch() {
   const rawFetchFn = (url, opts = {}) => new Promise(resolve =>
@@ -564,9 +606,33 @@ function _createScanSessionFetch() {
   return _scanSessionFetch;
 }
 
-function _scanFetchPage(url) {
+async function _scanFetchPage(url) {
   const fetchFn = _scanSessionFetch || _createScanSessionFetch();
-  return fetchFn(url);
+  const response = await fetchFn(url);
+  if (window.ScanFeedback?.recordScanFetchResult) {
+    _scanFetchStats = window.ScanFeedback.recordScanFetchResult(_scanFetchStats, response);
+  }
+  return response;
+}
+
+/** Show chained outcome toasts after scan completes (403, zero contacts, SPA). */
+function _displayScanOutcomeToasts(totalFound, pagesScanned, opts = {}) {
+  const SF = window.ScanFeedback;
+  if (!SF?.buildScanOutcomeToasts) return;
+  const toasts = SF.buildScanOutcomeToasts({
+    totalFound,
+    pagesScanned,
+    blockedPages: _scanFetchStats?.blockedPages || 0,
+    tabFallbackFailed: _scanFetchStats?.tabFallbackFailed || 0,
+    spaHydrating: _spaHydrating,
+    stopped: !!opts.stopped,
+  });
+  toasts.forEach((t, i) => {
+    setTimeout(() => {
+      if (t.isError) showErrorToast(t.msg);
+      else showToast(t.msg);
+    }, i * 2800);
+  });
 }
 
 function initManualScan() {
@@ -605,8 +671,12 @@ function initManualScan() {
   // ── Back arrow — return to main menu ─────────────────────
   document.getElementById('btn-scan-back')?.addEventListener('click', () => {
     _scanAborted = true;
+    _scanInProgress = false;
+    _setScanStopVisible(false);
     showScreen('screen-main');
   });
+
+  document.getElementById('btn-scan-stop')?.addEventListener('click', _stopManualScan);
 
   // ── Refresh button — clear cards, rescan current page ────
   document.getElementById('btn-scan-refresh')?.addEventListener('click', () => {
@@ -735,6 +805,10 @@ function _resetScanProgress() {
   if (progRunning) progRunning.style.display = '';
   if (progDone)    progDone.style.display    = 'none';
 
+  _setScanStopVisible(false);
+  const doneTitle = document.getElementById('prog-done-title');
+  if (doneTitle) doneTitle.textContent = 'Scan complete';
+
   _initScanPageProgress(1);
 
   // Reset checkmark
@@ -765,10 +839,16 @@ function _updateScanProgress(pct, status) {
  * @param {string} hostname
  * @param {number} pagesScanned  total pages scanned (1 = single page)
  */
-function _notifyScanDone(totalFound, hostname, pagesScanned = 1) {
+function _notifyScanDone(totalFound, hostname, pagesScanned = 1, opts = {}) {
+  _scanInProgress = false;
+  _setScanStopVisible(false);
   _setScanPageProgressTotal(pagesScanned);
   _setScanPageProgressScanned(pagesScanned);
-  _fillProgressToComplete(() => _doShowDone(totalFound, hostname, pagesScanned));
+  _fillProgressToComplete(() => _doShowDone(totalFound, hostname, pagesScanned, opts));
+}
+
+function _notifyScanStopped(totalFound, hostname, pagesScanned = 1) {
+  _notifyScanDone(totalFound, hostname, pagesScanned, { stopped: true });
 }
 
 /** Animate bar from current % → 100%, then invoke callback. */
@@ -808,21 +888,31 @@ function _fillProgressToComplete(onComplete) {
  * @param {string} hostname
  * @param {number} pagesScanned  total pages scanned (1 = single page)
  */
-function _doShowDone(totalFound, hostname, pagesScanned = 1) {
+function _doShowDone(totalFound, hostname, pagesScanned = 1, opts = {}) {
   const progRunning = document.getElementById('prog-running');
   const progDone    = document.getElementById('prog-done');
   const doneText    = document.getElementById('done-text');
+  const doneTitle   = document.getElementById('prog-done-title');
   const isAppend    = _appendMode;
+  const stopped     = !!opts.stopped;
 
   // Switch progress bar → checkmark panel
   if (progRunning) progRunning.style.display = 'none';
   if (progDone)    progDone.style.display    = '';
 
+  if (doneTitle) doneTitle.textContent = stopped ? 'Scan stopped' : 'Scan complete';
+
   // Subtitle: "hostname" or "hostname · N pages"
   if (doneText) {
-    doneText.textContent = pagesScanned > 1
-      ? `${hostname} · ${pagesScanned} pages`
-      : hostname;
+    if (stopped) {
+      doneText.textContent = pagesScanned > 1
+        ? `${hostname} · ${pagesScanned} pages (partial)`
+        : `${hostname} (partial)`;
+    } else {
+      doneText.textContent = pagesScanned > 1
+        ? `${hostname} · ${pagesScanned} pages`
+        : hostname;
+    }
   }
 
   // Double-rAF: element must be visible + laid out before stroke transition fires
@@ -877,6 +967,8 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1) {
       else if (!_ss_scores.includes(_pendingLeadScore)) _ss_scores.push(_pendingLeadScore);
     }
     _updateSessionStats();
+
+    _displayScanOutcomeToasts(totalFound, pagesScanned, { stopped });
 
     // Save this scan session to local history
     if (_lastScanResults) {
@@ -952,8 +1044,13 @@ function _addScanDivider(label) {
 //
 async function _startManualScan() {
   _scanAborted = false;
+  _scanInProgress = true;
+  _setScanStopVisible(true);
   _scanSessionFetch = null;
   _createScanSessionFetch();
+  _scanFetchStats = window.ScanFeedback?.createEmptyScanFetchStats?.()
+    || { fetchedOk: 0, blockedPages: 0, tabFallbackFailed: 0, failedOther: 0 };
+  _spaHydrating = false;
 
   document.getElementById('scan-empty')?.classList.remove('visible');
   document.getElementById('multipage-prompt')?.classList.remove('visible');
@@ -963,7 +1060,13 @@ async function _startManualScan() {
   // ── Step 1: get active tab ────────────────────────────────
   let tab;
   try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (_) {}
-  if (!tab?.id) { _stopBarAnimation(); showToast('Cannot access current tab', true); return; }
+  if (!tab?.id) {
+    _stopBarAnimation();
+    _scanInProgress = false;
+    _setScanStopVisible(false);
+    showErrorToast('Cannot access current tab');
+    return;
+  }
 
   const hostname    = _hostnameFromUrl(tab.url || '');
   const topbarTitle = document.getElementById('scan-topbar-title');
@@ -975,14 +1078,34 @@ async function _startManualScan() {
   } catch (_) {
     try {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/content.js'] });
-    } catch (err) { _stopBarAnimation(); showToast('Cannot scan this page', true); return; }
+    } catch (err) {
+      _stopBarAnimation();
+      _scanInProgress = false;
+      _setScanStopVisible(false);
+      showErrorToast('Cannot scan this page (Chrome blocked injection on this URL)');
+      return;
+    }
   }
 
   // ── Step 3: extract current page HTML ────────────────────
   let pageData;
   try { pageData = await chrome.tabs.sendMessage(tab.id, { type: 'EXTRACT_PAGE' }); }
-  catch (err) { _stopBarAnimation(); showToast('Could not read page content', true); return; }
-  if (!pageData?.ok || !pageData.html) { _stopBarAnimation(); showToast('Page returned no content', true); return; }
+  catch (err) {
+    _stopBarAnimation();
+    _scanInProgress = false;
+    _setScanStopVisible(false);
+    showErrorToast('Could not read page content — reload the tab and try again');
+    return;
+  }
+  if (!pageData?.ok || !pageData.html) {
+    _stopBarAnimation();
+    _scanInProgress = false;
+    _setScanStopVisible(false);
+    showErrorToast('Page returned no content — try reloading the tab');
+    return;
+  }
+
+  _spaHydrating = !!pageData.spaHydrating;
 
   // ── Step 4: parse + extract current page ─────────────────
   const parser = new DOMParser();
@@ -1006,7 +1129,12 @@ async function _startManualScan() {
   _pendingAddress    = results.address || '';
   window._outreachDetectorResults = [];
 
-  if (_scanAborted) { _stopBarAnimation(); return; }
+  if (_scanAborted) {
+    _stopBarAnimation();
+    _scanInProgress = false;
+    _setScanStopVisible(false);
+    return;
+  }
 
   _populateResults(results, tab.url, hostname);
   _revealPhaseACards();
@@ -1757,10 +1885,10 @@ async function _scanAdditionalPages(opts) {
   // Scan level-2 pages discovered from contact/about/team pages (within plan cap)
   const l2Cap = window.Config.getScanL2Cap(maxAdditional, pagesScanned);
   const l2ToScan = l2Queue.slice(0, l2Cap);
+  let l2Done = 0;
   if (l2ToScan.length > 0 && !_scanAborted && !earlyExitReached) {
     const baseScanned = 1 + pagesScanned;
     _setScanPageProgressTotal(baseScanned + l2ToScan.length);
-    let l2Done = 0;
     for (let i = 0; i < l2ToScan.length && !_scanAborted; i += CONCURRENCY) {
       const batch = l2ToScan.slice(i, i + CONCURRENCY);
       const l2Status = `Deep scan ${Math.min(i + CONCURRENCY, l2ToScan.length)} / ${l2ToScan.length} sub-pages…`;
@@ -1782,7 +1910,16 @@ async function _scanAdditionalPages(opts) {
     }
   }
 
-  if (_scanAborted) return;
+  if (_scanAborted) {
+    _stopBarAnimation();
+    const mergedResults = merged.getResults();
+    _pendingScanResults = mergedResults;
+    _updateScanCardIncremental(mergedResults, tab.url, hostname);
+    const totalFound = mergedResults.emails.length + mergedResults.phones.length;
+    const pagesDone = Math.max(1, 1 + pagesScanned + l2Done);
+    _notifyScanStopped(totalFound, hostname, pagesDone);
+    return;
+  }
 
   // Merge Phase B (PDF + OCR on page 1) — only when deep scan was enabled
   if (_deepScanEnabled) {
