@@ -41,7 +41,10 @@ const FREE_LIMIT              = window.Config.FREE_MONTHLY_LIMIT;
 const EMAIL_VERIF_FREE_LIMIT  = window.Config.EMAIL_VERIF_FREE_LIMIT;
 const EMAIL_VERIF_PAID_LIMIT  = window.Config.EMAIL_VERIF_PAID_LIMIT;
 // Fallback upgrade URL: used when Supabase is not configured or checkout fails
-const PAYMENT_URL             = window.Config.UPGRADE_URL;
+const PAYMENT_URL = window.Config?.UPGRADE_URL || 'https://leadexcavator.com/upgrade';
+
+/** Selected PRO billing interval for checkout (monthly default). */
+let _billingInterval = 'monthly';
 const OAUTH_SCOPES      = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file',
@@ -132,6 +135,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initIcpKeywords(data['le_icp_keywords'] || []);
   initTheme(data[KEYS.THEME] || 'dark');
   initShortcuts();
+  initProPricing();
   initUpgrade(premiumStatus);
   initFooterLinks();
   initVersion();
@@ -566,8 +570,79 @@ function _openTab(url) {
 function _setUpgradeBtnState(loading, label) {
   const btn = document.getElementById('btn-upgrade');
   if (!btn) return;
-  btn.disabled    = loading;
-  btn.textContent = loading ? label || 'Loading…' : 'Upgrade to Unlimited';
+  btn.disabled = loading;
+  const ctaLabel = document.getElementById('upgrade-cta-label');
+  if (loading) {
+    if (ctaLabel) ctaLabel.textContent = label || 'Loading…';
+    else btn.textContent = label || 'Loading…';
+  } else {
+    _applyBillingInterval(_billingInterval);
+  }
+}
+
+/** Build display strings for the selected PRO billing interval. */
+function _proBillingDisplay(interval) {
+  const cfg = window.Config;
+  if (interval === 'yearly') {
+    return {
+      amount: '$' + cfg.PRO_YEARLY_PRICE,
+      period: '/yr',
+      savings: cfg.PRO_YEARLY_SAVINGS_LABEL,
+      cta: 'Upgrade to PRO — ' + cfg.PRO_YEARLY_PRICE_LABEL,
+      note: 'Annual subscription · Cancel anytime',
+    };
+  }
+  return {
+    amount: '$' + cfg.PRO_MONTHLY_PRICE.toFixed(2),
+    period: '/mo',
+    savings: cfg.PRO_YEARLY_SAVINGS_LABEL,
+    cta: 'Upgrade to PRO — ' + cfg.PRO_MONTHLY_PRICE_LABEL,
+    note: 'Monthly subscription · Cancel anytime',
+  };
+}
+
+/** Sync all PRO pricing UI to the selected billing interval. */
+function _applyBillingInterval(interval) {
+  _billingInterval = interval === 'yearly' ? 'yearly' : 'monthly';
+  const info = _proBillingDisplay(_billingInterval);
+
+  document.querySelectorAll('.pro-billing-opt').forEach(btn => {
+    btn.classList.toggle('is-active', btn.dataset.interval === _billingInterval);
+  });
+
+  const promoPrice = document.getElementById('promo-pro-price');
+  const promoPeriod = document.getElementById('promo-pro-period');
+  if (promoPrice) promoPrice.textContent = info.amount;
+  if (promoPeriod) promoPeriod.textContent = ' ' + info.period;
+
+  const monthlyPrice = document.getElementById('upgrade-monthly-price');
+  const yearlyPrice = document.getElementById('upgrade-yearly-price');
+  if (monthlyPrice) monthlyPrice.textContent = window.Config.PRO_MONTHLY_PRICE_LABEL;
+  if (yearlyPrice) yearlyPrice.textContent = window.Config.PRO_YEARLY_PRICE_LABEL;
+
+  document.querySelectorAll('.pro-annual-savings').forEach(el => {
+    el.hidden = _billingInterval !== 'yearly';
+    if (_billingInterval === 'yearly') el.textContent = info.savings;
+  });
+
+  const ctaLabel = document.getElementById('upgrade-cta-label');
+  if (ctaLabel) ctaLabel.textContent = info.cta;
+
+  const noteEl = document.getElementById('upgrade-billing-note');
+  if (noteEl) noteEl.textContent = info.note;
+}
+
+/** Wire monthly/annual toggles and populate PRO prices from Config. */
+function initProPricing() {
+  if (!window.Config) return;
+  _applyBillingInterval('monthly');
+
+  document.querySelectorAll('.pro-billing-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const interval = btn.dataset.interval;
+      if (interval) _applyBillingInterval(interval);
+    });
+  });
 }
 
 /**
@@ -585,7 +660,7 @@ async function _openStripeCheckout() {
   _setUpgradeBtnState(true, 'Opening checkout…');
 
   try {
-    const url = await window.Referral.createCheckout();
+    const url = await window.Referral.createCheckout({ billingInterval: _billingInterval });
     _openTab(url);
   } catch (err) {
     if (err.errorCode === 'already_subscribed') {
@@ -651,10 +726,6 @@ function initUpgrade(premiumStatus) {
   if (!isPremium) {
     if (upgradeSection) upgradeSection.style.display = '';
     if (manageSection)  manageSection.style.display  = 'none';
-
-    // Set price label
-    const priceLabel = document.getElementById('upgrade-price-label');
-    if (priceLabel) priceLabel.textContent = window.Config?.PLAN_PRICE || '$9/mo';
 
     document.getElementById('btn-upgrade')?.addEventListener('click', _openStripeCheckout);
     return;

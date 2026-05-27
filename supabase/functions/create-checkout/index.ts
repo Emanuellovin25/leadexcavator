@@ -1,21 +1,22 @@
 // ═══════════════════════════════════════════════════════════
 // LEAD EXCAVATOR — Supabase Edge Function: /create-checkout
 //
-// Creates a Stripe Checkout Session for the Unlimited Plan
+// Creates a Stripe Checkout Session for the PRO (Unlimited) plan
 // and returns the hosted checkout URL to the extension.
 //
 // Flow:
-//   1. Extension sends { installId, email? }
+//   1. Extension sends { installId, email?, billingInterval? }
 //   2. Function finds/creates a Stripe Customer
 //   3. Function creates a Checkout Session (subscription mode)
 //   4. Returns { url } → extension opens it in a new tab
 //   5. After payment, Stripe calls /stripe-webhook
 //
 // Required Supabase Secrets:
-//   STRIPE_SECRET_KEY   — sk_live_... (or sk_test_... for testing)
-//   STRIPE_PRICE_ID     — price_... (your $9.99/mo recurring price)
-//   STRIPE_SUCCESS_URL  — e.g. https://leadexcavator.com/success
-//   STRIPE_CANCEL_URL   — e.g. https://leadexcavator.com/upgrade
+//   STRIPE_SECRET_KEY        — sk_live_... (or sk_test_... for testing)
+//   STRIPE_PRICE_ID          — price_... ($19.99/mo PRO recurring price)
+//   STRIPE_PRICE_ID_YEARLY   — price_... ($149/yr PRO recurring price)
+//   STRIPE_SUCCESS_URL       — e.g. https://leadexcavator.com/success
+//   STRIPE_CANCEL_URL        — e.g. https://leadexcavator.com/upgrade
 //
 // Deploy: supabase functions deploy create-checkout
 // ═══════════════════════════════════════════════════════════
@@ -62,10 +63,14 @@ serve(async (req: Request) => {
     return json({ error: 'Invalid JSON body' }, 400)
   }
 
-  const installId = (body.installId as string | undefined)?.trim()
-  const email     = (body.email     as string | undefined)?.toLowerCase().trim() || undefined
+  const installId        = (body.installId as string | undefined)?.trim()
+  const email            = (body.email as string | undefined)?.toLowerCase().trim() || undefined
+  const billingInterval  = (body.billingInterval as string | undefined)?.trim() || 'monthly'
 
   if (!installId) return json({ error: 'installId is required' }, 400)
+  if (billingInterval !== 'monthly' && billingInterval !== 'yearly') {
+    return json({ error: 'billingInterval must be monthly or yearly' }, 400)
+  }
 
   // ── 1. Look up existing user ───────────────────────────
   const { data: user, error: dbErr } = await supabase
@@ -125,12 +130,16 @@ serve(async (req: Request) => {
     .eq('install_id', installId)
 
   // ── 4. Create Stripe Checkout Session ─────────────────
-  const priceId     = Deno.env.get('STRIPE_PRICE_ID')
-  const successUrl  = Deno.env.get('STRIPE_SUCCESS_URL') || 'https://leadexcavator.com/success'
-  const cancelUrl   = Deno.env.get('STRIPE_CANCEL_URL')  || 'https://leadexcavator.com/upgrade'
+  const monthlyPriceId = Deno.env.get('STRIPE_PRICE_ID')
+  const yearlyPriceId  = Deno.env.get('STRIPE_PRICE_ID_YEARLY')
+  const successUrl     = Deno.env.get('STRIPE_SUCCESS_URL') || 'https://leadexcavator.com/success'
+  const cancelUrl      = Deno.env.get('STRIPE_CANCEL_URL')  || 'https://leadexcavator.com/upgrade'
+
+  const priceId = billingInterval === 'yearly' ? yearlyPriceId : monthlyPriceId
 
   if (!priceId) {
-    console.error('[create-checkout] STRIPE_PRICE_ID secret not set')
+    const missing = billingInterval === 'yearly' ? 'STRIPE_PRICE_ID_YEARLY' : 'STRIPE_PRICE_ID'
+    console.error(`[create-checkout] ${missing} secret not set`)
     return json({ error: 'Payment not configured — contact support' }, 500)
   }
 
@@ -146,9 +155,9 @@ serve(async (req: Request) => {
       }],
 
       // installId in metadata — webhook uses this to find the user
-      metadata: { installId },
+      metadata: { installId, billingInterval },
       subscription_data: {
-        metadata: { installId },
+        metadata: { installId, billingInterval },
       },
 
       success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
@@ -166,6 +175,6 @@ serve(async (req: Request) => {
     return json({ error: 'Failed to create checkout session' }, 500)
   }
 
-  console.log(`[create-checkout] ✓ Session created for installId=${installId}`)
+  console.log(`[create-checkout] ✓ Session created for installId=${installId} interval=${billingInterval}`)
   return json({ url: session.url })
 })

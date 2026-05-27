@@ -196,6 +196,21 @@ a      { color: inherit; }
   color: var(--text-muted);
   line-height: 1.6;
 }
+.settings-row--stack { flex-direction: column; align-items: stretch; }
+.verif-where-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+.verif-where-list li { margin-bottom: 4px; }
+.verif-where-list code {
+  font-size: 10px;
+  background: var(--surface2);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
 .link-inline {
   color: var(--accent);
   text-decoration: none;
@@ -740,6 +755,48 @@ a      { color: inherit; }
   color: var(--text-dim);
   text-align: center;
   padding: 10px 20px 18px;
+}
+
+/* PRO billing toggle — monthly vs annual */
+.pro-billing-toggle {
+  display: flex;
+  gap: 8px;
+  margin: 14px 20px 0;
+}
+.pro-billing-toggle--upgrade {
+  margin-top: 0;
+  padding: 0 20px 12px;
+}
+.pro-billing-opt {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  transition: border-color var(--transition), background var(--transition), color var(--transition);
+}
+.pro-billing-opt:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.pro-billing-opt.is-active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--text);
+}
+.pro-annual-savings {
+  margin: 8px 20px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--green);
+  text-align: center;
+}
+.pro-annual-savings--upgrade {
+  padding-bottom: 4px;
 }
 
 

@@ -90,16 +90,23 @@
           <span class="promo-plan-crown">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20M5 20l-1-9 5 4 3-7 3 7 5-4-1 9"/></svg>
           </span>
-          <span class="promo-plan-heading">Unlimited Plan</span>
+          <span class="promo-plan-heading">PRO Plan</span>
         </div>
-        <p class="promo-plan-desc">Everything you need. No limits.</p>
-        <p class="promo-plan-price-big"><span class="promo-plan-amount">$9.99</span><span class="promo-plan-period"> /mo</span></p>
+        <p class="promo-plan-desc">Build a lead pipeline — unlimited scans, exports, and history.</p>
+        <div class="pro-billing-toggle" role="tablist" aria-label="Billing interval">
+          <button type="button" class="pro-billing-opt is-active" data-interval="monthly">Monthly</button>
+          <button type="button" class="pro-billing-opt" data-interval="yearly">Annual</button>
+        </div>
+        <p class="promo-plan-price-big">
+          <span class="promo-plan-amount" id="promo-pro-price">$19.99</span><span class="promo-plan-period" id="promo-pro-period"> /mo</span>
+        </p>
+        <p class="pro-annual-savings" id="promo-pro-savings" hidden>Save $90.88/yr vs monthly (~38% off)</p>
         <ul class="promo-plan-list">
-          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unlimited bulk scans</span></li>
+          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unlimited scans &amp; bulk CSV</span></li>
           <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Unlimited local history</span></li>
-          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>250 email verifications/month</span></li>
+          <li><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>250 ZeroBounce verifications / 30 days</span></li>
         </ul>
-        <button class="promo-plan-cta" id="btn-upgrade-pro">Upgrade Now &rarr;</button>
+        <button class="promo-plan-cta" id="btn-upgrade-pro">Upgrade to PRO &rarr;</button>
       </div>
 
       <div class="promo-card promo-referral">
@@ -130,7 +137,7 @@
         </div>
         <p class="zb-lock-title">250 Verifications / month</p>
         <p class="zb-lock-sub">99% accuracy · removes bounces before you send</p>
-        <button class="zb-lock-cta" id="zb-lock-upgrade-btn">Unlock with Unlimited →</button>
+        <button class="zb-lock-cta" id="zb-lock-upgrade-btn">Unlock with PRO →</button>
       </div>
       <div class="zb-content" id="zb-content">
         <div class="zb-header">
@@ -458,11 +465,16 @@
           <span><strong>Unlimited local history</strong> — keep every past scan on this device</span>
         </li>
       </ul>
+      <div class="pro-billing-toggle pro-billing-toggle--upgrade" role="tablist" aria-label="Billing interval">
+        <button type="button" class="pro-billing-opt is-active" data-interval="monthly">Monthly · <span id="upgrade-monthly-price">$19.99/mo</span></button>
+        <button type="button" class="pro-billing-opt" data-interval="yearly">Annual · <span id="upgrade-yearly-price">$149/yr</span></button>
+      </div>
+      <p class="pro-annual-savings pro-annual-savings--upgrade" id="upgrade-pro-savings" hidden>Save $90.88/yr vs paying monthly (~38% off)</p>
       <button class="btn-upgrade" id="btn-upgrade">
-        Upgrade to Unlimited — <span id="upgrade-price-label">loading…</span>
+        <span id="upgrade-cta-label">Upgrade to PRO — $19.99/mo</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
       </button>
-      <p class="upgrade-note">Monthly subscription · Cancel anytime</p>
+      <p class="upgrade-note" id="upgrade-billing-note">Monthly subscription · Cancel anytime</p>
     </div>
   </div>
 

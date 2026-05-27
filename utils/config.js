@@ -83,6 +83,9 @@ window.Config = Object.freeze({
   get VERIFY_EMAIL_URL() {
     return this.SUPABASE_URL + '/functions/v1/verify-email';
   },
+  get CHECK_EMAIL_BASIC_URL() {
+    return this.SUPABASE_URL + '/functions/v1/check-email-basic';
+  },
   get TOPUP_SESSION_URL() {
     return this.SUPABASE_URL + '/functions/v1/create-topup-session';
   },
@@ -111,6 +114,11 @@ window.Config = Object.freeze({
     return fullYear > 0
       ? Math.round((1 - this.PRO_YEARLY_PRICE / fullYear) * 100)
       : 0;
+  },
+  /** e.g. "Save $90.88/yr vs monthly (~38% off)" */
+  get PRO_YEARLY_SAVINGS_LABEL() {
+    return 'Save $' + this.PRO_YEARLY_SAVINGS_AMOUNT.toFixed(2)
+      + '/yr vs monthly (~' + this.PRO_YEARLY_SAVINGS_PERCENT + '% off)';
   },
   /** Default upgrade label — PRO monthly (early-adopter UI uses EARLY_ADOPTER_*). */
   get PLAN_PRICE() { return this.PRO_MONTHLY_PRICE_LABEL; },

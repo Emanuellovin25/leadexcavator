@@ -383,13 +383,16 @@ async function bonusExpiryLabel() {
 }
 
 /**
- * Create a Stripe Checkout Session for the Unlimited Plan.
+ * Create a Stripe Checkout Session for the PRO (Unlimited) plan.
  * Returns the hosted checkout URL for the caller to open in a new tab.
  * Throws with .errorCode === 'already_subscribed' if user already subscribed.
  *
+ * @param   {Object} [opts]
+ * @param   {'monthly'|'yearly'} [opts.billingInterval='monthly']
  * @returns {Promise<string>}  Stripe Checkout URL
  */
-async function createCheckout() {
+async function createCheckout(opts = {}) {
+  const billingInterval = opts.billingInterval === 'yearly' ? 'yearly' : 'monthly';
   const installId = await _installId();
 
   let email = null;
@@ -407,7 +410,7 @@ async function createCheckout() {
     } catch (_) {}
   }
 
-  const result = await _postJson(window.Config.CHECKOUT_FUNCTION_URL, { installId, email });
+  const result = await _postJson(window.Config.CHECKOUT_FUNCTION_URL, { installId, email, billingInterval });
   if (!result.url) throw new Error('No checkout URL returned from server');
   return result.url;
 }

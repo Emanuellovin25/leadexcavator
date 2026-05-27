@@ -244,7 +244,7 @@ Rezumat rapid:
   - CSV principal include statusul fiecărui email
   - `Verification CSV` exportă istoricul verificărilor ZeroBounce
   - documentează dacă `sourceUrl` / `businessName` nu există încă în backend și trebuie adăugate
-- [ ] **2.5.14** Implementează pricing PRO și annual:
+- [x] **2.5.14** Implementează pricing PRO și annual:
   - PRO lunar = $19.99/lună
   - PRO anual = $149/an
   - afișează economia anuală: $90.88/an, aproximativ 38% discount
@@ -396,4 +396,4 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.9: History retention — Free 14 zile local, Unlimited fără cap zile, banner + empty state, `filterSessionsByRetention`, copy fără cloud sync |
 | 2026-05-27 | 2.5 | 2.5.10: Basic email check — `utils/basic-email-check.js`, Edge Function `check-email-basic`, btn Basic Check, statusuri distincte în UI/export/history/dashboard |
 | 2026-05-27 | 2.5 | 2.5.11: ZeroBounce UX — widget popup cu Selected/Unverified/All, confirm modal credite, auto-verify OFF default (paid), usage 250/30 zile + top-up, mesaje limit reached |
-| 2026-05-27 | 2.5 | 2.5.13: export verificări — coloană Verification Status în CSV principal; Verification CSV cu reason/source/source_url/business_name; context la verify ZeroBounce |
+| 2026-05-27 | 2.5 | 2.5.14: PRO pricing — $19.99/mo + $149/yr checkout, billing toggle Settings, STRIPE_PRICE_ID_YEARLY, savings UI |
