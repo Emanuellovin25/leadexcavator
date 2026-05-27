@@ -1650,6 +1650,19 @@ p      { margin: 0; }
   background: rgba(99,102,241,.07);
   border: 1px solid rgba(99,102,241,.2);
 }
+.dropzone.dropzone-locked {
+  opacity: 0.55;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+.le-card.le-card-locked {
+  opacity: 0.72;
+  border-style: dashed;
+  border-color: rgba(249, 115, 22, 0.35);
+}
+.le-card.le-card-locked .le-card-brief {
+  color: var(--yellow);
+}
 
 /* ─── CSV Quota Bar ─── */
 .csv-quota-bar {

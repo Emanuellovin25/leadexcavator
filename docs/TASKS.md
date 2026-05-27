@@ -212,7 +212,7 @@ Rezumat rapid:
   - 25 business-uri/lună Free
   - oprește scanarea curat când limita este atinsă
   - arată câte rezultate au fost salvate înainte de blocare
-- [ ] **2.5.7** Implementează quota pentru Bulk CSV:
+- [x] **2.5.7** Implementează quota pentru Bulk CSV:
   - 10 URL-uri/lună Free
   - păstrează resume/progress fără să proceseze peste limită
   - mesaj clar pentru rândurile rămase blocate
@@ -392,3 +392,4 @@ popup/
 | 2026-05-27 | 2.5 | 2.5.4: quota Scan Page — 25/lună Free (`le_scan_count`), crawl inclus, upgrade overlay + lockout la limită |
 | 2026-05-27 | 2.5 | 2.5.5: quota Outreach Builder — 25 generări/lună Free (`le_outreach_count`), quota bar main + screen, lockout generate/regenerate |
 | 2026-05-27 | 2.5 | 2.5.6: quota Google Maps — 25 business-uri/lună Free (`le_gmaps_count`), oprire curată mid-scan + rezultate parțiale, quota bar + lockout |
+| 2026-05-27 | 2.5 | 2.5.7: quota Bulk CSV — 10 URL-uri/lună Free (`le_bulk_urls`), cap upload + resume, carduri locked, oprire mid-scan, quota bar + lockout |

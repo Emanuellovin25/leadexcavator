@@ -401,17 +401,20 @@ document.getElementById('btn-csv-download')?.addEventListener('click', () => {
 
 // ─── CSV File Handling ────────────────────────────────────
 //
-//  Free Plan  : 10 uploads/month · max 1,000 rows per file
-//  Unlimited  : no limits — files load without any quota check
+//  Free Plan  : 10 URLs/month processed (page crawl per URL included)
+//  Unlimited  : no monthly cap — full CSV processed
 
 const dropzone = document.getElementById('dropzone');
 const csvInput = document.getElementById('csv-file-input');
 
 // ─── Bulk CSV state ───────────────────────────────────────
-let _bulkExtractor  = null;   // active BulkExtractor instance
-let _bulkFilename   = '';     // current CSV filename
-let _bulkUrls       = [];     // all URLs loaded from CSV
-let _bulkContacts   = [];     // accumulated contacts across all processed URLs
+let _bulkExtractor     = null;   // active BulkExtractor instance
+let _bulkFilename      = '';     // current CSV filename
+let _bulkUrls          = [];     // all URLs loaded from CSV
+let _bulkContacts      = [];     // accumulated contacts across all processed URLs
+let _bulkQuotaStopped  = false;  // true when Free monthly URL cap hit mid-run
+let _bulkQuotaChain    = Promise.resolve(); // serializes quota consumption (parallel batches)
+let _bulkPendingForResume = null; // remaining URLs saved when quota stops mid-run
 
 /**
  * Central CSV handler — called from both click-to-browse and drag-drop.
@@ -434,7 +437,7 @@ function _handleCsvFile(file) {
 
     // Block free users who have hit the monthly bulk URL cap
     if (!unlimited && count >= FREE_BULK_MONTH_LIMIT) {
-      showErrorToast('Monthly limit reached — ' + count + ' / ' + FREE_BULK_MONTH_LIMIT + ' URLs used');
+      _showBulkLimitPrompt(count);
       applyBulkLimitLockout(true);
       return;
     }
@@ -486,14 +489,16 @@ function _handleCsvFile(file) {
         return;
       }
 
-      // For free users: cap to remaining monthly budget
+      // For free users: cap to remaining monthly budget; rest shown as locked
       // For unlimited: process everything
       let urls              = allUrls;
       let paywallRemaining  = 0;
+      let lockedUrls        = [];
       const remaining       = Math.max(0, FREE_BULK_MONTH_LIMIT - count);
       if (!unlimited && allUrls.length > remaining) {
         paywallRemaining = allUrls.length - remaining;
         urls             = allUrls.slice(0, remaining);
+        lockedUrls       = allUrls.slice(remaining);
       }
 
       // Store state (full list for file info, limited list for actual processing)
@@ -513,10 +518,10 @@ function _handleCsvFile(file) {
       document.getElementById('partial-export-wrap')?.style.setProperty('display', 'none');
       const urlListEl = document.getElementById('url-list');
       if (urlListEl) { urlListEl.innerHTML = ''; urlListEl.style.display = 'none'; }
-      _csvPreRenderPending(urls);
+      _csvPreRenderPending(urls, lockedUrls);
 
       if (paywallRemaining > 0) {
-        showToast('Procesăm primele ' + remaining + ' URL-uri din ' + FREE_BULK_MONTH_LIMIT + ' lunare — upgrade pentru restul');
+        showToast('Processing ' + urls.length + ' of ' + allUrls.length + ' URLs — ' + paywallRemaining + ' locked until upgrade');
       } else {
         showToast(urls.length.toLocaleString() + ' URLs loaded — starting extraction…');
       }
@@ -611,6 +616,10 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
     return;
   }
 
+  _bulkQuotaStopped = false;
+  _bulkQuotaChain   = Promise.resolve();
+  _bulkPendingForResume = null;
+
   // Abort any in-flight extraction
   if (_bulkExtractor) {
     _bulkExtractor.abort();
@@ -675,56 +684,59 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
     }
 
     if (progress.phase === 'url_done' && progress.completedUrl && progress.completedResult) {
-      // Increment monthly bulk URL counter in real-time (free users only)
-      _incrementBulkUrlUsage(1);
+      if (_bulkQuotaStopped) return;
 
-      // rawUrl is the key used when the card was created in _csvPreRenderPending,
-      // so it must be used for both the card lookup and the results-map key.
-      // Using r.url (the extractor's normalised URL, e.g. "https://example.com")
-      // instead of rawUrl ("example.com") caused a key mismatch that made every
-      // lookup in _csvResultsMap return null → all cards showed "No contacts found".
       const rawUrl = progress.completedUrl;
       const r      = progress.completedResult;
 
-      // Update the card in-place: replaces pending card with full contact card,
-      // or updates brief text to "No contacts found / Blocked / Error".
-      _csvUpdateCardDone(rawUrl, r);
+      _consumeBulkUrlQuota(function(allowed, atLimit) {
+        if (_bulkQuotaStopped) return;
 
-      // Store under rawUrl so any downstream lookup (rebuild, partial export) works.
-      _csvResultsMap.set(rawUrl, r);
+        if (!allowed) {
+          _stopBulkForQuota(paywallRemaining, urls.slice(progress.current));
+          return;
+        }
 
-      const bulkSocialLinks = r.socialLinks || [];
-      const _newContacts = [];
-      (r.emails || []).forEach(function(e) {
-        _newContacts.push({
-          email: e.email || '', phone: '',
-          sourceUrl: rawUrl, sourceType: 'Website',
-          verificationStatus: 'unverified', feedbackStatus: '',
-          dateExtracted: _progressDateStr,
-          socialLinks: bulkSocialLinks,
+        _csvUpdateCardDone(rawUrl, r);
+        _csvResultsMap.set(rawUrl, r);
+
+        const bulkSocialLinks = r.socialLinks || [];
+        const _newContacts = [];
+        (r.emails || []).forEach(function(e) {
+          _newContacts.push({
+            email: e.email || '', phone: '',
+            sourceUrl: rawUrl, sourceType: 'Website',
+            verificationStatus: 'unverified', feedbackStatus: '',
+            dateExtracted: _progressDateStr,
+            socialLinks: bulkSocialLinks,
+          });
         });
-      });
-      (r.phones || []).forEach(function(p) {
-        _newContacts.push({
-          email: '', phone: p.phone || p,
-          sourceUrl: rawUrl, sourceType: 'Website',
-          verificationStatus: 'unverified', feedbackStatus: '',
-          dateExtracted: _progressDateStr,
-          socialLinks: bulkSocialLinks,
+        (r.phones || []).forEach(function(p) {
+          _newContacts.push({
+            email: '', phone: p.phone || p,
+            sourceUrl: rawUrl, sourceType: 'Website',
+            verificationStatus: 'unverified', feedbackStatus: '',
+            dateExtracted: _progressDateStr,
+            socialLinks: bulkSocialLinks,
+          });
         });
+        if (window.DuplicateDetector && _newContacts.length) {
+          const _syntheticSeen = { id: '_bulk_current_', name: 'current scan', contacts: _bulkContacts };
+          window.DuplicateDetector.annotateBulkContacts(
+            _newContacts, [_syntheticSeen].concat(_dedupExistingSessions)
+          );
+          _newContacts.forEach(function(c) { if (c.isDuplicate) _bulkDupCount++; });
+        }
+        _newContacts.forEach(function(c) { _bulkContacts.push(c); });
+
+        if (atLimit) {
+          _stopBulkForQuota(paywallRemaining, urls.slice(progress.current));
+        }
       });
-      // Annotate duplicates — only the new contacts; treat _bulkContacts as a
-      // synthetic "already-seen" session so intra-scan dups are also caught.
-      if (window.DuplicateDetector && _newContacts.length) {
-        const _syntheticSeen = { id: '_bulk_current_', name: 'current scan', contacts: _bulkContacts };
-        window.DuplicateDetector.annotateBulkContacts(
-          _newContacts, [_syntheticSeen].concat(_dedupExistingSessions)
-        );
-        _newContacts.forEach(function(c) { if (c.isDuplicate) _bulkDupCount++; });
-      }
-      _newContacts.forEach(function(c) { _bulkContacts.push(c); });
     }
   });
+
+  await _bulkQuotaChain;
 
   const totalContacts = _bulkContacts.length;
 
@@ -737,7 +749,9 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
   // as each URL completed. No full rebuild needed.
   // Any card still in pending/scanning state was skipped (e.g. blank URL after
   // trimming, or an aborted run) — mark those as done so the UI is consistent.
+  // Any card still pending/scanning (e.g. blank URL) — mark aborted unless quota locked them
   document.querySelectorAll('#csv-cards-wrap .le-card').forEach(function(card) {
+    if (card.dataset.csvState === 'locked') return;
     if (card.dataset.csvState === 'pending' || card.dataset.csvState === 'scanning') {
       const brief = card.querySelector('.le-card-brief');
       if (brief) { brief.textContent = 'Aborted'; brief.style.color = 'var(--text-dim)'; }
@@ -751,9 +765,16 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
   if (_csvBottomBar) _csvBottomBar.style.display = '';
   _updateCsvSelCount();
 
-  // Show contextual paywall for free users who have more URLs waiting
-  if (paywallRemaining > 0) {
-    _showBulkPaywall(_bulkContacts.length, paywallRemaining);
+  // Show contextual paywall for free users who have locked URLs
+  const lockedCards = document.querySelectorAll('#csv-cards-wrap .le-card[data-csv-state="locked"]').length;
+  const lockedTotal = Math.max(paywallRemaining, lockedCards);
+  if (lockedTotal > 0) {
+    _showBulkPaywall(_bulkContacts.length, lockedTotal);
+  }
+
+  if (_bulkQuotaStopped) {
+    showToast('Done — ' + _bulkContacts.length + ' contact' + (_bulkContacts.length !== 1 ? 's' : '')
+      + ' found (monthly bulk limit reached)');
   }
 
   // Persist to le_history (full-page history.html)
@@ -773,8 +794,14 @@ async function _startBulkExtraction(urls, blacklist, paywallRemaining) {
     _appendSession(session);
   }
 
-  bulkCsvComplete(totalContacts, _bulkFilename);
-  discardBulkProgress();
+  if (_bulkQuotaStopped && Array.isArray(_bulkPendingForResume) && _bulkPendingForResume.length > 0) {
+    const processed = Math.max(0, total - _bulkPendingForResume.length);
+    saveBulkProgress(processed, total, _bulkFilename, _bulkPendingForResume);
+  } else {
+    bulkCsvComplete(totalContacts, _bulkFilename);
+    discardBulkProgress();
+  }
+  _bulkPendingForResume = null;
   _bulkExtractor = null;
 
   // Show duplicate summary toast if any were detected
@@ -929,10 +956,10 @@ function _csvRowSetDone(url, result) {
 }
 
 /**
- * Pre-render ALL URLs immediately as pending cards so the user
- * sees the full list before scanning starts.
+ * Pre-render processable URLs as pending cards and locked URLs as blocked cards.
  */
-function _csvPreRenderPending(urls) {
+function _csvPreRenderPending(urls, lockedUrls) {
+  lockedUrls = lockedUrls || [];
   const wrap   = document.getElementById('csv-cards-wrap');
   const bottom = document.getElementById('csv-scan-bottom');
   if (!wrap) return;
@@ -942,10 +969,12 @@ function _csvPreRenderPending(urls) {
   if (bottom) bottom.style.display = '';
   urls.forEach(function(url) {
     const card = _csvBuildPendingCard(url);
-    // Force visible immediately — no animation delay
     card.style.opacity = '1';
     card.style.transform = 'translateY(0)';
     wrap.appendChild(card);
+  });
+  lockedUrls.forEach(function(url) {
+    wrap.appendChild(_csvBuildLockedCard(url));
   });
   _updateCsvSelCount();
 }
@@ -970,6 +999,80 @@ function _csvBuildPendingCard(url) {
     '</div>';
   _csvBindCardChk(el);
   return el;
+}
+
+/** Locked card for URLs blocked by Free monthly quota (not processed). */
+function _csvBuildLockedCard(url) {
+  const domain = _hostnameFromUrl(url) || url;
+  const el = document.createElement('div');
+  el.className = 'le-card le-card-locked';
+  el.id = _csvCardId(url);
+  el.dataset.sourceUrl = url;
+  el.dataset.csvState  = 'locked';
+  el.innerHTML =
+    '<div class="le-card-head">' +
+      '<div class="le-card-chk"></div>' +
+      '<div class="le-card-info">' +
+        '<div class="le-card-name">' + domain + '</div>' +
+        '<div class="le-card-brief">Locked — monthly limit reached · upgrade to process</div>' +
+      '</div>' +
+    '</div>';
+  return el;
+}
+
+/** Mark pending/scanning cards as locked when quota stops mid-run. Returns count updated. */
+function _csvMarkRemainingAsLocked() {
+  let count = 0;
+  document.querySelectorAll('#csv-cards-wrap .le-card').forEach(function(card) {
+    const state = card.dataset.csvState;
+    if (state !== 'pending' && state !== 'scanning') return;
+    const url = card.dataset.sourceUrl;
+    if (!url) return;
+    const locked = _csvBuildLockedCard(url);
+    if (card.classList.contains('is-checked')) {
+      locked.classList.add('is-checked');
+      const chk = locked.querySelector('.le-card-chk');
+      if (chk) chk.classList.add('on');
+    }
+    card.replaceWith(locked);
+    count += 1;
+  });
+  return count;
+}
+
+/**
+ * Stop bulk extraction when Free monthly URL quota is exhausted.
+ * @param {number} paywallLocked  URLs locked at upload (beyond monthly cap)
+ * @param {string[]} [pendingUrls] Remaining URLs in current run (for resume next month)
+ */
+function _stopBulkForQuota(paywallLocked, pendingUrls) {
+  if (_bulkQuotaStopped) return;
+  _bulkQuotaStopped = true;
+
+  if (_bulkExtractor) _bulkExtractor.abort();
+
+  const markedLocked = _csvMarkRemainingAsLocked();
+  const lockedTotal  = Math.max(paywallLocked || 0, markedLocked);
+
+  if (Array.isArray(pendingUrls) && pendingUrls.length > 0) {
+    _bulkPendingForResume = pendingUrls;
+    try { chrome.storage.local.set({ le_bulk_pending_urls: pendingUrls }); } catch (_) {}
+  }
+
+  const saved = _bulkContacts.length;
+  showErrorToast(
+    saved > 0
+      ? `Processed ${saved} contact${saved !== 1 ? 's' : ''} — monthly bulk limit (${FREE_BULK_MONTH_LIMIT} URLs) reached`
+      : `Monthly bulk limit reached (${FREE_BULK_MONTH_LIMIT} URLs). Upgrade for unlimited CSV extraction.`
+  );
+
+  const overlay = document.getElementById('csv-limit-overlay');
+  if (overlay) overlay.classList.add('visible');
+  applyBulkLimitLockout(true);
+
+  if (lockedTotal > 0) {
+    _showBulkPaywall(saved, lockedTotal);
+  }
 }
 
 /**
@@ -1592,7 +1695,7 @@ function _applyMainScreenPlanState(status) {
 
 /**
  * Initialise bulk URL quota on startup.
- * Tracks total URLs processed per calendar month (Free plan = 50/month).
+ * Tracks total URLs processed per calendar month (Free plan = 10/month).
  * Resets counter at the start of a new calendar month.
  */
 function initCsvQuota() {
@@ -2078,6 +2181,8 @@ function _updateCsvQuotaBar(used, unlimited) {
 
   if (usedEl)  usedEl.textContent  = capped;
   if (totalEl) totalEl.textContent = FREE_BULK_MONTH_LIMIT;
+  const limitEl = document.getElementById('csv-limit-total');
+  if (limitEl) limitEl.textContent = FREE_BULK_MONTH_LIMIT;
   if (fill) {
     fill.style.width      = `${Math.min(pct, 100)}%`;
     fill.style.background = pct >= 100 ? 'var(--accent)'
@@ -2091,41 +2196,79 @@ function _updateCsvQuotaBar(used, unlimited) {
   if (hint && !hint.classList.contains('hint-pro')) {
     hint.textContent = `${left} URL${left !== 1 ? 's' : ''} remaining this month`;
   }
+
+  const overlay = document.getElementById('csv-limit-overlay');
+  if (overlay) overlay.classList.toggle('visible', capped >= FREE_BULK_MONTH_LIMIT);
 }
 
 /**
- * Increment the monthly bulk URL counter by `n` (default 1).
- * Called in real-time after each URL completes during bulk extraction.
- * Unlimited plan users: no-op (no storage write).
+ * Consume one bulk URL slot if allowed (Free plan only).
+ * Serialized via _bulkQuotaChain so parallel batch completions don't race.
+ *
+ * @param {function(boolean, boolean): void} cb  (allowed, atLimit)
  */
-function _incrementBulkUrlUsage(n, cb) {
-  n = n || 1;
-  _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_bulk_urls', 'le_bulk_month']), data => {
-    const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
-    if (unlimited) { if (cb) cb(true); return; }
+function _consumeBulkUrlQuota(cb) {
+  _bulkQuotaChain = _bulkQuotaChain.then(() => new Promise(resolve => {
+    _storageGet(window.Subscription.STORAGE_KEYS.concat(['le_bulk_urls', 'le_bulk_month']), data => {
+      const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
+      if (unlimited) {
+        if (cb) cb(true, false);
+        resolve();
+        return;
+      }
 
-    const month = _getCurrentMonth();
-    let count   = data.le_bulk_month === month
-      ? parseInt(data.le_bulk_urls || 0, 10)
-      : 0;
+      const month = _getCurrentMonth();
+      let count   = data.le_bulk_month === month
+        ? parseInt(data.le_bulk_urls || 0, 10)
+        : 0;
 
-    count = Math.min(count + n, FREE_BULK_MONTH_LIMIT);
-    _storageSet({ le_bulk_urls: count, le_bulk_month: month }, () => {
-      _updateCsvQuotaBar(count, false);
-      applyBulkLimitLockout(count >= FREE_BULK_MONTH_LIMIT);
-      if (cb) cb(count < FREE_BULK_MONTH_LIMIT);
+      if (count >= FREE_BULK_MONTH_LIMIT) {
+        if (cb) cb(false, true);
+        resolve();
+        return;
+      }
+
+      count += 1;
+      const atLimit = count >= FREE_BULK_MONTH_LIMIT;
+      _storageSet({ le_bulk_urls: count, le_bulk_month: month }, () => {
+        _updateCsvQuotaBar(count, false);
+        applyBulkLimitLockout(atLimit);
+        if (cb) cb(true, atLimit);
+        resolve();
+      });
     });
-  });
+  }));
+}
+
+/** @deprecated alias — use _consumeBulkUrlQuota */
+function _incrementBulkUrlUsage(n, cb) {
+  _consumeBulkUrlQuota(cb);
+}
+
+/** Upgrade prompt when Free bulk URL quota is exhausted. */
+function _showBulkLimitPrompt(used) {
+  const capped = Math.min(used, FREE_BULK_MONTH_LIMIT);
+  showErrorToast(`Monthly bulk limit reached — ${capped} / ${FREE_BULK_MONTH_LIMIT} URLs processed`);
+  const overlay = document.getElementById('csv-limit-overlay');
+  if (overlay) overlay.classList.add('visible');
 }
 
 /**
- * Lock / unlock the Upload CSV button.
+ * Lock / unlock the Upload CSV entry points when monthly quota is exhausted.
  */
 function applyBulkLimitLockout(lock) {
   const btnCsv = document.getElementById('btn-csv');
-  if (!btnCsv) return;
-  btnCsv.disabled = lock;
-  btnCsv.classList.toggle('btn-disabled', lock);
+  if (btnCsv) {
+    btnCsv.disabled = lock;
+    btnCsv.classList.toggle('btn-disabled', lock);
+    btnCsv.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  }
+
+  if (dropzone) dropzone.classList.toggle('dropzone-locked', lock);
+  if (csvInput) csvInput.disabled = lock;
+
+  const overlay = document.getElementById('csv-limit-overlay');
+  if (overlay && !lock) overlay.classList.remove('visible');
 }
 
 // ─── Stripe Checkout ──────────────────────────────────────
@@ -2144,7 +2287,7 @@ function applyBulkLimitLockout(lock) {
  * @param {boolean} loading
  */
 function _setUpgradeBtnsLoading(loading) {
-  const ids = ['btn-upgrade-pro', 'btn-csv-upgrade', 'btn-limit-upgrade', 'btn-outreach-limit-upgrade', 'btn-gmaps-limit-upgrade', 'btn-header-upgrade'];
+  const ids = ['btn-upgrade-pro', 'btn-csv-upgrade', 'btn-csv-limit-upgrade', 'btn-limit-upgrade', 'btn-outreach-limit-upgrade', 'btn-gmaps-limit-upgrade', 'btn-header-upgrade'];
   ids.forEach(id => {
     const btn = document.getElementById(id);
     if (!btn) return;
@@ -2207,6 +2350,7 @@ function _openTab(url) {
 }
 
 document.getElementById('btn-csv-upgrade')?.addEventListener('click', openStripeCheckout);
+document.getElementById('btn-csv-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-outreach-limit-upgrade')?.addEventListener('click', openStripeCheckout);
 document.getElementById('btn-gmaps-limit-upgrade')?.addEventListener('click', openStripeCheckout);
@@ -2427,43 +2571,76 @@ function initResumeBanner() {
 document.getElementById('btn-resume-continue')?.addEventListener('click', () => {
   document.getElementById('resume-banner')?.classList.remove('visible');
   showScreen('screen-csv');
-  _storageGet(['le_bulk_interrupted', 'le_bulk_pending_urls', 'le_blacklist'], data => {
-    const state       = data.le_bulk_interrupted;
-    const pendingUrls = data.le_bulk_pending_urls;
+  _storageGet(
+    window.Subscription.STORAGE_KEYS.concat(['le_bulk_interrupted', 'le_bulk_pending_urls', 'le_blacklist', 'le_bulk_urls', 'le_bulk_month']),
+    data => {
+      const state       = data.le_bulk_interrupted;
+      const pendingUrls = data.le_bulk_pending_urls;
+      const { hasAccess: unlimited } = window.Subscription.computeAccess(data);
 
-    // If we have saved pending URLs, restart automatically without re-upload
-    if (Array.isArray(pendingUrls) && pendingUrls.length > 0) {
-      const blacklist = data.le_blacklist || window.DEFAULT_BLACKLIST_DOMAINS || [];
-      _bulkFilename   = state?.filename || 'resumed.csv';
-      _bulkUrls       = pendingUrls;
-      _bulkContacts   = [];
+      if (!Array.isArray(pendingUrls) || pendingUrls.length === 0) {
+        const dropzoneEl = document.getElementById('dropzone');
+        if (dropzoneEl) dropzoneEl.style.display = '';
+        document.getElementById('bulk-progress-wrap')?.classList.remove('visible');
+        document.getElementById('csv-file-bar')?.classList.remove('visible');
+        if (state?.filename) {
+          showToast(`Re-upload "${state.filename}" to continue extraction`);
+        } else {
+          showToast('Re-upload your CSV to continue extraction');
+        }
+        return;
+      }
+
+      const month = _getCurrentMonth();
+      const used  = data.le_bulk_month === month
+        ? parseInt(data.le_bulk_urls || 0, 10)
+        : 0;
+
+      if (!unlimited && used >= FREE_BULK_MONTH_LIMIT) {
+        _showBulkLimitPrompt(used);
+        applyBulkLimitLockout(true);
+        return;
+      }
+
+      const remaining  = unlimited ? pendingUrls.length : Math.max(0, FREE_BULK_MONTH_LIMIT - used);
+      const toProcess  = unlimited ? pendingUrls : pendingUrls.slice(0, remaining);
+      const lockedUrls = unlimited ? [] : pendingUrls.slice(remaining);
+      const paywallRemaining = lockedUrls.length;
+      const blacklist  = data.le_blacklist || window.DEFAULT_BLACKLIST_DOMAINS || [];
+
+      _bulkFilename = state?.filename || 'resumed.csv';
+      _bulkUrls     = pendingUrls;
+      _bulkContacts = [];
 
       const fileBar    = document.getElementById('csv-file-bar');
       const filenameEl = document.querySelector('.csv-filename');
       const rowcountEl = document.querySelector('.csv-rowcount');
-      const dropzone   = document.getElementById('dropzone');
+      const dropzoneEl = document.getElementById('dropzone');
       if (fileBar)    fileBar.classList.add('visible');
       if (filenameEl) filenameEl.textContent = _bulkFilename;
-      if (rowcountEl) rowcountEl.textContent = pendingUrls.length.toLocaleString() + ' URLs remaining';
-      if (dropzone)   dropzone.style.display = 'none';
+      if (rowcountEl) {
+        rowcountEl.textContent = pendingUrls.length.toLocaleString() + ' URLs in file'
+          + (paywallRemaining > 0 ? ' · ' + toProcess.length + ' will process' : ' remaining');
+      }
+      if (dropzoneEl) dropzoneEl.style.display = 'none';
 
-      _csvPreRenderPending(pendingUrls);
-      showToast('Resuming — ' + pendingUrls.length.toLocaleString() + ' URLs remaining');
-      _startBulkExtraction(pendingUrls, blacklist, 0);
-      return;
-    }
+      if (toProcess.length === 0) {
+        _csvPreRenderPending([], lockedUrls);
+        _showBulkLimitPrompt(used);
+        applyBulkLimitLockout(true);
+        return;
+      }
 
-    // Fallback: no saved URLs — ask user to re-upload
-    const dropzone = document.getElementById('dropzone');
-    if (dropzone) dropzone.style.display = '';
-    document.getElementById('bulk-progress-wrap')?.classList.remove('visible');
-    document.getElementById('csv-file-bar')?.classList.remove('visible');
-    if (state?.filename) {
-      showToast(`Re-upload "${state.filename}" to continue extraction`);
-    } else {
-      showToast('Re-upload your CSV to continue extraction');
+      _csvPreRenderPending(toProcess, lockedUrls);
+      if (paywallRemaining > 0) {
+        showToast('Resuming ' + toProcess.length + ' URL' + (toProcess.length !== 1 ? 's' : '')
+          + ' — ' + paywallRemaining + ' locked until upgrade');
+      } else {
+        showToast('Resuming — ' + toProcess.length.toLocaleString() + ' URLs remaining');
+      }
+      _startBulkExtraction(toProcess, blacklist, paywallRemaining);
     }
-  });
+  );
 });
 
 document.getElementById('btn-resume-dismiss')?.addEventListener('click', () => {

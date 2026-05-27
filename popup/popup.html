@@ -326,7 +326,7 @@
   <div class="csv-quota-bar" id="csv-quota-bar" style="display:none">
     <div class="csv-quota-info">
       <span class="csv-quota-label">Bulk URLs this month</span>
-      <span class="csv-quota-count"><span id="csv-quota-used">0</span>&thinsp;/&thinsp;<span id="csv-quota-total">50</span> used</span>
+      <span class="csv-quota-count"><span id="csv-quota-used">0</span>&thinsp;/&thinsp;<span id="csv-quota-total">10</span> used</span>
     </div>
     <div class="csv-quota-track">
       <div class="csv-quota-fill" id="csv-quota-fill"></div>
@@ -352,7 +352,15 @@
     </div>
     <p class="dropzone-title">Drop your CSV here</p>
     <p class="dropzone-desc">or <span class="dropzone-link">click to browse</span></p>
-    <p class="dropzone-hint" id="dropzone-hint">One URL per row · Max 10 rows</p>
+    <p class="dropzone-hint" id="dropzone-hint">One URL per row · 10 URLs/month on Free</p>
+  </div>
+
+  <!-- Bulk CSV limit reached — upgrade prompt (Free only) -->
+  <div class="limit-overlay csv-limit-overlay" id="csv-limit-overlay">
+    <div class="limit-title">Monthly bulk limit reached</div>
+    <div class="limit-desc">You've processed all <span id="csv-limit-total">10</span> bulk URLs allowed on the Free plan this month. Upgrade to PRO for unlimited CSV extraction.</div>
+    <button class="btn-upgrade" id="btn-csv-limit-upgrade">Upgrade to PRO &rarr;</button>
+    <div class="limit-reset">Resets on the 1st of each month</div>
   </div>
 
   <!-- Upgrade nudge — Free Plan only -->
