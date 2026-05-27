@@ -846,6 +846,100 @@ describe('LeadExtractor — email priority sort', () => {
   });
 });
 
+describe('LeadExtractor — link-in-bio platforms (6.36)', () => {
+  function socialFromHref(href) {
+    const html = `<html><body><a href="${href}">Links</a></body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  const cases = [
+    ['https://beacons.ai/creator', 'Beacons'],
+    ['https://stan.store/shopname', 'Stan Store'],
+    ['https://mybrand.carrd.co', 'Carrd'],
+    ['https://carrd.co/portfolio', 'Carrd'],
+    ['https://taplink.cc/username', 'Taplink'],
+    ['https://taplink.at/username', 'Taplink'],
+    ['https://allmylinks.com/username', 'AllMyLinks'],
+    ['https://msha.ke/username', 'Milkshake'],
+    ['https://solo.to/username', 'Solo.to'],
+    ['https://linktr.ee/username', 'Linktree'],
+    ['https://bio.link/username', 'Bio.link'],
+  ];
+
+  it.each(cases)('matches %s as %s', (url, label) => {
+    const links = socialFromHref(url);
+    expect(links.some((l) => l.platform === label)).toBe(true);
+    expect(links.some((l) => l.url.includes(new URL(url).hostname))).toBe(true);
+  });
+
+  it('stores one link-in-bio per platform key (first wins)', () => {
+    const html = [
+      '<html><body>',
+      '<a href="https://beacons.ai/first">A</a>',
+      '<a href="https://beacons.ai/second">B</a>',
+      '</body></html>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    const beacons = ext.getResults().socialLinks.filter((l) => l.platform === 'Beacons');
+    expect(beacons).toHaveLength(1);
+    expect(beacons[0].url).toBe('https://beacons.ai/first');
+  });
+});
+
+describe('LeadExtractor — Facebook profile.php?id= (6.37)', () => {
+  function socialFromHref(href, extraHtml = '') {
+    const html = `<html><body>${extraHtml}<a href="${href}">Facebook</a></body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    return ext.getResults().socialLinks;
+  }
+
+  it('stores numeric profile.php?id= from href', () => {
+    const id = '100064876758732';
+    const href = `https://www.facebook.com/profile.php?id=${id}`;
+    const links = socialFromHref(href);
+    expect(links.some((l) => l.platform === 'Facebook')).toBe(true);
+    const fb = links.find((l) => l.platform === 'Facebook');
+    expect(fb.url).toBe(`https://www.facebook.com/profile.php?id=${id}`);
+  });
+
+  it('matches m.facebook.com profile.php?id=', () => {
+    const id = '123456789012345';
+    const href = `https://m.facebook.com/profile.php?id=${id}&ref=page`;
+    const links = socialFromHref(href);
+    const fb = links.find((l) => l.platform === 'Facebook');
+    expect(fb?.url).toBe(`https://m.facebook.com/profile.php?id=${id}`);
+  });
+
+  it('extracts profile.php?id= from raw HTML when not in DOM href', () => {
+    const id = '987654321098765';
+    const snippet = `Visit https://facebook.com/profile.php?id=${id} for updates`;
+    const html = `<html><body><p>Social</p></body></html>`;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html + snippet);
+    const fb = ext.getResults().socialLinks.find((l) => l.platform === 'Facebook');
+    expect(fb?.url).toBe(`https://facebook.com/profile.php?id=${id}`);
+  });
+
+  it('ignores profile.php without numeric id', () => {
+    const links = socialFromHref('https://www.facebook.com/profile.php');
+    expect(links.filter((l) => l.platform === 'Facebook')).toHaveLength(0);
+  });
+
+  it('still stores slug-based Facebook pages', () => {
+    const links = socialFromHref('https://www.facebook.com/MyBusinessPage');
+    const fb = links.find((l) => l.platform === 'Facebook');
+    expect(fb?.url).toBe('https://www.facebook.com/MyBusinessPage');
+  });
+});
+
 describe('LeadExtractor — blacklist', () => {
   it('blocks default noreply and throwaway domains', () => {
     const ext = makeExtractor();

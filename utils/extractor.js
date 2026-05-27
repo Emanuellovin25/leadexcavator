@@ -1106,6 +1106,30 @@ class LeadExtractor {
   }
 
 
+  /**
+   * Normalize a social profile URL for storage.
+   * Facebook numeric profiles use /profile.php?id=… — the id query param must be kept.
+   * @returns {string|null} canonical URL, or null when the URL is not a storable profile
+   */
+  _canonicalSocialUrl(href) {
+    let abs;
+    try { abs = new URL(href, this.sourceUrl).href; } catch (_) { return null; }
+    try {
+      const u = new URL(abs);
+      const host = u.hostname.replace(/^(?:www|m|web|mbasic|business)\./i, '');
+      const isFb = /^(?:facebook|fb)\.com$/i.test(host);
+      const path = u.pathname.replace(/\/$/, '');
+      if (isFb && /^\/profile\.php$/i.test(path)) {
+        const id = u.searchParams.get('id');
+        if (!id || !/^\d{5,20}$/.test(id)) return null;
+        return u.origin + path + '?id=' + id;
+      }
+      return u.origin + path;
+    } catch (_) {
+      return abs;
+    }
+  }
+
   // ───────────────────────────────────────────────────────────
   // 13. SOCIAL LINKS — scan <a href> for known platform profile URLs
   // ───────────────────────────────────────────────────────────
@@ -1171,7 +1195,8 @@ class LeadExtractor {
       { key: 'facebook',      label: 'Facebook',
         // Hard-exclude utility paths BEFORE the optional-path group so bare-domain
         // fallback can't accidentally fire on sharer / share / dialog links.
-        re: /(?:www\.|m\.|web\.)?(?:facebook|fb)\.com(?!\/(?:sharer(?:\/|\.php)|share\/|dialog\/|plugins\/|login|oauth))(?:\/(?!photo(?:\/|$)|story\.php|video\/|watch\/|groups\/create|events\/create|pages\/create|ads\/|business\/create|marketplace\/)([a-zA-Z0-9._%+\-]*))?(?=[/?#]|$)/i },
+        // profile.php?id= numeric pages (legacy personal/page IDs)
+        re: /(?:www\.|m\.|web\.)?(?:facebook|fb)\.com(?!\/(?:sharer(?:\/|\.php)|share\/|dialog\/|plugins\/|login|oauth))(?:\/profile\.php\?id=\d{5,20}|\/(?!photo(?:\/|$)|story\.php|video\/|watch\/|groups\/create|events\/create|pages\/create|ads\/|business\/create|marketplace\/)([a-zA-Z0-9._%+\-]*))?(?=[/?#]|$)/i },
 
       { key: 'reddit',        label: 'Reddit',
         re: /reddit\.com\/(?:r|u|user)\/[a-zA-Z0-9_]+/i },
@@ -1239,24 +1264,30 @@ class LeadExtractor {
         re: /linktr\.ee\/[a-zA-Z0-9_]+/i },
       { key: 'bio_link',      label: 'Bio.link',
         re: /bio\.link\/[a-zA-Z0-9_]+/i },
+      { key: 'beacons',       label: 'Beacons',
+        re: /beacons\.ai\/[a-zA-Z0-9_.]+(?=[/?#]|$)/i },
+      { key: 'stan',          label: 'Stan Store',
+        re: /(?:www\.)?stan\.store\/[a-zA-Z0-9_.]+(?=[/?#]|$)/i },
+      { key: 'carrd',         label: 'Carrd',
+        re: /(?:[a-zA-Z0-9\-]+\.)?carrd\.co(?:\/[a-zA-Z0-9_.]*)?(?=[/?#]|$)/i },
+      { key: 'taplink',       label: 'Taplink',
+        re: /(?:www\.)?taplink\.(?:cc|at|me)\/[a-zA-Z0-9_.]+(?=[/?#]|$)/i },
+      { key: 'allmylinks',    label: 'AllMyLinks',
+        re: /(?:www\.)?allmylinks\.com\/[a-zA-Z0-9_.]+(?=[/?#]|$)/i },
+      { key: 'mshake',        label: 'Milkshake',
+        re: /msha\.ke\/[a-zA-Z0-9_.]+(?=[/?#]|$)/i },
+      { key: 'solo',          label: 'Solo.to',
+        re: /solo\.to\/[a-zA-Z0-9_.]+(?=[/?#]|$)/i },
     ];
-
-    // ── Helper: resolve & clean a URL ────────────────────────
-    const _cleanUrl = (href) => {
-      let abs;
-      try { abs = new URL(href, this.sourceUrl).href; } catch (_) { return null; }
-      try {
-        const u = new URL(abs);
-        return u.origin + u.pathname.replace(/\/$/, '');
-      } catch (_) { return abs; }
-    };
 
     const _tryAdd = (url) => {
       if (!url) return;
       for (const { key, label, re } of PLATFORMS) {
         if (!re.test(url)) continue;
         if (this._socialLinks.has(key)) return; // first match per platform wins
-        this._socialLinks.set(key, { platform: label, url: _cleanUrl(url) || url });
+        const canonical = this._canonicalSocialUrl(url);
+        if (!canonical) return;
+        this._socialLinks.set(key, { platform: label, url: canonical });
         return;
       }
     };
@@ -2385,7 +2416,7 @@ class LeadExtractor {
     try { clean = new URL(url).href; } catch (_) { return; }
     // Reuse the PLATFORMS list from _scanSocialLinks by checking against known domains
     const QUICK = [
-      { key: 'facebook',  label: 'Facebook',  re: /(?:facebook|fb)\.com\/(?!sharer|share\/|dialog\/|plugins\/)([a-zA-Z0-9._%+\-]+)/i },
+      { key: 'facebook',  label: 'Facebook',  re: /(?:facebook|fb)\.com\/(?:(?:profile\.php\?id=\d{5,20})|(?!sharer|share\/|dialog\/|plugins\/)[a-zA-Z0-9._%+\-]+)/i },
       { key: 'instagram', label: 'Instagram', re: /instagram\.com\/(?!p\/|reel\/|explore\/)([a-zA-Z0-9_.]{1,30})/i },
       { key: 'twitter',   label: 'Twitter/X', re: /(?:twitter|x)\.com(?!\/(?:intent|share|home|search|hashtag|i|compose|login|signup|oauth)(?:\/|$))\/([a-zA-Z0-9_]{1,50})/i },
       { key: 'linkedin',  label: 'LinkedIn',  re: /linkedin\.com\/(?:company|in|school)\/([a-zA-Z0-9\-_.]+)/i },
@@ -2399,13 +2430,8 @@ class LeadExtractor {
     for (const { key, label, re } of QUICK) {
       if (re.test(clean)) {
         if (!this._socialLinks.has(key)) {
-          try {
-            const u   = new URL(clean);
-            const stripped = u.origin + u.pathname.replace(/\/$/, '');
-            this._socialLinks.set(key, { platform: label, url: stripped });
-          } catch (_) {
-            this._socialLinks.set(key, { platform: label, url: clean });
-          }
+          const canonical = this._canonicalSocialUrl(clean);
+          if (canonical) this._socialLinks.set(key, { platform: label, url: canonical });
         }
         return;
       }
@@ -2421,10 +2447,16 @@ class LeadExtractor {
     if (!html || typeof html !== 'string') return;
 
     // ── Social URLs anywhere in the raw HTML source ───────
+    const FB_PROFILE_RE = /https?:\/\/(?:www\.|m\.|web\.)?(?:facebook|fb)\.com\/profile\.php\?id=\d{5,20}/gi;
+    let fbM;
+    while ((fbM = FB_PROFILE_RE.exec(html)) !== null) {
+      this._addSocialFromUrl(fbM[0].replace(/\\u002F/g, '/'));
+    }
     const SOCIAL_RE = /https?:\/\/(?:www\.|m\.|web\.)?(?:facebook|fb|instagram|twitter|x|linkedin|tiktok|youtube|pinterest|snapchat|yelp|tripadvisor)\.com\/[^\s'"<>&?#\\]{2,80}/gi;
     let sm;
     while ((sm = SOCIAL_RE.exec(html)) !== null) {
       const url = sm[0].replace(/['"<>&\\/]+$/, '').replace(/\\u002F/g, '/');
+      if (/profile\.php$/i.test(url)) continue;
       this._addSocialFromUrl(url);
     }
 

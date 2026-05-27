@@ -472,8 +472,8 @@ popup/
 
 | Task | Test minim |
 |------|------------|
-| [ ] **6.36** Link-in-bio — beacons.ai, stan.store, carrd.co, taplink, allmylinks, msha.ke, solo.to | Vitest URL match |
-| [ ] **6.37** Facebook `profile.php?id=` pages | Vitest numeric FB URL |
+| [x] **6.36** Link-in-bio — beacons.ai, stan.store, carrd.co, taplink, allmylinks, msha.ke, solo.to | Vitest URL match |
+| [x] **6.37** Facebook `profile.php?id=` pages | Vitest numeric FB URL |
 | [ ] **6.38** LinkedIn company + personal — ambele păstrate dacă diferite | Vitest two LinkedIn URLs |
 | [ ] **6.39** Icon-only social — `data-social-url`, `aria-label="Facebook"` fără href | Vitest Elementor-style |
 | [ ] **6.40** Canonical social URL — strip utm_*, fbclid, trailing `/` | Vitest clean URL |
@@ -589,3 +589,4 @@ popup/
 | 2026-05-27 | 6 | 6.33: split email DOM — `_scanFragmentedEmails`, container + @-span siblings; Vitest 159 pass |
 | 2026-05-27 | 6 | 6.34: punycode/IDN — `normalizeEmailDomain`/`normalizeEmailAddress`, punycode TLD bypass; Vitest 167 pass |
 | 2026-05-27 | 6 | 6.35: email priority sort — info/contact/office first in `getResults`; `sortEmailsByPriority`; Vitest 170 pass |
+| 2026-05-27 | 6 | 6.37: Facebook profile.php?id= — `_canonicalSocialUrl` preserves numeric id; raw HTML FB_PROFILE_RE; Vitest |
