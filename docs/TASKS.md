@@ -365,8 +365,8 @@ popup/
 ### Taskuri
 
 - [x] **4.1** Vitest + jsdom pentru `utils/extractor.js` (email/phone regex, dedup, blacklist)
-- [ ] **4.2** Teste pentru `utils/subscription.js` (`computeAccess`)
-- [ ] **4.3** Teste pentru `utils/deduplicator.js`
+- [x] **4.2** Teste pentru `utils/subscription.js` (`computeAccess`)
+- [x] **4.3** Teste pentru `utils/deduplicator.js`
 - [ ] **4.4** (Opțional) esbuild — bundle `popup/modules/*` → 1–2 fișiere
 - [ ] **4.5** Script `npm test` + documentare
 - [ ] **4.6** Marchează Faza 4 ✅
@@ -409,4 +409,6 @@ popup/
 | 2026-05-27 | 3 | 3.7: extracted `history-bridge.js` + `account.js` — history screen, plan badge, referral, ZB widget |
 | 2026-05-27 | 3 | 3.8: slim `popup.js` (~246 lines) — `core`, `onboarding`, `lead-meta`, `recent-activity` modules |
 | 2026-05-27 | 3 | 3.9: `popup.html` — all scripts at end of body; module order (history-bridge before features); automated smoke → `docs/PHASE3_SMOKE_TEST.md` |
+| 2026-05-27 | 4 | 4.3: Vitest — `tests/deduplicator.test.js` (16 tests: phone canonicalization, annotateSessions/Bulk, stats, checkContact) |
+| 2026-05-27 | 4 | 4.2: Vitest — `tests/subscription.test.js` (16 tests: computeAccess paths, isUnlimited) |
 | 2026-05-27 | 4 | 4.1: Vitest + jsdom — `tests/extractor.test.js` (14 tests: email/phone regex, dedup, blacklist) |
