@@ -110,6 +110,152 @@ describe('LeadExtractor — phone regex & normalization', () => {
   });
 });
 
+describe('LeadExtractor — phone extensions (6.21)', () => {
+  it('splits RFC 3966 tel ;ext= parameter', () => {
+    expect(LeadExtractor._splitPhoneAndExtension('+12123351846;ext=123')).toEqual({
+      number: '+12123351846',
+      ext: '123',
+    });
+  });
+
+  it('splits trailing x and ext. markers', () => {
+    expect(LeadExtractor._splitPhoneAndExtension('(212) 335-1846 x456')).toEqual({
+      number: '(212) 335-1846',
+      ext: '456',
+    });
+    expect(LeadExtractor._splitPhoneAndExtension('+44 7911 123456 ext. 789')).toEqual({
+      number: '+44 7911 123456',
+      ext: '789',
+    });
+  });
+
+  it('_parsePhone returns E.164 and extension digits', () => {
+    const ext = makeExtractor();
+    expect(ext._parsePhone('+1 212 335 1846 ext 123')).toEqual({
+      e164: '+12123351846',
+      extension: '123',
+    });
+    expect(ext._parsePhone('tel:+12123351846;ext=456'.replace(/^tel:/i, ''))).toEqual({
+      e164: '+12123351846',
+      extension: '456',
+    });
+  });
+
+  it('stores extension on phone contact from tel: link HTML', () => {
+    const html = '<a href="tel:+12123351846;ext=321">Call</a>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const phones = ext.getResults().phones;
+    expect(phones).toHaveLength(1);
+    expect(phones[0].phone).toBe('+12123351846');
+    expect(phones[0].extension).toBe('321');
+  });
+
+  it('captures extension after number in plain text', () => {
+    const ext = makeExtractor();
+    ext._ingestText('Desk: (212) 335-1846 x999', 'plain');
+    const phones = ext.getResults().phones;
+    expect(phones).toHaveLength(1);
+    expect(phones[0].phone).toBe('+12123351846');
+    expect(phones[0].extension).toBe('999');
+  });
+});
+
+describe('LeadExtractor — phone href protocols (6.22)', () => {
+  it('_phoneDialFromHref strips tel, callto, sms, facetime and query params', () => {
+    expect(LeadExtractor._phoneDialFromHref('tel:+12123351846;ext=123')).toBe('+12123351846;ext=123');
+    expect(LeadExtractor._phoneDialFromHref('callto:+12123351846')).toBe('+12123351846');
+    expect(LeadExtractor._phoneDialFromHref('sms:+40721000000?body=Hello')).toBe('+40721000000');
+    expect(LeadExtractor._phoneDialFromHref('facetime:+447911123456')).toBe('+447911123456');
+    expect(LeadExtractor._phoneDialFromHref('mailto:info@acme.co')).toBeNull();
+  });
+
+  it('extracts phones from callto, sms, and facetime links in HTML', () => {
+    const html = [
+      '<a href="callto:+12123351846">Skype</a>',
+      '<a href="sms:+40721000000?body=Hi">Text</a>',
+      '<a href="facetime:+447911123456">FaceTime</a>',
+      '<a href="callto:skypename">Not a number</a>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    expect(phones).toContain('+12123351846');
+    expect(phones).toContain('+40721000000');
+    expect(phones).toContain('+447911123456');
+    expect(phones).toHaveLength(3);
+  });
+});
+
+describe('LeadExtractor — fragmented DOM phones (6.23)', () => {
+  it('aggregateFragmentedPhoneText joins span-split US number', () => {
+    const html = '<div class="phone"><span>(212)</span><span>335</span><span>-1846</span></div>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const el = doc.querySelector('.phone');
+    expect(LeadExtractor.aggregateFragmentedPhoneText(el)).toBe('(212)335-1846');
+  });
+
+  it('isPhoneContainerElement rejects hotel false positive on [class*=tel]', () => {
+    const html = '<div class="hotel"><span>555</span><span>123</span><span>4567</span></div>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(LeadExtractor.isPhoneContainerElement(doc.querySelector('.hotel'))).toBe(false);
+  });
+
+  it('isPhoneContainerElement accepts phone, tel, and telephone class tokens', () => {
+    const html = [
+      '<div class="footer-phone"></div>',
+      '<div class="header-tel"></div>',
+      '<div class="contact-telephone"></div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(LeadExtractor.isPhoneContainerElement(doc.querySelector('.footer-phone'))).toBe(true);
+    expect(LeadExtractor.isPhoneContainerElement(doc.querySelector('.header-tel'))).toBe(true);
+    expect(LeadExtractor.isPhoneContainerElement(doc.querySelector('.contact-telephone'))).toBe(true);
+  });
+
+  it('scanPage extracts phone from class*=phone split spans', () => {
+    const html = [
+      '<div class="phone-number">',
+      '<span class="phone-area">+1 </span>',
+      '<span class="phone-part">(212)</span>',
+      '<span class="phone-part">335</span>',
+      '<span class="phone-part">-1846</span>',
+      '</div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    expect(ext.getResults().phones.map((p) => p.phone)).toContain('+12123351846');
+  });
+
+  it('scanPage extracts Romanian mobile from [class*=tel] split spans', () => {
+    const html = '<p class="header-tel"><span>0752</span><span>667</span><span>733</span></p>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor({ sourceUrl: 'https://www.firma.ro/contact' });
+    ext.scanPage(doc);
+    expect(ext.getResults().phones.map((p) => p.phone)).toContain('+40752667733');
+  });
+
+  it('uses outermost phone container when nested phone-class spans match', () => {
+    const html = [
+      '<div class="contact-phone">',
+      '<span class="phone-label">Phone:</span>',
+      '<span class="phone-part">(212)</span>',
+      '<span class="phone-part">334</span>',
+      '<span class="phone-part">-0199</span>',
+      '</div>',
+    ].join('');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc);
+    const phones = ext.getResults().phones.map((p) => p.phone);
+    expect(phones).toContain('+12123340199');
+    expect(phones.filter((p) => p === '+12123340199')).toHaveLength(1);
+  });
+});
+
 describe('LeadExtractor — locale detection (_detectLocale)', () => {
   it('does not treat html lang alone as phone country', () => {
     const doc = new DOMParser().parseFromString('<html lang="en"><body></body></html>', 'text/html');

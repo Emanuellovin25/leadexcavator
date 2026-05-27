@@ -261,12 +261,11 @@ class LeadExtractor {
         }
       });
 
-      // tel: links — always run through _normalizePhone to reject truncated numbers like +400754
+      // tel:/callto:/sms:/facetime: — supports ;ext= (RFC 3966) and trailing x123 / ext. markers
       const href = el.getAttribute('href');
-      if (href && /^tel:/i.test(href)) {
-        const raw = href.replace(/^tel:/i, '').replace(/\s/g, '');
-        const norm = this._normalizePhone(raw);
-        if (norm) this._addPhone(norm);
+      const dialFromHref = href ? LeadExtractor._phoneDialFromHref(href) : null;
+      if (dialFromHref) {
+        this._addPhone(dialFromHref);
       }
 
       // WhatsApp click-to-chat links — extract the actual phone number
@@ -289,6 +288,68 @@ class LeadExtractor {
           }
         }
       }
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────
+  // 5b. FRAGMENTED DOM PHONES — span-split numbers in phone/tel class containers
+  // ───────────────────────────────────────────────────────────
+  /** True when element class indicates a phone container (filters hotel/intel false positives on [class*=tel]). */
+  static isPhoneContainerElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.classList?.contains('phone')) return true;
+    const cls = (el.getAttribute('class') || '').trim();
+    if (!cls) return false;
+    return cls.split(/\s+/).some((token) => {
+      const t = token.toLowerCase();
+      if (!t) return false;
+      if (t === 'phone' || t.includes('phone') || t.includes('telephone')) return true;
+      if (t === 'tel') return true;
+      if (/^tel[-_]/.test(t) || /[-_]tel$/.test(t) || /[-_]tel[-_]/.test(t)) return true;
+      return false;
+    });
+  }
+
+  /** Join descendant text nodes for numbers split across spans (e.g. (212) + 335 + -1846). */
+  static aggregateFragmentedPhoneText(el) {
+    if (!el) return '';
+    const chunks = [];
+    const collect = (node) => {
+      if (node.nodeType === 3) {
+        chunks.push(node.textContent || '');
+      } else if (node.nodeType === 1) {
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'noscript') return;
+        node.childNodes.forEach(collect);
+      }
+    };
+    collect(el);
+    let text = chunks.join('').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+    text = text.replace(
+      /^(?:phone|tel(?:ephone)?|call(?:\s+us)?(?:\s+at)?|mobile|office|fax)\s*[:.\-–—]?\s*/i,
+      '',
+    );
+    return text.trim();
+  }
+
+  _scanFragmentedPhones(doc) {
+    const selector = '[class*="phone"], [class*="tel"], .phone';
+    let candidates;
+    try {
+      candidates = [...doc.querySelectorAll(selector)];
+    } catch (_) {
+      return;
+    }
+
+    candidates = candidates.filter((el) => LeadExtractor.isPhoneContainerElement(el));
+    const outer = candidates.filter(
+      (el) => !candidates.some((other) => other !== el && other.contains(el)),
+    );
+
+    outer.forEach((el) => {
+      const text = LeadExtractor.aggregateFragmentedPhoneText(el);
+      if (text) this._addPhone(text);
     });
   }
 
@@ -961,7 +1022,7 @@ class LeadExtractor {
           this._scanObfuscated(t, 'page-section');
           // Also scan tel:/mailto: links inside (catches hidden accordion links)
           clone.querySelectorAll('a[href^="tel:"], a[href^="TEL:"]').forEach(a => {
-            const raw = a.getAttribute('href').replace(/^tel:/i, '').replace(/\s/g, '');
+            const raw = a.getAttribute('href').replace(/^tel:/i, '').trim();
             if (raw) this._addPhone(raw);
           });
           clone.querySelectorAll('a[href^="mailto:"], a[href^="MAILTO:"]').forEach(a => {
@@ -1013,9 +1074,69 @@ class LeadExtractor {
     });
 
     rawMatches.forEach(raw => {
-      const normalised = this._normalizePhone(raw);
-      if (normalised) this._addPhone(normalised);
+      const idx = text.indexOf(raw);
+      const withExt = idx >= 0
+        ? raw + LeadExtractor._extensionSuffixFromText(text, idx + raw.length)
+        : raw;
+      this._addPhone(withExt);
     });
+  }
+
+  /** href protocols that carry a dialable number (tel + VoIP/SMS/FaceTime). */
+  static PHONE_HREF_RE = /^(?:tel|callto|sms|facetime):/i;
+
+  /**
+   * Extract dial string from tel:/callto:/sms:/facetime: href; strips query and fragment.
+   * @returns {string|null}
+   */
+  static _phoneDialFromHref(href) {
+    if (!href || !LeadExtractor.PHONE_HREF_RE.test(href)) return null;
+    const dial = href.replace(LeadExtractor.PHONE_HREF_RE, '').split(/[?#]/)[0].trim();
+    return dial || null;
+  }
+
+  /**
+   * Split RFC 3966 tel parameters and trailing ext markers (x123, ext. 456) from the dial string.
+   * @returns {{ number: string, ext: string }}
+   */
+  static _splitPhoneAndExtension(raw) {
+    if (!raw) return { number: '', ext: '' };
+    let s = String(raw).trim();
+    try { s = decodeURIComponent(s); } catch (_) { /* keep */ }
+
+    let ext = '';
+    const semi = s.match(/;(?:ext|extension)=([^;\s?&]+)/i);
+    if (semi) {
+      ext = semi[1].trim();
+      s = s.replace(/;(?:ext|extension)=[^;?&]+/gi, '');
+    }
+    s = s.replace(/;[a-z][a-z0-9-]*=[^;?&]*/gi, '').trim();
+
+    const trailing = [
+      /\s*(?:ext\.?|extension)\s*#?\s*(\d{1,6})\s*$/i,
+      /(?:[,;]\s*|\s+)[x#]\s*(\d{1,6})\s*$/i,
+      /\s+x(\d{1,6})\s*$/i,
+    ];
+    for (const re of trailing) {
+      const m = s.match(re);
+      if (m) {
+        if (!ext) ext = m[1];
+        s = s.slice(0, m.index).trim();
+        break;
+      }
+    }
+
+    ext = String(ext || '').replace(/[^\d]/g, '');
+    return { number: s.trim(), ext };
+  }
+
+  /** Optional extension text immediately after a regex phone match in plain text. */
+  static _extensionSuffixFromText(text, offset) {
+    const tail = String(text || '').slice(offset);
+    const m = tail.match(/^\s*(?:[,;]\s*)?(?:(?:ext\.?|extension)\s*#?\s*(\d{1,6})|x\s*(\d{1,6}))\b/i);
+    if (!m) return '';
+    const digits = m[1] || m[2] || '';
+    return digits ? ` ext ${digits}` : '';
   }
 
   /** ISO-3166 default country for libphonenumber (uppercase), from locale then page TLD. */
@@ -1056,29 +1177,40 @@ class LeadExtractor {
     return null;
   }
 
-  _normalizePhone(raw) {
+  /**
+   * Parse and validate a phone string; returns E.164 and optional extension digits.
+   * @returns {{ e164: string, extension: string } | null}
+   */
+  _parsePhone(raw) {
     if (!raw) return null;
 
-    // URL-decode first so %20-encoded phones (scraped from tel: hrefs) are handled correctly
-    let decoded = raw;
-    try { decoded = decodeURIComponent(raw); } catch (_) {}
-
-    const trimmed = String(decoded).trim();
+    const { number, ext: splitExt } = LeadExtractor._splitPhoneAndExtension(raw);
+    const trimmed = number || String(raw).trim();
     if (!trimmed) return null;
 
     const lpn = this._phoneLib();
-    if (!lpn) return this._normalizePhoneLegacy(trimmed);
+    if (!lpn) {
+      const e164 = this._normalizePhoneLegacy(trimmed);
+      if (!e164) return null;
+      return { e164, extension: splitExt || '' };
+    }
 
     const defaultCountry = this._defaultPhoneCountry();
     let parsed = lpn.parsePhoneNumberFromString(trimmed, defaultCountry);
 
-    // Bare US/CA 10-digit when locale is unknown
     if (!parsed && !defaultCountry) {
       parsed = lpn.parsePhoneNumberFromString(trimmed, 'US');
     }
 
     if (!parsed || !parsed.isValid()) return null;
-    return parsed.format('E.164');
+
+    const extension = String(parsed.ext || splitExt || '').replace(/[^\d]/g, '');
+    return { e164: parsed.format('E.164'), extension };
+  }
+
+  _normalizePhone(raw) {
+    const parsed = this._parsePhone(raw);
+    return parsed ? parsed.e164 : null;
   }
 
   /** Pre-libphonenumber fallback when LPN bundle is not loaded. */
@@ -1584,15 +1716,23 @@ class LeadExtractor {
     // Reject US 555 fictitious exchange (NPA-555-XXXX) — libphonenumber may still accept these
     if (/^1?[2-9]\d{2}555\d{4}$/.test(digitsOnly)) return;
 
-    const e164 = this._normalizePhone(clean);
-    if (!e164) return;
-    if (this._phones.has(e164)) return;
+    const parsed = this._parsePhone(clean);
+    if (!parsed) return;
 
-    this._phones.set(e164, {
+    const { e164, extension } = parsed;
+    const existing = this._phones.get(e164);
+    if (existing) {
+      if (extension && !existing.extension) existing.extension = extension;
+      return;
+    }
+
+    const entry = {
       phone:         e164,
       sourceUrl:     this.sourceUrl,
-      dateExtracted: new Date().toISOString()
-    });
+      dateExtracted: new Date().toISOString(),
+    };
+    if (extension) entry.extension = extension;
+    this._phones.set(e164, entry);
   }
 
 
@@ -2015,6 +2155,7 @@ class LeadExtractor {
   _runSyncScanners(doc, rawHtml) {
     this._scanMailtoLinks(doc);
     this._scanAttributes(doc);
+    this._scanFragmentedPhones(doc);
     this._scanComments(doc);
     this._scanCloudflare(doc);
     this._scanCssObfuscation(doc);
