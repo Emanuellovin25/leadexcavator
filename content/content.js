@@ -44,16 +44,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       });
 
-      // 4. Click "Show contact" / "Reveal email" style buttons
-      //    Only elements whose visible text clearly signals a contact reveal.
-      //    We cannot undo a click, but these are one-shot reveal buttons — the
-      //    resulting DOM change is what we want captured in the HTML snapshot.
-      document.querySelectorAll('button, [role="button"], a').forEach(el => {
-        const txt = (el.textContent || el.getAttribute('aria-label') || '').toLowerCase().trim();
-        if (/show (email|phone|contact|number)|reveal|display contact/.test(txt)) {
-          try { el.click(); } catch (_) {}
-        }
-      });
+      // 4. Click contact-reveal triggers (Email us, Show address, accordions, etc.)
+      //    We cannot undo a click; one-shot reveal buttons are intentional.
+      if (typeof ContactReveal !== 'undefined' && ContactReveal.clickContactRevealTriggers) {
+        ContactReveal.clickContactRevealTriggers(document);
+      }
 
       // 5. Scroll to trigger lazy-loaded content (IntersectionObserver-gated sections,
       //    sticky footers, scroll-revealed contact blocks). Done before the MutationObserver

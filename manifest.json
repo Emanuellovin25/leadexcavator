@@ -29,7 +29,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content/content.js"],
+      "js": ["utils/contact-reveal.js", "content/content.js"],
       "run_at": "document_idle",
       "all_frames": false
     }

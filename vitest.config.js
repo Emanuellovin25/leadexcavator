@@ -8,6 +8,7 @@ export default defineConfig({
       './tests/setup/load-deduplicator.js',
       './tests/setup/load-subscription.js',
       './tests/setup/load-graph-builder.js',
+      './tests/setup/load-contact-reveal.js',
     ],
     include: ['tests/**/*.test.js'],
   },
