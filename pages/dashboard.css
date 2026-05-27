@@ -273,6 +273,12 @@ button { font-family: var(--font); cursor: pointer; border: none; background: no
   color: var(--text-muted);
   margin-bottom: 12px;
 }
+.dash-section-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.45;
+  margin: -6px 0 10px;
+}
 
 .dash-charts-row {
   display: grid;

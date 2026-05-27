@@ -1059,6 +1059,8 @@ p      { margin: 0; }
 .le-card-status.s-valid   { background: var(--green); box-shadow: 0 0 5px rgba(34,197,94,0.5); }
 .le-card-status.s-invalid { background: #e74c3c; box-shadow: 0 0 5px rgba(231,76,60,0.5); }
 .le-card-status.s-bounce  { background: var(--orange); }
+.le-card-status.s-basic-valid   { background: #3b82f6; box-shadow: 0 0 5px rgba(59,130,246,0.45); }
+.le-card-status.s-basic-invalid { background: #a855f7; box-shadow: 0 0 5px rgba(168,85,247,0.4); }
 .le-card-chev {
   flex-shrink: 0;
   color: var(--text-dim);
@@ -1211,6 +1213,20 @@ p      { margin: 0; }
 .verify-tag.vt-invalid { background: var(--red-dim);        color: #e74c3c; border: 1px solid rgba(231,76,60,0.25); }
 .verify-tag.vt-bounce  { background: var(--orange-dim);     color: var(--orange); border: 1px solid rgba(249,115,22,0.25); }
 .verify-tag.vt-unknown { background: var(--surface2);       color: var(--text-dim); border: 1px solid var(--border-soft); }
+.verify-tag.vt-basic-valid   { background: rgba(59,130,246,0.12); color: #60a5fa; border: 1px solid rgba(59,130,246,0.25); }
+.verify-tag.vt-basic-invalid { background: rgba(168,85,247,0.12); color: #c084fc; border: 1px solid rgba(168,85,247,0.25); }
+.le-card-verif-label {
+  font-size: 9px;
+  font-weight: 700;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: none;
+}
+.le-card-verif-label.visible { display: inline-block; }
+.le-email-verif-tag:empty { display: none; }
 
 /* ─── Scan Divider (between New Scan sessions) ─── */
 .scan-divider {
@@ -3738,6 +3754,57 @@ p      { margin: 0; }
   background: rgba(255,255,255,0.07);
   color: #c4c4d4;
   border: 1px solid rgba(255,255,255,0.1);
+}
+.zb-cycle-note {
+  font-size: 9px;
+  color: var(--text-dim);
+  margin: 0 0 6px;
+}
+.zb-limit-msg {
+  font-size: 10px;
+  color: #f97316;
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+.zb-verify-btns {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.zb-btn--verify {
+  flex: 1;
+  background: rgba(167,139,250,0.12);
+  color: #c4b5fd;
+  border: 1px solid rgba(167,139,250,0.25);
+}
+.zb-confirm-card { max-width: 320px; }
+.zb-confirm-note {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin: 0 0 14px;
+  line-height: 1.4;
+}
+.zb-confirm-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.zb-confirm-cancel,
+.zb-confirm-go {
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+}
+.zb-confirm-cancel {
+  background: var(--surface2);
+  color: var(--text-muted);
+}
+.zb-confirm-go {
+  background: linear-gradient(135deg, #6366f1, #a78bfa);
+  color: #fff;
 }
 
 

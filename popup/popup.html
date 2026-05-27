@@ -273,7 +273,7 @@
   <!-- No plan / limit notice -->
   <div class="verify-nokey-row" id="verify-nokey-row">
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-    <span id="verify-nokey-msg">Email verification is available on the <button class="btn-inline-link" id="btn-go-upgrade">Unlimited plan</button></span>
+    <span id="verify-nokey-msg">ZeroBounce verification is available on the <button class="btn-inline-link" id="btn-go-upgrade">PRO plan</button></span>
   </div>
 
   <!-- Bottom action bar -->
@@ -297,9 +297,9 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Download
       </button>
-      <button class="btn-outline-action" id="btn-verify">
+      <button class="btn-outline-action" id="btn-verify" title="Free format &amp; domain check — not ZeroBounce verified">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-        Verify
+        Basic Check
       </button>
     </div>
   </div>
@@ -1107,6 +1107,7 @@
 <script src="../utils/storage.js"></script>
 <script src="../utils/extractor.js"></script>
 <script src="../utils/verifier.js"></script>
+<script src="../utils/basic-email-check.js"></script>
 <script src="../utils/exporter.js"></script>
 <script src="../utils/deduplicator.js"></script>
 <script src="../utils/subscription.js"></script>
@@ -1180,6 +1181,75 @@
     <span class="star" data-i="4">★</span>
     <span class="star" data-i="5">★</span>
   </a>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     ZERO BOUNCE WIDGET (shown when scan/bulk/gmaps results exist)
+═══════════════════════════════════════════════════════════ -->
+<div class="zb-widget" id="zb-widget" style="display:none">
+  <div class="zb-lock-overlay" id="zb-lock-overlay">
+    <div class="zb-lock-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
+    </div>
+    <p class="zb-lock-title">250 ZeroBounce verifications / 30 days</p>
+    <p class="zb-lock-sub">Premium verification · removes bounces before you send</p>
+    <button class="zb-lock-cta" id="zb-lock-upgrade-btn">Unlock with PRO →</button>
+  </div>
+  <div class="zb-content" id="zb-content">
+    <div class="zb-header">
+      <span class="zb-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        ZeroBounce Verification
+      </span>
+      <label class="zb-toggle" title="Auto-verify new emails after scan (uses credits)">
+        <input type="checkbox" id="zb-auto-toggle">
+        <span class="zb-toggle-track"><span class="zb-toggle-thumb"></span></span>
+        <span class="zb-toggle-lbl">Auto</span>
+      </label>
+    </div>
+    <div class="zb-bar-row">
+      <div class="zb-bar-bg"><div class="zb-bar-fill" id="zb-bar-fill"></div></div>
+      <span class="zb-bar-label" id="zb-bar-label">0 / 250</span>
+    </div>
+    <p class="zb-cycle-note" id="zb-cycle-note">250 credits every 30 days</p>
+    <div class="zb-limit-msg" id="zb-limit-msg" style="display:none"></div>
+    <div class="zb-topup-row" id="zb-topup-row" style="display:none">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#00d4aa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <span id="zb-topup-count">0</span> top-up credits available
+    </div>
+    <div class="zb-verify-btns">
+      <button class="zb-btn zb-btn--verify" id="zb-btn-verify-selected" type="button">Selected</button>
+      <button class="zb-btn zb-btn--verify" id="zb-btn-verify-unverified" type="button">Unverified</button>
+      <button class="zb-btn zb-btn--verify" id="zb-btn-verify-all" type="button">All results</button>
+    </div>
+    <div class="zb-actions">
+      <button class="zb-btn zb-btn--topup" id="zb-btn-topup" type="button">+500 credits · $5.99</button>
+      <button class="zb-btn zb-btn--export" id="zb-btn-export" type="button" title="Download ZeroBounce verification log">Verification CSV</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     MODAL: ZERO BOUNCE CONFIRM
+═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modal-zb-confirm">
+  <div class="modal-card zb-confirm-card">
+    <div class="modal-header">
+      <h3 class="modal-title">Confirm verification</h3>
+      <button class="btn-icon modal-close" id="zb-confirm-close" aria-label="Close">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <p class="modal-sub" id="zb-confirm-msg">Verify 0 emails?</p>
+    <p class="zb-confirm-note" id="zb-confirm-note"></p>
+    <div class="zb-confirm-actions">
+      <button class="zb-confirm-cancel" id="zb-confirm-cancel" type="button">Cancel</button>
+      <button class="zb-confirm-go" id="zb-confirm-go" type="button">Verify</button>
+    </div>
+  </div>
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════

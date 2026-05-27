@@ -135,13 +135,22 @@
         <div class="hfp-label">Verification status</div>
         <div class="hfp-pills" id="hfp-status">
           <button class="hfp-pill hfp-pill-status" data-val="valid">
-            <span class="hfp-sdot hfp-sdot-valid"></span>Valid
+            <span class="hfp-sdot hfp-sdot-valid"></span>ZB Valid
           </button>
           <button class="hfp-pill hfp-pill-status" data-val="invalid">
-            <span class="hfp-sdot hfp-sdot-invalid"></span>Invalid
+            <span class="hfp-sdot hfp-sdot-invalid"></span>ZB Invalid
           </button>
           <button class="hfp-pill hfp-pill-status" data-val="bounce">
             <span class="hfp-sdot hfp-sdot-bounce"></span>Bounce
+          </button>
+          <button class="hfp-pill hfp-pill-status" data-val="basic_valid">
+            <span class="hfp-sdot hfp-sdot-basic-valid"></span>Basic OK
+          </button>
+          <button class="hfp-pill hfp-pill-status" data-val="basic_invalid">
+            <span class="hfp-sdot hfp-sdot-basic-invalid"></span>Basic Fail
+          </button>
+          <button class="hfp-pill hfp-pill-status" data-val="unknown">
+            <span class="hfp-sdot hfp-sdot-unknown"></span>Unknown
           </button>
           <button class="hfp-pill hfp-pill-status" data-val="unverified">
             <span class="hfp-sdot hfp-sdot-grey"></span>Unverified
@@ -230,9 +239,13 @@
   <!-- Filter tabs -->
   <div class="filter-tabs" id="detail-filter-tabs">
     <button class="ftab active" data-filter="all">All <span class="ftab-count" id="ftab-all">0</span></button>
-    <button class="ftab" data-filter="valid">Valid <span class="ftab-count" id="ftab-valid">0</span></button>
-    <button class="ftab" data-filter="invalid">Invalid <span class="ftab-count" id="ftab-invalid">0</span></button>
+    <button class="ftab" data-filter="valid">ZB Valid <span class="ftab-count" id="ftab-valid">0</span></button>
+    <button class="ftab" data-filter="invalid">ZB Invalid <span class="ftab-count" id="ftab-invalid">0</span></button>
     <button class="ftab" data-filter="bounce">Bounce <span class="ftab-count" id="ftab-bounce">0</span></button>
+    <button class="ftab" data-filter="basic_valid">Basic OK <span class="ftab-count" id="ftab-basic-valid">0</span></button>
+    <button class="ftab" data-filter="basic_invalid">Basic Fail <span class="ftab-count" id="ftab-basic-invalid">0</span></button>
+    <button class="ftab" data-filter="unknown">Unknown <span class="ftab-count" id="ftab-unknown">0</span></button>
+    <button class="ftab" data-filter="unverified">Unverified <span class="ftab-count" id="ftab-unverified">0</span></button>
     <button class="ftab ftab-dup" data-filter="duplicates" style="display:none">Dups <span class="ftab-count" id="ftab-dup">0</span></button>
   </div>
 
@@ -370,6 +383,7 @@
 
 <script src="../utils/config.js"></script>
 <script src="../utils/subscription.js"></script>
+<script src="../utils/basic-email-check.js"></script>
 <script src="../utils/exporter.js"></script>
 <script src="../utils/deduplicator.js"></script>
 <script src="history.js"></script>

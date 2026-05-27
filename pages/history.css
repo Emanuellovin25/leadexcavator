@@ -384,6 +384,9 @@ p      { margin: 0; }
 .hfp-sdot-valid     { background: var(--green); }
 .hfp-sdot-invalid   { background: var(--accent); }
 .hfp-sdot-bounce    { background: var(--orange); }
+.hfp-sdot-basic-valid   { background: #3b82f6; }
+.hfp-sdot-basic-invalid { background: #a855f7; }
+.hfp-sdot-unknown       { background: #64748b; }
 .hfp-sdot-grey      { background: var(--text-dim); }
 
 /* Count inputs row */
@@ -995,7 +998,31 @@ p      { margin: 0; }
 .sdot.s-valid   { background: var(--green);  box-shadow: 0 0 6px rgba(34,197,94,0.5); }
 .sdot.s-invalid { background: var(--accent); box-shadow: 0 0 6px rgba(192,57,43,0.5); }
 .sdot.s-bounce  { background: var(--orange); box-shadow: 0 0 6px rgba(249,115,22,0.5); }
+.sdot.s-basic-valid   { background: #3b82f6; box-shadow: 0 0 6px rgba(59,130,246,0.45); }
+.sdot.s-basic-invalid { background: #a855f7; box-shadow: 0 0 6px rgba(168,85,247,0.4); }
 .sdot.s-grey    { background: var(--text-dim); }
+
+.row-verif-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+.row-verif-label {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-dim);
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-verif-summary {
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-left: 4px;
+}
 
 /* Copy button */
 .row-copy { opacity: 0; transition: opacity var(--transition); }

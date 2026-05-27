@@ -116,7 +116,7 @@ async function loadAndRender() {
 // ─── Aggregate sessions → stats ───────────────────────────
 function aggregate(sessions) {
   let totalLeads = 0, emails = 0, phones = 0, scans = 0, emptyScans = 0;
-  const verif  = { valid: 0, invalid: 0, bounce: 0, unverified: 0 };
+  const verif  = { valid: 0, invalid: 0, bounce: 0, unverified: 0, basic_valid: 0, basic_invalid: 0, unknown: 0 };
   const domains = {};
 
   for (const s of sessions) {
@@ -131,8 +131,9 @@ function aggregate(sessions) {
       if (c.phone && !c.email) phones++;
 
       // Verification
-      const vs = c.verificationStatus || 'unverified';
+      const vs = (c.verificationStatus || 'unverified').toLowerCase();
       if (vs in verif) verif[vs]++;
+      else verif.unverified++;
     }
 
     // Session-level stats (fallback if contacts list is incomplete)
@@ -144,10 +145,13 @@ function aggregate(sessions) {
       if (contacts.length === 0 && st.total > 0) {
         totalLeads += st.total;
         emails     += st.emails ?? 0; // only count emails, not phones
-        verif.valid      += st.valid      || 0;
-        verif.invalid    += st.invalid    || 0;
-        verif.bounce     += st.bounce     || 0;
-        verif.unverified += st.unverified || 0;
+        verif.valid          += st.valid          || 0;
+        verif.invalid        += st.invalid        || 0;
+        verif.bounce         += st.bounce         || 0;
+        verif.unverified     += st.unverified     || 0;
+        verif.basic_valid    += st.basic_valid    || 0;
+        verif.basic_invalid  += st.basic_invalid  || 0;
+        verif.unknown        += st.unknown        || 0;
       }
     }
 
@@ -236,11 +240,14 @@ function renderVerifDonut(verif) {
   if (!canvas) return;
 
   const segs = [
-    { label: 'Valid',      value: verif.valid,      color: '#22C55E' },
-    { label: 'Unverified', value: verif.unverified, color: '#444444' },
-    { label: 'Invalid',    value: verif.invalid,    color: '#C0392B' },
-    { label: 'Bounce',     value: verif.bounce,     color: '#EAB308' },
-  ];
+    { label: 'ZB Valid',      value: verif.valid,          color: '#22C55E' },
+    { label: 'Basic OK',      value: verif.basic_valid,    color: '#3B82F6' },
+    { label: 'Unverified',    value: verif.unverified,     color: '#444444' },
+    { label: 'Basic Fail',    value: verif.basic_invalid,  color: '#A855F7' },
+    { label: 'ZB Invalid',    value: verif.invalid,        color: '#C0392B' },
+    { label: 'Bounce',        value: verif.bounce,         color: '#EAB308' },
+    { label: 'Unknown',       value: verif.unknown,        color: '#64748B' },
+  ].filter(s => s.value > 0);
 
   drawDonut(canvas, segs, 140);
   renderLegend('legend-verif', segs);
