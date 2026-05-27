@@ -4,11 +4,11 @@ Plan de îmbunătățire în faze independente.
 **Workspace:** `/Users/lovinemanuel/Desktop/Lead Excavator`  
 **Documentație:** `CURSOR.md`
 
-> **Cum continui într-un chat nou:** spune `Continuă cu Faza X` (ex. `Continuă cu Faza 3`).  
+> **Cum continui într-un chat nou:** spune `Continuă cu Faza X` (ex. `Continuă cu Faza 6`).  
 > Agentul citește acest fișier + `.cursor/rules/lead-excavator-roadmap.mdc` și execută doar faza cerută.
 >
 > **Cum continui task-by-task:** spune `Continuă cu următorul task`.  
-> Agentul găsește prima fază `🔄 in progress` sau, dacă nu există, prima fază `⬜ pending`, execută primul task nebifat, rulează testul/check-ul relevant, apoi bifează task-ul doar dacă testul trece.
+> Agentul găsește prima fază `🔄 in progress` (acum: **Faza 6**), execută primul task nebifat (**6.1**), rulează testul/check-ul relevant, bifează task-ul, **commit** cu `docs/TASKS.md`.
 
 ---
 
@@ -23,6 +23,7 @@ Plan de îmbunătățire în faze independente.
 | 3 | Split popup.js | ✅ done |
 | 4 | Teste + bundler (opțional) | ✅ done |
 | 5 | Lead Graph — knowledge graph complet | ✅ done |
+| 6 | Scan Page — viteză + acuratețe extragere | 🔄 in progress |
 
 Actualizează ⬜ → 🔄 in progress → ✅ done când termini o fază.  
 Pentru task-uri individuale: marchează `[x]` doar după implementare + test/check relevant trecut.
@@ -368,7 +369,7 @@ popup/
 - [x] **4.1** Vitest + jsdom pentru `utils/extractor.js` (email/phone regex, dedup, blacklist)
 - [x] **4.2** Teste pentru `utils/subscription.js` (`computeAccess`)
 - [x] **4.3** Teste pentru `utils/deduplicator.js`
-- [ ] **4.4** (Opțional) esbuild — bundle `popup/modules/*` → 1–2 fișiere
+- [x] **4.4** (Opțional) esbuild — bundle `popup/modules/*` → 1–2 fișiere
 - [x] **4.5** Script `npm test` + documentare
 - [x] **4.6** Marchează Faza 4 ✅
 
@@ -397,6 +398,121 @@ popup/
 ### Fișiere principale
 
 `utils/graph-builder.js`, `pages/graphify.js`, `pages/graphify.html`, `pages/graphify.css`, `pages/dashboard.html`, `pages/dashboard.js`, `pages/dashboard.css`, `tests/graphify.test.js`, `manifest.json`
+
+---
+
+## Faza 6 — Scan Page: viteză + acuratețe extragere
+
+**Scop:** scan aproape instant pe pagina curentă, crawl inteligent multi-pagină, telefoane/email/social mai corecte.  
+**Estimare:** 2–4 săptămâni (1 task per chat)  
+**Risc:** mediu — atinge `scan.js`, `content.js`, `extractor.js`, `background.js`  
+**Dependențe:** Faza 5 ✅  
+**Audit sursă:** plan `scan_page_audit` + review flux `_startManualScan`
+
+### Reguli Faza 6 (obligatorii)
+
+1. **Un task per chat** — implementează doar primul `[ ]` nebifat (sau task-ul cerut explicit).
+2. **Test înainte de bifă** — rulează check-ul din coloana *Test*; marchează `[x]` doar dacă trece.
+3. **Commit după fiecare task** — user salvează după implementare: `git commit` cu `docs/TASKS.md` inclus. Format: `feat(scan): short why`.
+4. **Rebuild bundle** — dacă modifici `popup/modules/*`, rulează `npm run build:popup` înainte de commit.
+5. **Continuare chat nou** — spune `Continuă cu următorul task`; agentul citește acest fișier, găsește Faza 6 🔄, execută primul task nebifat.
+6. **Smoke final** — task **6.53** rulează `docs/PHASE6_SMOKE_TEST.md` + Faza 0 smoke.
+
+### A — Viteză & UX scan
+
+| Task | Test minim |
+|------|------------|
+| [x] **6.1** Afișare instant Phase A — arată `#cards-wrap` imediat după `scanPage` sync; progress bar rămâne pentru multi-page | Manual: contacte vizibile în <2s înainte de „Scanning X/Y pages” |
+| [x] **6.2** Decouple OCR — elimină `await _asyncScanPromise` la start `_scanAdditionalPages`; merge OCR la final | Manual: multi-page pornește fără așteptare OCR; `npm test` pass |
+| [ ] **6.3** Multi-page imediat cu `detectRelevantPages`; `discoverAllPages` paralel, append URL-uri noi în coadă | Manual: status „Discovering…” nu blochează primul batch contact/about |
+| [ ] **6.4** `discoverAllPages(originUrl, fetchFn, maxPages, { homeHtml })` — fără re-fetch homepage | Vitest sau test unit discovery cu HTML mock; zero fetch origin duplicat |
+| [ ] **6.5** Skip `PROBE_PATHS` când URL contact/about deja în `relevantPages` sau sitemap | Vitest helper sau log: probe count redus pe site cu /contact în nav |
+| [ ] **6.6** Early exit — oprește crawl când ≥1 email + ≥1 telefon de pe pagini scor ≥8 | Vitest helper early-exit; manual site mic termină în <10 pagini |
+| [ ] **6.7** Reduce hardcoded paths — doar linkuri DOM + max 5 fallback-uri (`/contact`, `/contact-us`, `/about`, `/team`, `/locations`) | `npm test`; manual: mai puține 404 în network tab |
+| [ ] **6.8** Cache discovery per hostname — `chrome.storage.session` `le_discovery_*`, TTL 30 min | Manual: al doilea scan același site skip sitemap fetch |
+| [ ] **6.9** Pre-inject `content.js` la `PAGE_CHANGED` (tab activ) | Manual: primul scan după navigare fără delay inject |
+| [ ] **6.10** Moduri scan + Config — `SCAN_MODE` (`current` / `smart` / `full`), cap pagini per mod + plan în `utils/config.js`; UI selector scan screen | Manual: mod „Pagina curentă” fără multi-page; Free cap smart |
+| [ ] **6.11** Update incremental cards după fiecare batch multi-page (ca bulk CSV) | Manual: card se îmbogățește live pe site cu contact pe /about |
+| [ ] **6.12** Dedup fetch URLs — `Set` global per sesiune scan | Manual/log: același URL fetch o singură dată |
+| [ ] **6.13** Timeout adaptiv fetch — 5s probe, 15s pagini confirmate (`background.js`) | Manual: probe 404 timeout rapid |
+| [ ] **6.14** DOM stability — `STABLE_MS` 80ms; detect SPA (mutations continue) → cap până la 1000ms | Manual: site static snapshot <500ms |
+| [ ] **6.15** Toggle „Deep scan (images & PDFs)” — OFF default, storage `le_deep_scan`; OCR/PDF doar când ON | Manual: scan rapid fără Tesseract; deep scan găsește email din imagine |
+| [ ] **6.16** TechStack + DetectorEngine async după afișarea contactelor (non-blocking Phase A) | Manual: card apare înainte de lead score |
+| [ ] **6.17** Cap pagini crawl per plan — Free smart (ex. 15), Unlimited full (ex. 150) din Config | Manual Free: max N pagini; Unlimited: full cap |
+
+### B — Telefoane (acuratețe)
+
+| Task | Test minim |
+|------|------------|
+| [ ] **6.18** Integrare `libphonenumber-js` — normalizare/validare E.164 în `_normalizePhone` / `_addPhone` | `npm test` + teste RO/US/UK |
+| [ ] **6.19** Inferență țară din TLD (`.ro`→+40) pentru numere locale fără prefix | Vitest TLD→CC |
+| [ ] **6.20** Fix `_detectLocale` — fără `lang` ca țară; TLD + `geo.country` + prefix explicit | Vitest: `lang=en` pe `.ro` nu forțează +1 |
+| [ ] **6.21** Extensii telefon — `tel:;ext=`, `x123`, `ext. 123` | Vitest parse ext |
+| [ ] **6.22** Protocoale `callto:`, `sms:`, `facetime:` în `_scanAttributes` | Vitest sau fixture HTML |
+| [ ] **6.23** Numere fragmentate DOM — agregă `[class*=phone]`, `[class*=tel]`, `.phone` | Vitest fixture span-split |
+| [ ] **6.24** Meta tags telefon — `contact:phone_number`, telephone OG | Vitest fixture meta |
+| [ ] **6.25** Fax separat — `itemprop=faxNumber` exclus din lista principală sau tag `fax` | Vitest: fax nu apare ca phone principal |
+| [ ] **6.26** Scoring surse telefon — schema.org/tel: > plain text; reduce false positive din JS/CSS | Vitest false-positive fixtures |
+| [ ] **6.27** Same-origin iframe scan — extrage tel/email din iframe accesibil (HubSpot/CallRail embed) | Fixture iframe same-origin |
+
+### C — Emailuri (acuratețe)
+
+| Task | Test minim |
+|------|------------|
+| [ ] **6.28** Decode entity obfuscation — `&#64;`, `&#46;` înainte de regex | Vitest entity emails |
+| [ ] **6.29** Zero-width strip + homoglyph basic normalize pe local part | Vitest `\u200b`, cyrillic lookalike |
+| [ ] **6.30** CSS `content:` — pass computed style în `content.js` pe `.email`, `[data-email]` | Manual site cu email în ::before |
+| [ ] **6.31** Click-to-reveal extins — „Email us”, „Show address”, etc. în `content.js` | Manual accordion email |
+| [ ] **6.32** Formulare — `action=mailto:` + hidden inputs `name=email` | Vitest form fixture |
+| [ ] **6.33** Split email DOM — span-uri adiacente `user` + `@` + `domain` | Vitest split spans |
+| [ ] **6.34** Punycode/IDN — normalizare domeniu în `_isValidEmail` | Vitest xn-- domain |
+| [ ] **6.35** Sort email priority — info/contact/office primele în card | Vitest sort order |
+
+### D — Social links (acuratețe)
+
+| Task | Test minim |
+|------|------------|
+| [ ] **6.36** Link-in-bio — beacons.ai, stan.store, carrd.co, taplink, allmylinks, msha.ke, solo.to | Vitest URL match |
+| [ ] **6.37** Facebook `profile.php?id=` pages | Vitest numeric FB URL |
+| [ ] **6.38** LinkedIn company + personal — ambele păstrate dacă diferite | Vitest two LinkedIn URLs |
+| [ ] **6.39** Icon-only social — `data-social-url`, `aria-label="Facebook"` fără href | Vitest Elementor-style |
+| [ ] **6.40** Canonical social URL — strip utm_*, fbclid, trailing `/` | Vitest clean URL |
+| [ ] **6.41** Exclude share intents — facebook.com/sharer, twitter.com/intent | Vitest: nu salvează sharer |
+| [ ] **6.42** Google Business — maps.app.goo.gl, g.page normalizare | Vitest g.page URL |
+
+### E — Resiliență fetch & UX polish
+
+| Task | Test minim |
+|------|------------|
+| [ ] **6.43** Tab fallback 403/WAF — tab invizibil + EXTRACT_PAGE + închide (`background.js`) | Manual site cu fetch 403 |
+| [ ] **6.44** Progress bar real — `%` = pagini scanate / total (nu doar animație decorativă) | Manual: procent crește cu batch-urile |
+| [ ] **6.45** Buton „Stop scan" vizibil pe scan screen | Manual: oprește crawl mid-flight |
+| [ ] **6.46** Mesaje eroare granulare — 403, 0 contacte / N pagini, hint SPA | Manual toasts |
+| [ ] **6.47** Acțiune „Scan contact page only" pe card (fără full site) | Manual: rescan doar /contact |
+| [ ] **6.48** Timing logs dev — `Config.DEBUG_SCAN_TIMING` per fază (extract, sync, discovery, multipage, ocr) | Console log pe scan complet |
+
+### F — Avansat (opțional, după E)
+
+| Task | Test minim |
+|------|------------|
+| [ ] **6.49** Service Worker fetch queue cu priorități (contact > about > rest) | Manual: contact fetch înainte de blog |
+| [ ] **6.50** Extragere inline în content script — return `{ emails, phones, socialLinks }` fără HTML complet (fast path opțional) | Manual: scan mai rapid pe pagină mare |
+
+### G — Teste & închidere fază
+
+| Task | Test minim |
+|------|------------|
+| [ ] **6.51** Vitest noi — entity, split DOM, profile.php, early-exit, libphonenumber | `npm test` pass |
+| [ ] **6.52** Rebuild bundle + CI — `npm run build:popup`, `npm run lint`, `npm test` | Toate verzi |
+| [ ] **6.53** Smoke test `docs/PHASE6_SMOKE_TEST.md` + Faza 0 smoke; marchează Faza 6 ✅ | Checklist complet |
+
+### Fișiere principale
+
+`popup/modules/scan.js`, `content/content.js`, `utils/extractor.js`, `utils/config.js`, `background/background.js`, `popup/popup.html`, `popup/popup.css`, `tests/extractor.test.js`, `tests/scan-discovery.test.js` (nou), `docs/PHASE6_SMOKE_TEST.md`
+
+### Ordine recomandată
+
+6.1 → 6.2 → 6.3 → 6.4 → 6.5 → 6.6 → 6.7 → 6.10 → 6.11 → … → 6.18+ (acuratețe) → 6.43+ (resiliență) → 6.51–6.53
 
 ---
 
@@ -436,9 +552,11 @@ popup/
 | 2026-05-27 | 3 | 3.7: extracted `history-bridge.js` + `account.js` — history screen, plan badge, referral, ZB widget |
 | 2026-05-27 | 3 | 3.8: slim `popup.js` (~246 lines) — `core`, `onboarding`, `lead-meta`, `recent-activity` modules |
 | 2026-05-27 | 3 | 3.9: `popup.html` — all scripts at end of body; module order (history-bridge before features); automated smoke → `docs/PHASE3_SMOKE_TEST.md` |
-| 2026-05-27 | 4 | 4.6: Faza 4 ✅ — automated closure PASS → `PHASE4_SMOKE_TEST.md`; 4.4 esbuild skipped |
+| 2026-05-27 | 4 | 4.4: esbuild — `popup/modules/*` → `modules.bundle.js`, `npm run build:popup`, Vitest smoke |
 | 2026-05-27 | 4 | 4.5: `npm test` / `test:watch`, README + `PHASE4_TESTS.md`, CI runs lint + 46 Vitest tests |
 | 2026-05-27 | 4 | 4.3: Vitest — `tests/deduplicator.test.js` (16 tests: phone canonicalization, annotateSessions/Bulk, stats, checkContact) |
 | 2026-05-27 | 4 | 4.2: Vitest — `tests/subscription.test.js` (16 tests: computeAccess paths, isUnlimited) |
 | 2026-05-27 | 4 | 4.1: Vitest + jsdom — `tests/extractor.test.js` (14 tests: email/phone regex, dedup, blacklist) |
 | 2026-05-27 | 5 | 5.1–5.10: Lead Graph — hub per contact, website/shared-phone/social edges, retention, search/filters, rich panel, dashboard entry, 7 Vitest tests → `PHASE5_SMOKE_TEST.md` |
+| 2026-05-27 | 6 | 6.1: Phase A instant cards — `_revealPhaseACards()` după sync scan, prog-area compact pentru multi-page |
+| 2026-05-27 | 6 | 6.2: Decouple OCR — multi-page pornește imediat; PDF/OCR page 1 merge la final `_scanAdditionalPages` |

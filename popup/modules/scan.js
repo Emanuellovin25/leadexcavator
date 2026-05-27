@@ -140,8 +140,7 @@ function _updateScanQuotaBar(used, unlimited) {
   if (unlimited) {
     const desc = document.getElementById('scan-action-desc');
     if (desc) desc.textContent = 'Crawl full site — emails, phones & socials';
-    const overlay = document.getElementById('scan-limit-overlay');
-    if (overlay) overlay.classList.remove('visible');
+    window.QuotaUX?.applyLimitUX('scan', false, true);
     return;
   }
 
@@ -151,16 +150,7 @@ function _updateScanQuotaBar(used, unlimited) {
   _updateQuotaRing('scan-quota-ring', 'scan-quota-used', 'scan-quota-total', used, FREE_SCAN_MONTH_LIMIT);
   if (limitEl) limitEl.textContent = FREE_SCAN_MONTH_LIMIT;
 
-  const left = Math.max(0, FREE_SCAN_MONTH_LIMIT - capped);
-  const desc = document.getElementById('scan-action-desc');
-  if (desc) {
-    desc.textContent = left > 0
-      ? `${left} scan${left !== 1 ? 's' : ''} left · full-site crawl included — find your first leads`
-      : 'Free scan limit reached — PRO builds your lead pipeline';
-  }
-
-  const overlay = document.getElementById('scan-limit-overlay');
-  if (overlay) overlay.classList.toggle('visible', capped >= FREE_SCAN_MONTH_LIMIT);
+  window.QuotaUX?.applyLimitUX('scan', capped >= FREE_SCAN_MONTH_LIMIT, false);
 }
 
 /**
@@ -199,20 +189,16 @@ function _checkAndConsumeScanQuota(cb) {
 function _showScanLimitPrompt(used) {
   const capped = Math.min(used, FREE_SCAN_MONTH_LIMIT);
   showErrorToast(`Free scan limit reached (${capped}/${FREE_SCAN_MONTH_LIMIT}) — PRO builds your lead pipeline`);
-  const overlay = document.getElementById('scan-limit-overlay');
-  if (overlay) overlay.classList.add('visible');
+  window.QuotaUX?.onBlockedAction('scan');
 }
 
 /**
  * Lock / unlock Scan Page entry points when monthly quota is exhausted.
  */
 function applyScanLimitLockout(lock) {
-  ['btn-manual', 'btn-new-scan', 'btn-scan-refresh'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.disabled = lock;
-    btn.classList.toggle('btn-disabled', lock);
-    btn.setAttribute('aria-disabled', lock ? 'true' : 'false');
+  _storageGet(window.Subscription.STORAGE_KEYS, data => {
+    const unlimited = window.Subscription.computeAccess(data).hasAccess;
+    window.QuotaUX?.applyLimitUX('scan', lock, unlimited);
   });
 }
 // Rescan button on main screen — triggers manual scan flow
@@ -457,8 +443,7 @@ let _pendingScanResults       = null;
 let _pendingScanTab           = null;
 let _pendingScanRelevantPages = [];
 // Promise for the async OCR+PDF phase on the first page.
-// _scanAdditionalPages awaits this before seeding its merged extractor
-// so that OCR results from page 1 are included in the final merged output.
+// Multi-page fetch starts immediately; OCR merges at end of _scanAdditionalPages.
 let _asyncScanPromise         = Promise.resolve();
 let _appendMode               = false;
 let _totalSitesScanned        = 0;
@@ -526,12 +511,13 @@ function initManualScan() {
 // ─── Progress helpers ─────────────────────────────────────
 
 // Bar animation + scan-done coordination
-let _barRaf      = null;
-let _barStart    = null;
-let _barDone     = false;
-let _scanDone    = false;
-let _donePayload = null;
-let _sessionCard = null; // card prepended in current append-mode scan session
+let _barRaf         = null;
+let _barStart       = null;
+let _barDone        = false;
+let _scanDone       = false;
+let _donePayload    = null;
+let _sessionCard    = null; // card prepended in current append-mode scan session
+let _phaseARevealed = false; // cards visible before multi-page crawl finishes
 
 const BAR_TAU           = 3000; // ms: exponential time-constant (controls speed curve)
 const BAR_FILL_DURATION = 400;  // ms: fast-fill current→100% when scan finishes
@@ -579,19 +565,40 @@ function _stopBarAnimation() {
  * Reset the scan screen to the "running" state.
  * Shows the progress bar area, hides the done checkmark.
  */
+/**
+ * Show Phase A sync results immediately; keep compact progress bar for multi-page.
+ */
+function _revealPhaseACards() {
+  const progArea  = document.getElementById('prog-area');
+  const cardsWrap = document.getElementById('cards-wrap');
+  if (!cardsWrap?.querySelector('.le-card')) return;
+
+  if (progArea) progArea.classList.add('compact');
+  cardsWrap.style.display = 'flex';
+
+  cardsWrap.querySelectorAll('.le-card:not(.card-in)').forEach((card, i) => {
+    card.style.animationDelay = `${i * 70}ms`;
+    card.classList.add('card-in');
+  });
+
+  _phaseARevealed = true;
+}
+
 function _resetScanProgress() {
   const progArea    = document.getElementById('prog-area');
   const progRunning = document.getElementById('prog-running');
   const progDone    = document.getElementById('prog-done');
   const cardsWrap   = document.getElementById('cards-wrap');
 
-  // Restore prog-area, hide cards
+  _phaseARevealed = false;
+
+  // Restore full-height prog-area; hide cards unless append keeps prior results
   if (progArea) {
     progArea.style.display = '';
     progArea.style.opacity = '1';
     progArea.classList.remove('compact');
   }
-  if (cardsWrap) cardsWrap.style.display = 'none';
+  if (cardsWrap && !_appendMode) cardsWrap.style.display = 'none';
   if (progRunning) progRunning.style.display = '';
   if (progDone)    progDone.style.display    = 'none';
 
@@ -668,8 +675,8 @@ function _tryShowDone() {
 }
 
 /**
- * Transition to the "done" state: animate checkmark, then reveal cards.
- * Cards are built during scanning (opacity: 0) and only become visible here.
+ * Transition to the "done" state: animate checkmark, then hide progress strip.
+ * Phase A may have already revealed cards via _revealPhaseACards().
  * @param {number} totalFound
  * @param {string} hostname
  * @param {number} pagesScanned  total pages scanned (1 = single page)
@@ -699,7 +706,7 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1) {
     if (mark) mark.classList.add('drawn');
   }));
 
-  // After checkmark finishes (~1.2s): fade out prog-area, show cards
+  // After checkmark finishes (~1.2s): fade out prog-area; cards may already be visible
   setTimeout(() => {
     const progArea  = document.getElementById('prog-area');
     const cardsWrap = document.getElementById('cards-wrap');
@@ -710,16 +717,19 @@ function _doShowDone(totalFound, hostname, pagesScanned = 1) {
       setTimeout(() => { progArea.style.display = 'none'; }, 260);
     }
 
-    // Reveal cards — animate only cards not yet shown (old cards keep their state)
+    // Reveal or refresh cards — animate only cards not yet shown
     if (cardsWrap) {
-      cardsWrap.style.display = '';
-      cardsWrap.scrollTop = 0;
+      if (!_phaseARevealed) {
+        cardsWrap.style.display = 'flex';
+        cardsWrap.scrollTop = 0;
+      }
       const newCards = cardsWrap.querySelectorAll('.le-card:not(.card-in)');
       newCards.forEach((card, i) => {
         card.style.animationDelay = `${i * 70}ms`;
         card.classList.add('card-in');
       });
     }
+    _phaseARevealed = false;
 
     // Auto basic email check după scanare (dacă toggle-ul e activ)
     setTimeout(_basicAutoCheck, 400);
@@ -875,14 +885,14 @@ async function _startManualScan() {
   if (_scanAborted) { _stopBarAnimation(); return; }
 
   _populateResults(results, tab.url, hostname);
+  _revealPhaseACards();
 
   _pendingScanResults = results;
   _pendingScanTab     = tab;
 
   // ── Phase B: async enrichment (PDF + OCR) in background ──
-  // Runs without blocking the UI. _pendingScanResults is updated
-  // when done so _scanAdditionalPages picks up the extra contacts.
-  // Store the promise so _scanAdditionalPages can await it before seeding.
+  // Runs in parallel with discovery + multi-page fetch. _pendingScanResults
+  // is updated when done; _scanAdditionalPages merges OCR at the end.
   _asyncScanPromise = extractor.scanPageAsync(doc).then(enriched => {
     if (!_scanAborted) _pendingScanResults = enriched;
   }).catch(() => {});
@@ -1275,8 +1285,10 @@ async function _scanAdditionalPages() {
   // Show progress bar (hide done panel if visible from a previous scan)
   const progRunning = document.getElementById('prog-running');
   const progDone    = document.getElementById('prog-done');
+  const progArea    = document.getElementById('prog-area');
   if (progRunning) progRunning.style.display = '';
   if (progDone)    progDone.style.display    = 'none';
+  if (progArea && _phaseARevealed) progArea.classList.add('compact');
 
   document.getElementById('scan-empty')?.classList.remove('visible');
   document.getElementById('multipage-prompt')?.classList.remove('visible');
@@ -1288,12 +1300,7 @@ async function _scanAdditionalPages() {
     if (stored.le_blacklist?.length) blacklist = stored.le_blacklist;
   } catch (_) {}
 
-  // Wait for the async OCR+PDF phase to finish before seeding the merged extractor.
-  // This ensures OCR results from page 1 are included in the final merged output.
-  // _asyncScanPromise resolves immediately if there was no OCR to do.
-  await _asyncScanPromise;
-
-  // Seed a merged extractor with first-page results (emails, phones, socials, businessName)
+  // Seed a merged extractor with first-page sync results (Phase A)
   const merged = new window.LeadExtractor({ sourceUrl: tab.url, blacklist });
   if (_pendingScanResults) {
     _pendingScanResults.emails.forEach(e => merged._addEmail(e.email, e.source));
@@ -1390,6 +1397,19 @@ async function _scanAdditionalPages() {
   }
 
   if (_scanAborted) return;
+
+  // Merge Phase B (PDF + OCR on page 1) — ran in parallel with multi-page fetch
+  await _asyncScanPromise;
+  if (_pendingScanResults) {
+    _pendingScanResults.emails.forEach(e => merged._addEmail(e.email, e.source));
+    _pendingScanResults.phones.forEach(p => merged._addPhone(p.phone));
+    if (_pendingScanResults.businessName && !merged._businessName) {
+      merged._businessName = _pendingScanResults.businessName;
+    }
+    (_pendingScanResults.socialLinks || []).forEach(sl => {
+      if (sl.platform) merged._socialLinks.set(sl.platform, sl);
+    });
+  }
 
   const mergedResults = merged.getResults();
   // socialLinks already accumulated in merged._socialLinks via scanAdditionalPage
