@@ -459,7 +459,7 @@ popup/
 
 | Task | Test minim |
 |------|------------|
-| [ ] **6.28** Decode entity obfuscation — `&#64;`, `&#46;` înainte de regex | Vitest entity emails |
+| [x] **6.28** Decode entity obfuscation — `&#64;`, `&#46;` înainte de regex | Vitest entity emails |
 | [ ] **6.29** Zero-width strip + homoglyph basic normalize pe local part | Vitest `\u200b`, cyrillic lookalike |
 | [ ] **6.30** CSS `content:` — pass computed style în `content.js` pe `.email`, `[data-email]` | Manual site cu email în ::before |
 | [ ] **6.31** Click-to-reveal extins — „Email us”, „Show address”, etc. în `content.js` | Manual accordion email |
@@ -581,3 +581,4 @@ popup/
 | 2026-05-27 | 6 | 6.24: meta tag phones — `_scanMetaPhoneTags` for contact:phone_number, og:telephone, og:phone_number, business:contact_data; Vitest 116 pass |
 | 2026-05-27 | 6 | 6.26: phone source scoring — schema.org/tel: > plain text; JS/CSS false-positive filter; Vitest 126 pass |
 | 2026-05-27 | 6 | 6.27: same-origin iframe scan — content.js le-iframe snapshot, extractor embedded + live iframe scanners; Vitest 128 pass |
+| 2026-05-27 | 6 | 6.28: HTML entity email decode — `decodeHtmlEntities` (&#64;, &#46;, hex, &commat;) în _ingestText/_addEmail; Vitest 134 pass |

@@ -174,9 +174,29 @@ class LeadExtractor {
   //   "ion @ company . ro"  →  plain regex with whitespace stripped
   //   "ion [at] company [dot] ro"  →  decode then regex
   // ───────────────────────────────────────────────────────────
+  /**
+   * Decode HTML entity obfuscation (&#64; → @, &#46; → ., hex variants, &commat;).
+   * Used before email/phone regex so entity-encoded contacts are found in scripts,
+   * attributes, and stripped HTML — not only in DOM text nodes (already decoded).
+   */
+  static decodeHtmlEntities(s) {
+    if (!s || typeof s !== 'string' || !s.includes('&')) return s;
+    return s
+      .replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, c) => String.fromCharCode(parseInt(c, 16)))
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&commat;/gi, '@')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;/gi, '\'');
+  }
+
   _decodeObfuscatedText(text) {
     if (!text) return text;
-    return text
+    const entities = LeadExtractor.decodeHtmlEntities(text);
+    return entities
       // [at] / (at) / " at " variants
       .replace(/\[\s*at\s*\]/gi, '@')
       .replace(/\(\s*at\s*\)/gi, '@')
@@ -1833,6 +1853,7 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _ingestText(text, source) {
     if (!text) return;
+    text = LeadExtractor.decodeHtmlEntities(text);
     // Plain email regex
     const m = text.match(EMAIL_RE) || [];
     m.forEach(e => this._addEmail(e, source));
@@ -1848,7 +1869,7 @@ class LeadExtractor {
   // ───────────────────────────────────────────────────────────
   _addEmail(raw, source) {
     if (!raw) return;
-    let clean = raw.trim().toLowerCase().replace(/^mailto:/i, '').replace(/[.,;:]+$/, '');
+    let clean = LeadExtractor.decodeHtmlEntities(raw.trim()).toLowerCase().replace(/^mailto:/i, '').replace(/[.,;:]+$/, '');
     // URL-decode percent-encoded sequences (e.g. %20 from mailto hrefs or data attributes)
     if (/%[0-9a-fA-F]{2}/.test(clean)) {
       try { clean = decodeURIComponent(clean).trim(); } catch (_) {}
@@ -2414,12 +2435,7 @@ class LeadExtractor {
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')           // strip all remaining tags
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)))
-      .replace(/\s{2,}/g, ' ');           // collapse whitespace
+      .replace(/\s{2,}/g, ' ');           // collapse whitespace — entity decode in _ingestText
     this._ingestText(stripped, 'stripped-html');
   }
 

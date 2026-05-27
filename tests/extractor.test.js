@@ -46,6 +46,48 @@ describe('LeadExtractor — email regex & validation', () => {
   });
 });
 
+describe('LeadExtractor — HTML entity email obfuscation', () => {
+  it('decodes numeric @ entity (&#64;)', () => {
+    const ext = makeExtractor();
+    ext._ingestText('Reach info&#64;acme.co today', 'plain');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('info@acme.co');
+  });
+
+  it('decodes numeric . entity (&#46;)', () => {
+    const ext = makeExtractor();
+    ext._ingestText('hello&#64;acme&#46;co', 'plain');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('hello@acme.co');
+  });
+
+  it('decodes hex entities (&#x40; &#x2e;)', () => {
+    const ext = makeExtractor();
+    ext._ingestText('sales&#x40;acme&#x2e;com', 'plain');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('sales@acme.com');
+  });
+
+  it('decodes &commat; named entity', () => {
+    const ext = makeExtractor();
+    ext._ingestText('team&commat;acme.co', 'plain');
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('team@acme.co');
+  });
+
+  it('extracts entity-obfuscated email from inline script via scanPage', () => {
+    const html = '<html><body><script>var e = "support&#64;acme.co";</script></body></html>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('support@acme.co');
+  });
+
+  it('extracts entity-obfuscated email from stripped raw HTML', () => {
+    const html = '<p>Contact us: hello&#64;firma&#46;ro</p>';
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ext = makeExtractor();
+    ext.scanPage(doc, html);
+    expect(ext.getResults().emails.map((e) => e.email)).toContain('hello@firma.ro');
+  });
+});
+
 describe('LeadExtractor — phone regex & normalization', () => {
   it('normalizes US numbers to E.164', () => {
     const ext = makeExtractor();
