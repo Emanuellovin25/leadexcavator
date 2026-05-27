@@ -819,10 +819,8 @@ function _addScanDivider(label) {
 //
 // Combines "Scan Page" + "Scan Full Site" into one flow:
 //   1. Scans current page immediately (instant results)
-//   2. Discovers all site pages in parallel:
-//        - sitemap.xml → robots.txt → <a href> links (full discovery)
-//        - detectRelevantPages from DOM (instant priority list)
-//   3. Merges both: priority pages first, then remaining
+//   2. detectRelevantPages from DOM → multi-page fetch starts at once
+//   3. discoverAllPages runs in parallel; new URLs append to the live queue
 //   4. Scans additional pages in parallel batches (CONCURRENCY = 8)
 //
 async function _startManualScan() {
@@ -897,44 +895,29 @@ async function _startManualScan() {
     if (!_scanAborted) _pendingScanResults = enriched;
   }).catch(() => {});
 
-  // ── Step 5: smart parallel discovery ─────────────────────
-  const stat = document.getElementById('prog-status');
-  if (stat) stat.textContent = 'Discovering pages…';
-
+  // ── Step 5: instant DOM pages + full discovery in parallel ──
   const fetchFn = url => new Promise(resolve =>
     chrome.runtime.sendMessage({ type: 'FETCH_URL', url }, r => resolve(r || {}))
   );
 
-  // Run DOM-based relevant detection instantly + full crawl discovery in parallel
   const relevantPages = window.LeadExtractor.detectRelevantPages(doc, tab.url);
+  const seenUrls      = new Set([tab.url, ...relevantPages]);
+  _pendingScanRelevantPages = [...relevantPages];
 
-  let fullSitePages = [];
-  try {
-    fullSitePages = await window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150);
-  } catch (_) {}
-
-  if (_scanAborted) { _stopBarAnimation(); return; }
-
-  // Merge: DOM-detected relevant pages first (highest lead density),
-  // then remaining full-site pages — no duplicates, exclude current page
-  const seenUrls = new Set([tab.url, ...relevantPages]);
-  const merged   = [
-    ...relevantPages,
-    ...fullSitePages.filter(u => !seenUrls.has(u)),
-  ];
-
-  if (stat) stat.textContent = `Found ${merged.length} page${merged.length !== 1 ? 's' : ''}…`;
-  _pendingScanRelevantPages = merged;
-
-  // ── Step 6: scan discovered pages (parallel batches) ─────
-  const totalFound = results.emails.length + results.phones.length;
-  if (merged.length > 0) {
-    _scanAdditionalPages();
-  } else if (totalFound === 0) {
-    _notifyScanDone(0, hostname);
-  } else {
-    _notifyScanDone(totalFound, hostname);
+  const stat = document.getElementById('prog-status');
+  if (stat) {
+    stat.textContent = relevantPages.length
+      ? `Scanning ${relevantPages.length} contact page${relevantPages.length !== 1 ? 's' : ''}…`
+      : 'Discovering pages…';
   }
+
+  // Full sitemap/crawl discovery runs in background; URLs append to scan queue.
+  const discoveryPromise = window.LeadExtractor.discoverAllPages(tab.url, fetchFn, 150)
+    .then(fullSitePages => fullSitePages.filter(u => !seenUrls.has(u)))
+    .catch(() => []);
+
+  // ── Step 6: multi-page fetch starts immediately (6.3) ────
+  _scanAdditionalPages({ discoveryPromise, seenUrls });
 
 }
 
@@ -1272,15 +1255,15 @@ function _buildContactCard(card, context) {
 // ─── Multi-page scan engine ───────────────────────────────
 
 /**
- * Fetches every URL in _pendingScanRelevantPages via the background service
- * worker, extracts contacts from each, merges them, then shows done state.
+ * Fetches URLs via the background service worker, extracts contacts, merges, done.
+ * @param {{ discoveryPromise?: Promise<string[]>, seenUrls?: Set<string> }} [opts]
+ *   discoveryPromise — full-site discovery; new URLs append to the live queue.
  */
-async function _scanAdditionalPages() {
+async function _scanAdditionalPages(opts) {
   if (!_pendingScanTab) return;
 
   const tab      = _pendingScanTab;
   const hostname = _hostnameFromUrl(tab.url || '');
-  const pages    = _pendingScanRelevantPages;
 
   // Show progress bar (hide done panel if visible from a previous scan)
   const progRunning = document.getElementById('prog-running');
@@ -1311,20 +1294,35 @@ async function _scanAdditionalPages() {
     });
   }
 
-  const total       = pages.length;
-  // CONCURRENCY: 8 parallel fetches — aggressive but within Chrome's per-host limit.
-  // Tab-based fallback (for 403/WAF-blocked pages) is handled inside background.js —
-  // those open a real browser tab which is slower, so batch size stays manageable.
-  const CONCURRENCY = 8;
-  let doneCount     = 0;
+  // Live queue: detectRelevantPages first; discoverAllPages appends in parallel.
+  const queue           = [..._pendingScanRelevantPages];
+  const seenUrls        = opts?.seenUrls || new Set([tab.url, ...queue]);
+  let discoveryPending  = !!opts?.discoveryPromise;
+  const CONCURRENCY     = 8;
+  let doneCount         = 0;
+  let queueIndex        = 0;
+
+  if (opts?.discoveryPromise) {
+    opts.discoveryPromise.then(extras => {
+      if (_scanAborted) return;
+      for (const u of extras) {
+        if (!seenUrls.has(u)) {
+          seenUrls.add(u);
+          queue.push(u);
+        }
+      }
+      discoveryPending = false;
+      const stat = document.getElementById('prog-status');
+      if (stat && extras.length && queueIndex >= queue.length - extras.length) {
+        stat.textContent = `Found ${queue.length} page${queue.length !== 1 ? 's' : ''}…`;
+      }
+    }).catch(() => { discoveryPending = false; });
+  }
 
   // Level-2 crawl: collect new high-value links found inside contact/about/team pages.
-  // Cap at 20 extra pages total to avoid runaway scans.
-  const seenUrls    = new Set([tab.url, ...pages]);
-  const L2_CAP      = 20;
-  const l2Queue     = [];
+  const L2_CAP  = 20;
+  const l2Queue = [];
 
-  // Score a URL for relevance (same scoring as discoverAllPages)
   const _scoreUrl = u => {
     const l = u.toLowerCase();
     if (/contact|reach|touch|get-in-touch/.test(l)) return 10;
@@ -1334,13 +1332,21 @@ async function _scanAdditionalPages() {
     return 0;
   };
 
-  for (let i = 0; i < total && !_scanAborted; i += CONCURRENCY) {
-    const batch = pages.slice(i, i + CONCURRENCY);
+  while ((queueIndex < queue.length || discoveryPending) && !_scanAborted) {
+    if (queueIndex >= queue.length) {
+      const stat = document.getElementById('prog-status');
+      if (stat) stat.textContent = 'Discovering pages…';
+      await new Promise(r => setTimeout(r, 80));
+      continue;
+    }
+
+    const batchEnd = Math.min(queueIndex + CONCURRENCY, queue.length);
+    const batch    = queue.slice(queueIndex, batchEnd);
 
     const stat = document.getElementById('prog-status');
     if (stat) {
-      const upTo = Math.min(i + CONCURRENCY, total);
-      stat.textContent = `Scanning ${doneCount + 1}–${upTo} / ${total} pages…`;
+      const suffix = discoveryPending && batchEnd >= queue.length ? '+' : '';
+      stat.textContent = `Scanning ${doneCount + 1}–${batchEnd} / ${queue.length}${suffix} pages…`;
     }
 
     await Promise.allSettled(batch.map(async pageUrl => {
@@ -1354,7 +1360,6 @@ async function _scanAdditionalPages() {
           const pageDoc = parser.parseFromString(response.html, 'text/html');
           merged.scanAdditionalPage(pageDoc, pageUrl, response.html);
 
-          // Level-2: collect new relevant links from high-value pages
           if (_scoreUrl(pageUrl) >= 6 && l2Queue.length < L2_CAP) {
             try {
               const origin = new URL(tab.url).origin;
@@ -1373,7 +1378,11 @@ async function _scanAdditionalPages() {
       } catch (_) {}
       doneCount++;
     }));
+
+    queueIndex = batchEnd;
   }
+
+  const pagesScanned = queue.length;
 
   // Scan level-2 pages discovered from contact/about/team pages
   if (l2Queue.length > 0 && !_scanAborted) {
@@ -1426,8 +1435,8 @@ async function _scanAdditionalPages() {
   if (mergedResults.address && !_pendingAddress) _pendingAddress = mergedResults.address;
   _populateResults(mergedResults, tab.url, hostname);
 
-  // pages.length = additional pages; +1 for the first page
-  _notifyScanDone(totalFound, hostname, pages.length + 1);
+  // pagesScanned = additional pages; +1 for the first page
+  _notifyScanDone(totalFound, hostname, pagesScanned + 1);
 }
 
   function setIcpKeywords(keywords) {
