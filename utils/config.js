@@ -33,19 +33,22 @@ window.Config = Object.freeze({
   WEBSITE_URL:       'https://leadexcavator.com',
 
   // ─── Free plan monthly quotas ───────────────────────────
-  FREE_SCAN_MONTH_LIMIT:     25,   // Scan Page (incl. multi-page crawl)
-  FREE_OUTREACH_MONTH_LIMIT: 25,   // Outreach Builder generations
-  FREE_GMAPS_MONTH_LIMIT:    25,   // Google Maps businesses saved
-  FREE_BULK_MONTH_LIMIT:     10,   // Bulk CSV URLs processed
-  FREE_CSV_EXPORT_LIMIT:     25,   // Max rows per CSV export (Free)
+  // ALL LIMITS REMOVED — every quota set to the unlimited sentinel so no
+  // monthly cap is ever hit. Access is also globally unlocked in
+  // utils/subscription.js (UNLOCK_ALL), so these are belt-and-suspenders.
+  FREE_SCAN_MONTH_LIMIT:     999999,   // Scan Page (incl. multi-page crawl)
+  FREE_OUTREACH_MONTH_LIMIT: 999999,   // Outreach Builder generations
+  FREE_GMAPS_MONTH_LIMIT:    999999,   // Google Maps businesses saved
+  FREE_BULK_MONTH_LIMIT:     999999,   // Bulk CSV URLs processed
+  FREE_CSV_EXPORT_LIMIT:     999999,   // Max rows per CSV export (Free)
   /** Bump to force-zero all monthly usage counters on next side-panel open (see resetMonthlyQuotas). */
-  QUOTA_RESET_VERSION:       1,
+  QUOTA_RESET_VERSION:       2,
 
   // ─── Backward-compat aliases (prefer FREE_* keys above) ─
   UNLIMITED_SENTINEL:    999999,   // sentinel = no practical cap (Unlimited plan)
-  FREE_MONTHLY_LIMIT:        25,   // alias → FREE_SCAN_MONTH_LIMIT
-  FREE_SCAN_WEEK_LIMIT:      25,   // legacy weekly key → monthly scan limit
-  BULK_FREE_LIMIT:           10,   // alias → FREE_BULK_MONTH_LIMIT
+  FREE_MONTHLY_LIMIT:    999999,   // alias → FREE_SCAN_MONTH_LIMIT
+  FREE_SCAN_WEEK_LIMIT:  999999,   // legacy weekly key → monthly scan limit
+  BULK_FREE_LIMIT:       999999,   // alias → FREE_BULK_MONTH_LIMIT
 
   REFERRAL_BONUS_DAYS: 14,    // days granted per successful referral
   REFERRAL_MAX_REWARDS: 10,   // max referral rewards per account

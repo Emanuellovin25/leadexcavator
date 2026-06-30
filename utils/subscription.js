@@ -51,6 +51,13 @@ window.Subscription = (() => {
   // Flat array — pass to _storageGet to ensure all fields are loaded
   const STORAGE_KEYS = Object.values(KEYS);
 
+  // ─── Global unlock ────────────────────────────────────
+  // All plan limits removed: every user has full Unlimited access,
+  // regardless of stored plan / Stripe subscription / referral state.
+  // The original plan-resolution logic below is preserved (and used as
+  // a fallback) so this can be reverted by flipping this single flag.
+  const UNLOCK_ALL = true;
+
   // ─── Pure access computation (no I/O) ─────────────────
   /**
    * Compute premium access state from raw chrome.storage data.
@@ -69,6 +76,11 @@ window.Subscription = (() => {
    * @property {number|null}    remainingDays      — bonus days left (or null)
    */
   function computeAccess(data) {
+    // Global unlock — grant lifetime Unlimited access to everyone.
+    if (UNLOCK_ALL) {
+      return _result(true, 'stripe', 'unlimited_paid', 'lifetime', null, null);
+    }
+
     const plan      = data[KEYS.PLAN]        || 'free';
     const bonusRaw  = data[KEYS.BONUS_EXP]   || null;
     const subStatus = data[KEYS.SUB_STATUS]  || null;
@@ -149,6 +161,7 @@ window.Subscription = (() => {
    * @returns {boolean}
    */
   function isUnlimited(accessOrData) {
+    if (UNLOCK_ALL) return true;
     if (accessOrData == null) return false;
     if (typeof accessOrData === 'object' && 'hasAccess' in accessOrData) {
       return !!accessOrData.hasAccess;
